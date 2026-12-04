@@ -1,0 +1,34 @@
+# Local or Dokploy "Docker Compose" deployment: app + PostgreSQL.
+# Set SESSION_SECRET and POSTGRES_PASSWORD in the environment (or a .env file next to this file).
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://parkos:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/parkos
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET (32+ characters)}
+      PORT: 8080
+      NODE_ENV: production
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: parkos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: parkos
+    volumes:
+      - parkos-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parkos -d parkos"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  parkos-db:

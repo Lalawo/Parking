@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+.git
+.github
+.agents
+.config
+.local
+.cache
+attached_assets
+generated-artifacts
+data
+docs
+**/*.sqlite
+.env
+.env.*
+docker-compose.yml

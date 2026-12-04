@@ -1,4 +1,6 @@
 import express, { type Express } from "express";
+import fs from "node:fs";
+import path from "node:path";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
@@ -47,5 +49,16 @@ app.use(((error, req, res, next) => {
 app.use(express.urlencoded({ extended: true }));
 
 app.use("/api", router);
+
+// Serve the built portal (single-container deployments such as Docker/Dokploy).
+// Set STATIC_DIR to the Vite output directory (artifacts/parking-platform/dist/public).
+const staticDir = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : null;
+if (staticDir && fs.existsSync(path.join(staticDir, "index.html"))) {
+  app.use(express.static(staticDir, { index: false, maxAge: "1h" }));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.sendFile(path.join(staticDir, "index.html"));
+  });
+}
 
 export default app;
