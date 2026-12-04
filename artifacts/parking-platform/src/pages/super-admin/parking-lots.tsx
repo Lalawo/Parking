@@ -467,10 +467,11 @@ export default function SuperAdminParkingLots() {
         await createLot.mutateAsync({ data: payload });
         setSuccessMessage(`Đã tạo cấu hình bãi xe “${values.name.trim()}”.`);
       }
-      await queryClient.invalidateQueries({ queryKey: getListParkingLotsQueryKey() });
+      // Close the form right away; the list refreshes in the background.
       setEditorOpen(false);
       setEditingLot(null);
       reset(EMPTY_FORM);
+      void queryClient.invalidateQueries({ queryKey: getListParkingLotsQueryKey() });
     } catch (mutationError) {
       setSaveError(apiErrorMessage(mutationError));
     }

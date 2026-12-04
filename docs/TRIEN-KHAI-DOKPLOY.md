@@ -69,7 +69,7 @@ App chạy rảnh dùng khoảng 65 MB RAM. Các biến có thể chỉnh:
 | Biến | Mặc định trong image | Ý nghĩa |
 |---|---|---|
 | `NODE_OPTIONS` | `--max-old-space-size=384` | Giới hạn bộ nhớ heap của Node (MB) |
-| `DB_POOL_MAX` | `5` | Số kết nối PostgreSQL tối đa của app |
+| `DB_POOL_MAX` | `8` | Số kết nối PostgreSQL tối đa của app |
 | `WEBHOOK_POLL_INTERVAL_MS` | `15000` | Chu kỳ quét hàng đợi webhook |
 | `LOG_LEVEL` | `info` | Đặt `warn` để giảm log |
 

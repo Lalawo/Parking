@@ -2,6 +2,7 @@ import express, { type Express } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import cors from "cors";
+import compression from "compression";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
@@ -29,6 +30,11 @@ app.use(
     },
   }),
 );
+// gzip responses (the portal bundle shrinks about 4x, JSON lists 5-10x).
+// Server-sent event streams are left alone so events are not buffered.
+app.use(compression({
+  filter: (req, res) => !String(req.headers.accept ?? "").includes("text/event-stream") && compression.filter(req, res),
+}));
 app.use(cors());
 app.use(express.json({
   verify: (req, _res, buffer) => {
@@ -56,6 +62,9 @@ app.use("/api", router);
 // Set STATIC_DIR to the Vite output directory (artifacts/parking-platform/dist/public).
 const staticDir = process.env.STATIC_DIR ? path.resolve(process.env.STATIC_DIR) : null;
 if (staticDir && fs.existsSync(path.join(staticDir, "index.html"))) {
+  // Vite file names carry a content hash, so they can be cached for a year.
+  app.use("/assets", express.static(path.join(staticDir, "assets"), { index: false, immutable: true, maxAge: "365d" }));
+  app.use("/assets", (_req, res) => { res.status(404).end(); });
   app.use(express.static(staticDir, { index: false, maxAge: "1h" }));
   app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");

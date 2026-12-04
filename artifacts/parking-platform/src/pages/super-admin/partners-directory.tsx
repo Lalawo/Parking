@@ -84,7 +84,7 @@ export default function SuperAdminPartnersDirectory() {
     { label: "Bãi xe liên kết", value: partners.reduce((sum, p) => sum + (p.totalParkingLots ?? 0), 0), detail: "Theo quan hệ hiện có", icon: MapPin },
     { label: "Chờ xử lý", value: partners.filter(p => p.status === "pending").length, detail: "Hồ sơ chờ duyệt", icon: Clock3 },
   ];
-  const invalidate = async () => { await qc.invalidateQueries({ queryKey:["/api/partners"] }); await refetch(); };
+  const invalidate = async () => { void qc.invalidateQueries({ queryKey:["/api/partners"] }); };
 
   const setPartnerStatus = async (partner:PartnerRow) => {
     const status = partner.status==="active" ? "suspended" : "active";

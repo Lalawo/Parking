@@ -169,18 +169,22 @@ router.get("/", async (req, res) => {
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
-    const result = await Promise.all(partners.map(async (p) => {
-      const lots = await db.select({ count: count() }).from(parkingLotsTable).where(eq(parkingLotsTable.partnerId, p.id));
-      const staffCount = await db.select({ count: count() }).from(staffTable).where(eq(staffTable.partnerId, p.id));
-      const revenue = await db.select({ total: sum(transactionsTable.amount) }).from(transactionsTable)
-        .where(and(eq(transactionsTable.partnerId, p.id), gte(transactionsTable.createdAt, monthStart)));
-      return {
-        ...p,
-        commissionRate: parseFloat(p.commissionRate || "10"),
-        totalParkingLots: lots[0]?.count ?? 0,
-        totalStaff: staffCount[0]?.count ?? 0,
-        revenueThisMonth: Number(revenue[0]?.total ?? 0),
-      };
+    // One grouped query per metric instead of three queries per partner.
+    const [lotCounts, staffCounts, revenues] = await Promise.all([
+      db.select({ id: parkingLotsTable.partnerId, n: count() }).from(parkingLotsTable).groupBy(parkingLotsTable.partnerId),
+      db.select({ id: staffTable.partnerId, n: count() }).from(staffTable).groupBy(staffTable.partnerId),
+      db.select({ id: transactionsTable.partnerId, total: sum(transactionsTable.amount) }).from(transactionsTable)
+        .where(gte(transactionsTable.createdAt, monthStart)).groupBy(transactionsTable.partnerId),
+    ]);
+    const lotsByPartner = new Map(lotCounts.map((r) => [r.id, Number(r.n)]));
+    const staffByPartner = new Map(staffCounts.map((r) => [r.id, Number(r.n)]));
+    const revenueByPartner = new Map(revenues.map((r) => [r.id, Number(r.total ?? 0)]));
+    const result = partners.map((p) => ({
+      ...p,
+      commissionRate: parseFloat(p.commissionRate || "10"),
+      totalParkingLots: lotsByPartner.get(p.id) ?? 0,
+      totalStaff: staffByPartner.get(p.id) ?? 0,
+      revenueThisMonth: revenueByPartner.get(p.id) ?? 0,
     }));
     res.json(result);
   } catch (err) {

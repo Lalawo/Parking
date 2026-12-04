@@ -418,12 +418,15 @@ router.get("/", async (req, res) => {
     }).from(transactionsTable).where(gte(transactionsTable.createdAt, startOfVietnamDay())).groupBy(transactionsTable.lotId);
     const revenueByLot = new Map(revenueRows.map(row => [row.lotId, Number(row.revenue ?? 0)]));
 
-    const result = await Promise.all(lots
+    // One grouped query for vehicles inside instead of one query per lot.
+    const activeRows = await db.select({ lotId: parkingSessionsTable.lotId, n: count() }).from(parkingSessionsTable)
+      .where(eq(parkingSessionsTable.status, "active")).groupBy(parkingSessionsTable.lotId);
+    const insideByLot = new Map(activeRows.map((row) => [row.lotId, Number(row.n)]));
+
+    const result = lots
       .filter(l => !query.data?.partnerId || l.partnerId === query.data.partnerId)
-      .map(async (lot) => {
-        const activeSessions = await db.select({ count: count() }).from(parkingSessionsTable)
-          .where(and(eq(parkingSessionsTable.lotId, lot.id), eq(parkingSessionsTable.status, "active")));
-        const vehiclesInside = activeSessions[0]?.count ?? 0;
+      .map((lot) => {
+        const vehiclesInside = insideByLot.get(lot.id) ?? 0;
         const occupancyRate = lot.capacity > 0 ? Math.round((vehiclesInside / lot.capacity) * 100) : 0;
         return {
           ...lot,
@@ -434,7 +437,7 @@ router.get("/", async (req, res) => {
           occupancyRate,
           revenueToday: revenueByLot.get(lot.id) ?? 0,
         };
-      }));
+      });
     res.json(result);
   } catch (err) {
     req.log.error({ err }, "listParkingLots error");

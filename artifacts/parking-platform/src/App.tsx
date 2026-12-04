@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { Suspense, lazy, useEffect, useState, type ComponentType } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation, Link } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -17,105 +17,123 @@ import { queryClient } from "@/query-client";
 import { CARD_PASS_MODULE_PATHS, PORTAL_HOME, PORTAL_PREFIXES, PORTAL_ROUTE_ACCESS, SITE_ADMIN_WORKSPACE_PATHS, TECH_ADMIN_WORKSPACE_PATHS, type PortalRoutePath } from "@/store/portal-routes";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import Login from "@/pages/login";
-import PublicPortalDemo from "@/pages/public-portal-demo";
+const PublicPortalDemo = lazyPage(() => import("@/pages/public-portal-demo"));
 import PublicWebsite from "@/pages/public-website";
-import DriverPaymentPage from "@/pages/driver-payment";
+const DriverPaymentPage = lazyPage(() => import("@/pages/driver-payment"));
 import NotFound from "@/pages/not-found";
 import { motion } from "framer-motion";
 import { ShieldX, ArrowLeft, LogOut } from "lucide-react";
 
-import SuperAdminDashboard from "@/pages/super-admin/dashboard-live";
-import SuperAdminPartners from "@/pages/super-admin/partners-directory";
-import SuperAdminParkingLots from "@/pages/super-admin/parking-lots";
-import SuperAdminOperatingHours from "@/pages/super-admin/operating-hours";
-import SuperAdminLotConfigurationTemplates from "@/pages/super-admin/lot-configuration-templates";
-import SuperAdminPortfolioMap from "@/pages/super-admin/portfolio-map";
-import SuperAdminStaff from "@/pages/super-admin/staff-live";
-import SuperAdminDevices from "@/pages/super-admin/devices";
-import SuperAdminDeviceCatalog from "@/pages/super-admin/device-catalog";
-import SuperAdminPricing from "@/pages/super-admin/pricing-management";
-import SuperAdminTransactions from "@/pages/super-admin/transactions";
-import TransactionAdjustments from "@/pages/super-admin/transaction-adjustments";
-import Parking360Export from "@/pages/super-admin/parking-360-export";
-import SuperAdminAccounts from "@/pages/super-admin/accounts";
-import SuperAdminOrganizationSiteRoles from "@/pages/super-admin/organization-site-roles";
-import SuperAdminApprovals from "@/pages/super-admin/approvals";
-import SuperAdminCameraConfig from "@/pages/super-admin/camera-config-live";
-import SuperAdminDepartments from "@/pages/super-admin/departments-live";
-import SuperAdminRoles from "@/pages/super-admin/roles-access";
-import SuperAdminMonitoring from "@/pages/super-admin/monitoring";
-import SuperAdminSupportTickets from "@/pages/super-admin/support-tickets";
-import SuperAdminIotGateways from "@/pages/super-admin/iot-gateways";
-import SuperAdminZones from "@/pages/super-admin/zones";
-import SuperAdminCamerasLive from "@/pages/super-admin/cameras-live";
-import SuperAdminTickets from "@/pages/super-admin/tickets";
-import SuperAdminCardPassCatalog from "@/pages/super-admin/card-pass-catalog";
-import SuperAdminCardPassPolicies from "@/pages/super-admin/card-pass-policies";
-import SuperAdminCardPassOverview from "@/pages/super-admin/card-pass-overview";
-import CardPassRequestsPage from "@/pages/card-pass-requests";
-import SuperAdminSubscriptions from "@/pages/super-admin/subscriptions";
-import SuperAdminSystemLogs from "@/pages/super-admin/system-logs";
-import SuperAdminVehicles from "@/pages/super-admin/vehicles";
-import SuperAdminLocalInstallations from "@/pages/super-admin/local-installations";
-import SuperAdminPaymentProviders from "@/pages/super-admin/payment-providers";
-import SuperAdminConfigurationHub from "@/pages/super-admin/configuration-hub";
-import PortalModuleAccess from "@/pages/super-admin/portal-module-access";
-import SupportRequestsPage from "@/pages/support-requests";
-import SupportNocWorkspace from "@/pages/support-noc";
+// Pages load on demand so the first download stays small. If a chunk from an older
+// deployment is gone, reload once to pick up the new file names.
+function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() => load().catch((error) => {
+    const key = "parkos_chunk_reload";
+    if (!sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, "1");
+      window.location.reload();
+      return new Promise<{ default: T }>(() => {});
+    }
+    throw error;
+  }).then((module) => { sessionStorage.removeItem("parkos_chunk_reload"); return module; }));
+}
 
-import PartnerDashboard from "@/pages/partner/dashboard-live";
-import PartnerParkingLots from "@/pages/partner/parking-lots-live";
-import PartnerStaff from "@/pages/partner/staff-live";
-import PartnerVehicleList from "@/pages/partner/vehicle-list";
+function PageFallback() {
+  return <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground">Đang tải…</div>;
+}
+
+const SuperAdminDashboard = lazyPage(() => import("@/pages/super-admin/dashboard-live"));
+const SuperAdminPartners = lazyPage(() => import("@/pages/super-admin/partners-directory"));
+const SuperAdminParkingLots = lazyPage(() => import("@/pages/super-admin/parking-lots"));
+const SuperAdminOperatingHours = lazyPage(() => import("@/pages/super-admin/operating-hours"));
+const SuperAdminLotConfigurationTemplates = lazyPage(() => import("@/pages/super-admin/lot-configuration-templates"));
+const SuperAdminPortfolioMap = lazyPage(() => import("@/pages/super-admin/portfolio-map"));
+const SuperAdminStaff = lazyPage(() => import("@/pages/super-admin/staff-live"));
+const SuperAdminDevices = lazyPage(() => import("@/pages/super-admin/devices"));
+const SuperAdminDeviceCatalog = lazyPage(() => import("@/pages/super-admin/device-catalog"));
+const SuperAdminPricing = lazyPage(() => import("@/pages/super-admin/pricing-management"));
+const SuperAdminTransactions = lazyPage(() => import("@/pages/super-admin/transactions"));
+const TransactionAdjustments = lazyPage(() => import("@/pages/super-admin/transaction-adjustments"));
+const Parking360Export = lazyPage(() => import("@/pages/super-admin/parking-360-export"));
+const SuperAdminAccounts = lazyPage(() => import("@/pages/super-admin/accounts"));
+const SuperAdminOrganizationSiteRoles = lazyPage(() => import("@/pages/super-admin/organization-site-roles"));
+const SuperAdminApprovals = lazyPage(() => import("@/pages/super-admin/approvals"));
+const SuperAdminCameraConfig = lazyPage(() => import("@/pages/super-admin/camera-config-live"));
+const SuperAdminDepartments = lazyPage(() => import("@/pages/super-admin/departments-live"));
+const SuperAdminRoles = lazyPage(() => import("@/pages/super-admin/roles-access"));
+const SuperAdminMonitoring = lazyPage(() => import("@/pages/super-admin/monitoring"));
+const SuperAdminSupportTickets = lazyPage(() => import("@/pages/super-admin/support-tickets"));
+const SuperAdminIotGateways = lazyPage(() => import("@/pages/super-admin/iot-gateways"));
+const SuperAdminZones = lazyPage(() => import("@/pages/super-admin/zones"));
+const SuperAdminCamerasLive = lazyPage(() => import("@/pages/super-admin/cameras-live"));
+const SuperAdminTickets = lazyPage(() => import("@/pages/super-admin/tickets"));
+const SuperAdminCardPassCatalog = lazyPage(() => import("@/pages/super-admin/card-pass-catalog"));
+const SuperAdminCardPassPolicies = lazyPage(() => import("@/pages/super-admin/card-pass-policies"));
+const SuperAdminCardPassOverview = lazyPage(() => import("@/pages/super-admin/card-pass-overview"));
+const CardPassRequestsPage = lazyPage(() => import("@/pages/card-pass-requests"));
+const SuperAdminSubscriptions = lazyPage(() => import("@/pages/super-admin/subscriptions"));
+const SuperAdminSystemLogs = lazyPage(() => import("@/pages/super-admin/system-logs"));
+const SuperAdminVehicles = lazyPage(() => import("@/pages/super-admin/vehicles"));
+const SuperAdminLocalInstallations = lazyPage(() => import("@/pages/super-admin/local-installations"));
+const SuperAdminPaymentProviders = lazyPage(() => import("@/pages/super-admin/payment-providers"));
+const SuperAdminConfigurationHub = lazyPage(() => import("@/pages/super-admin/configuration-hub"));
+const PortalModuleAccess = lazyPage(() => import("@/pages/super-admin/portal-module-access"));
+const SupportRequestsPage = lazyPage(() => import("@/pages/support-requests"));
+const SupportNocWorkspace = lazyPage(() => import("@/pages/support-noc"));
+
+const PartnerDashboard = lazyPage(() => import("@/pages/partner/dashboard-live"));
+const PartnerParkingLots = lazyPage(() => import("@/pages/partner/parking-lots-live"));
+const PartnerStaff = lazyPage(() => import("@/pages/partner/staff-live"));
+const PartnerVehicleList = lazyPage(() => import("@/pages/partner/vehicle-list"));
 import VehicleCardsPortal, { VehicleCardsLotGate } from "@/pages/vehicle-cards";
-import PartnerCardPassOverview from "@/pages/partner/card-pass-overview";
-import PartnerContracts from "@/pages/partner/contracts-live";
-import PartnerOrganization from "@/pages/partner/organization-live";
-import CardPassAccessHistoryPage from "@/pages/card-pass-access-history";
+const PartnerCardPassOverview = lazyPage(() => import("@/pages/partner/card-pass-overview"));
+const PartnerContracts = lazyPage(() => import("@/pages/partner/contracts-live"));
+const PartnerOrganization = lazyPage(() => import("@/pages/partner/organization-live"));
+const CardPassAccessHistoryPage = lazyPage(() => import("@/pages/card-pass-access-history"));
 
-import LotDashboard from "@/pages/lot/dashboard";
-import LotLiveParking from "@/pages/lot/live-parking-live";
-import LotParkingMap from "@/pages/lot/parking-map";
-import LotStaff from "@/pages/lot/staff-live";
-import LotEntry from "@/pages/lot/entry";
-import LotExit from "@/pages/lot/exit";
-import LotManagement from "@/pages/lot/management";
-import LotMonthlyTickets from "@/pages/lot/monthly-tickets";
-import LotTransactions from "@/pages/lot/transactions";
-import CashConfirmationAuditPage from "@/pages/lot/cash-confirmation-audit";
-import OperationsCenter from "@/pages/operations-center";
+const LotDashboard = lazyPage(() => import("@/pages/lot/dashboard"));
+const LotLiveParking = lazyPage(() => import("@/pages/lot/live-parking-live"));
+const LotParkingMap = lazyPage(() => import("@/pages/lot/parking-map"));
+const LotStaff = lazyPage(() => import("@/pages/lot/staff-live"));
+const LotEntry = lazyPage(() => import("@/pages/lot/entry"));
+const LotExit = lazyPage(() => import("@/pages/lot/exit"));
+const LotManagement = lazyPage(() => import("@/pages/lot/management"));
+const LotMonthlyTickets = lazyPage(() => import("@/pages/lot/monthly-tickets"));
+const LotTransactions = lazyPage(() => import("@/pages/lot/transactions"));
+const CashConfirmationAuditPage = lazyPage(() => import("@/pages/lot/cash-confirmation-audit"));
+const OperationsCenter = lazyPage(() => import("@/pages/operations-center"));
 
-import StaffDashboard from "@/pages/staff/dashboard";
-import StaffEntry from "@/pages/staff/entry";
-import StaffExit from "@/pages/staff/exit";
-import StaffCashierShifts from "@/pages/staff/cashier-shifts";
-import StaffVehicleLookup from "@/pages/staff/vehicle-lookup";
+const StaffDashboard = lazyPage(() => import("@/pages/staff/dashboard"));
+const StaffEntry = lazyPage(() => import("@/pages/staff/entry"));
+const StaffExit = lazyPage(() => import("@/pages/staff/exit"));
+const StaffCashierShifts = lazyPage(() => import("@/pages/staff/cashier-shifts"));
+const StaffVehicleLookup = lazyPage(() => import("@/pages/staff/vehicle-lookup"));
 
-import TechDashboard from "@/pages/tech/dashboard-live";
-import TechInstallations from "@/pages/tech/installations-live";
-import TechDevices from "@/pages/tech/devices-live";
-import TechCredentialSync from "@/pages/tech/credential-sync-live";
-import TechNetworkChecks from "@/pages/tech/network-checks";
-import TechDiagnostics from "@/pages/tech/diagnostics";
-import TechMonitoring from "@/pages/tech/monitoring";
-import TechPartners from "@/pages/tech/partners-live";
-import TechUpgrades from "@/pages/tech/upgrades";
-import TechMaintenance from "@/pages/tech/maintenance";
-import TechLogs from "@/pages/tech/logs";
-import Reports from "@/pages/reports";
-import SiteAdminWorkspace from "@/pages/lot/site-admin-workspace";
-import SiteAdminOperatingHours from "@/pages/lot/operating-hours";
-import CashierShiftSummary from "@/pages/lot/cashier-shift-summary";
-import CustomerVehicleLedger from "@/pages/lot/customer-vehicle-ledger";
-import SiteAdminDiscounts from "@/pages/lot/site-admin-discounts";
-import SiteAdminManualOperations from "@/pages/lot/manual-operations";
-import SiteAdminPricing from "@/pages/lot/site-pricing";
-import SiteAdminBlacklist from "@/pages/lot/site-blacklist";
-import TechnicalWorkspace from "@/pages/tech/technical-workspace";
-import TechnicalOfflinePolicies from "@/pages/tech/offline-policies-live";
-import TechnicalSyncStatus from "@/pages/tech/sync-status-live";
-import CustomerPortal from "@/pages/customer/customer-portal";
-import SiteConfigurationPage from "@/pages/site-configuration";
+const TechDashboard = lazyPage(() => import("@/pages/tech/dashboard-live"));
+const TechInstallations = lazyPage(() => import("@/pages/tech/installations-live"));
+const TechDevices = lazyPage(() => import("@/pages/tech/devices-live"));
+const TechCredentialSync = lazyPage(() => import("@/pages/tech/credential-sync-live"));
+const TechNetworkChecks = lazyPage(() => import("@/pages/tech/network-checks"));
+const TechDiagnostics = lazyPage(() => import("@/pages/tech/diagnostics"));
+const TechMonitoring = lazyPage(() => import("@/pages/tech/monitoring"));
+const TechPartners = lazyPage(() => import("@/pages/tech/partners-live"));
+const TechUpgrades = lazyPage(() => import("@/pages/tech/upgrades"));
+const TechMaintenance = lazyPage(() => import("@/pages/tech/maintenance"));
+const TechLogs = lazyPage(() => import("@/pages/tech/logs"));
+const Reports = lazyPage(() => import("@/pages/reports"));
+const SiteAdminWorkspace = lazyPage(() => import("@/pages/lot/site-admin-workspace"));
+const SiteAdminOperatingHours = lazyPage(() => import("@/pages/lot/operating-hours"));
+const CashierShiftSummary = lazyPage(() => import("@/pages/lot/cashier-shift-summary"));
+const CustomerVehicleLedger = lazyPage(() => import("@/pages/lot/customer-vehicle-ledger"));
+const SiteAdminDiscounts = lazyPage(() => import("@/pages/lot/site-admin-discounts"));
+const SiteAdminManualOperations = lazyPage(() => import("@/pages/lot/manual-operations"));
+const SiteAdminPricing = lazyPage(() => import("@/pages/lot/site-pricing"));
+const SiteAdminBlacklist = lazyPage(() => import("@/pages/lot/site-blacklist"));
+const TechnicalWorkspace = lazyPage(() => import("@/pages/tech/technical-workspace"));
+const TechnicalOfflinePolicies = lazyPage(() => import("@/pages/tech/offline-policies-live"));
+const TechnicalSyncStatus = lazyPage(() => import("@/pages/tech/sync-status-live"));
+const CustomerPortal = lazyPage(() => import("@/pages/customer/customer-portal"));
+const SiteConfigurationPage = lazyPage(() => import("@/pages/site-configuration"));
 
 const TESTABLE_PORTAL_ROLES = new Set(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"]);
 const SITE_ADMIN_WORKSPACE_PAGES = Object.fromEntries(
@@ -531,6 +549,7 @@ function AppRoutes() {
 
   return (
     <DashboardLayout>
+      <Suspense fallback={<PageFallback />}>
       <Switch>
         <Route path="/login" component={() => <Redirect to={PORTAL_HOME[user.role]} />} />
         <Route path="/" component={() => <Redirect to={PORTAL_HOME[user.role]} />} />
@@ -548,6 +567,7 @@ function AppRoutes() {
 
         <Route component={NotFound} />
       </Switch>
+      </Suspense>
     </DashboardLayout>
   );
 }
@@ -557,7 +577,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <AppRoutes />
+          <Suspense fallback={<PageFallback />}><AppRoutes /></Suspense>
         </WouterRouter>
         <Toaster />
         <PromptDialogHost />

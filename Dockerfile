@@ -52,7 +52,7 @@ ENV NODE_ENV=production \
     PORT=8080 \
     STATIC_DIR=/app/artifacts/parking-platform/dist/public \
     DB_PUSH_ON_START=1 \
-    DB_POOL_MAX=5 \
+    DB_POOL_MAX=8 \
     WEBHOOK_POLL_INTERVAL_MS=15000 \
     NODE_OPTIONS=--max-old-space-size=384
 
