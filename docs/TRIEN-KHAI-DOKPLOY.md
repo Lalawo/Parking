@@ -42,3 +42,9 @@ Lệnh chỉ chạy được khi chưa có người dùng nào; lần sau trả 
 
 `drizzle-kit push` khi khởi động sẽ dừng lại (container không lên) nếu thay đổi schema có nguy cơ mất dữ liệu.
 Khi đó sao lưu DB, rồi chạy trong container: `pnpm --filter @workspace/db run push-force`.
+
+## Container dừng hoặc không lên
+
+Khi khởi động, container in `==> Kiểm tra kết nối database` và thử kết nối 12 lần (mỗi lần tối đa 8 giây, cách nhau 5 giây).
+Nếu không được, nó dừng với dòng `LỖI: ...` giải thích nguyên nhân (sai host, sai mật khẩu, sai tên database, hết thời gian chờ).
+Thường gặp nhất: dùng External URL thay vì **Internal Connection URL**, hoặc copy thiếu mật khẩu.
