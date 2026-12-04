@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
 import { formatCurrency } from "@/lib/utils";
@@ -57,7 +58,7 @@ export default function LotEntry() {
       }
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 60_000);
+    const timer = window.setInterval(() => autoRefreshAllowed() && void refresh(), 60_000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [lotId]);
   useEffect(() => {

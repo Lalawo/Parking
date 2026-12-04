@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { Link, useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import { Car, ChevronDown, ChevronRight, LogOut, Menu, Search, Shield } from "lucide-react";
@@ -9,6 +10,7 @@ import { canAccessPortalRoute, hasAssignedPortalScope } from "@/store/portal-acc
 import { subscribePortalAccessChanges } from "@/store/portal-access-events";
 import { CARD_PASS_MODULE_PATHS, PORTAL_HOME, PORTAL_NAV_GROUPS } from "@/store/portal-routes";
 import { Button } from "@/components/ui/button";
+import { RefreshButton } from "@/components/layout/RefreshButton";
 
 const DEV_TEST_PORTALS = [
   { role: "super_admin", label: "Super Admin" },
@@ -74,8 +76,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         if (active) setDisabledFeatureMenuPaths([]);
       }
     };
-    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
-    const poll = window.setInterval(() => { void refresh(); }, 15_000);
+    const onVisible = () => { if (document.visibilityState === "visible" && autoRefreshAllowed()) void refresh(); };
+    const poll = window.setInterval(() => { if (!autoRefreshAllowed()) return; void refresh(); }, 15_000);
     const unsubscribeAccessChanges = subscribePortalAccessChanges(role, undefined, refresh);
     document.addEventListener("visibilitychange", onVisible);
     void refresh();
@@ -110,15 +112,15 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       if (event.key === "parkos:portal-access-updated") onAccessChanged();
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") onAccessChanged();
+      if (document.visibilityState === "visible" && autoRefreshAllowed()) onAccessChanged();
     };
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("parkos-portal-access") : null;
     channel?.addEventListener("message", onAccessChanged);
     window.addEventListener("parkos:portal-access-changed", onAccessChanged);
     window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", onAccessChanged);
+    const autoFocusonAccessChanged = () => { if (autoRefreshAllowed()) onAccessChanged(); }; window.addEventListener("focus", autoFocusonAccessChanged);
     document.addEventListener("visibilitychange", onVisible);
-    const poll = window.setInterval(onAccessChanged, 15_000);
+    const poll = window.setInterval(() => { if (autoRefreshAllowed()) void onAccessChanged(); }, 15_000);
     void refreshAccess();
     return () => {
       active = false;
@@ -126,7 +128,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       channel?.close();
       window.removeEventListener("parkos:portal-access-changed", onAccessChanged);
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", onAccessChanged);
+      window.removeEventListener("focus", autoFocusonAccessChanged);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [role, token]);
@@ -154,7 +156,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       if (event.key === "parkos:card-pass-access-updated") onAccessChanged();
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") onAccessChanged();
+      if (document.visibilityState === "visible" && autoRefreshAllowed()) onAccessChanged();
     };
     const accessChannel = typeof BroadcastChannel !== "undefined"
       ? new BroadcastChannel("parkos-card-pass-access")
@@ -162,9 +164,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     accessChannel?.addEventListener("message", onAccessChanged);
     window.addEventListener("parkos:card-pass-access-changed", onAccessChanged);
     window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", onAccessChanged);
+    const autoFocusonAccessChanged = () => { if (autoRefreshAllowed()) onAccessChanged(); }; window.addEventListener("focus", autoFocusonAccessChanged);
     document.addEventListener("visibilitychange", onVisible);
-    const poll = window.setInterval(onAccessChanged, 15_000);
+    const poll = window.setInterval(() => { if (autoRefreshAllowed()) void onAccessChanged(); }, 15_000);
     void refreshAccess();
     return () => {
       active = false;
@@ -172,7 +174,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       accessChannel?.close();
       window.removeEventListener("parkos:card-pass-access-changed", onAccessChanged);
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", onAccessChanged);
+      window.removeEventListener("focus", autoFocusonAccessChanged);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [role, token]);
@@ -458,6 +460,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             <div className="truncate text-xs font-bold sm:hidden" data-testid="text-mobile-page-title">{isLotAdmin ? portal?.title : pageName}</div>
           </div>
           <div className="flex items-center gap-2">
+            {!location.startsWith("/staff/") && <RefreshButton />}
             <div className={`hidden items-center gap-2 rounded-lg border px-2.5 py-1.5 sm:flex ${meta?.bg} ${meta?.border}`} data-testid="badge-header-role">
               <span className={`h-1.5 w-1.5 rounded-full ${meta?.color.replace("text-", "bg-")}`} />
               <span className={`max-w-[290px] truncate text-[10px] font-bold ${meta?.color}`}>{currentMapping}</span>

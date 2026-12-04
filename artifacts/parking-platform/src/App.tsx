@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState, type ComponentType } from "react";
+import { autoRefreshAllowed, useManualRefreshToken } from "@/lib/auto-refresh";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation, Link } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -371,17 +372,17 @@ function Guard({ path, children }: { path: PortalRoutePath; children: React.Reac
         if (active && requestId === latestRequest) setFeatureFlagStatus("unavailable");
       }
     };
-    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
-    const poll = window.setInterval(() => { void refresh(); }, 15_000);
+    const onVisible = () => { if (document.visibilityState === "visible" && autoRefreshAllowed()) void refresh(); };
+    const poll = window.setInterval(() => { if (!autoRefreshAllowed()) return; void refresh(); }, 15_000);
     const unsubscribeAccessChanges = subscribePortalAccessChanges(user.role, path, refresh);
-    window.addEventListener("focus", refresh);
+    const autoFocusrefresh = () => { if (autoRefreshAllowed()) refresh(); }; window.addEventListener("focus", autoFocusrefresh);
     document.addEventListener("visibilitychange", onVisible);
     void refresh();
     return () => {
       active = false;
       window.clearInterval(poll);
       unsubscribeAccessChanges();
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", autoFocusrefresh);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [path, token, user]);
@@ -468,6 +469,7 @@ function AppRoutes() {
   const { user, loginAsTestRole } = useAuthStore();
   const refreshCurrentUser = useAuthStore((state) => state.refreshCurrentUser);
   const [location] = useLocation();
+  const manualRefreshToken = useManualRefreshToken();
   const isPublicDemoPath = location === "/demo" || location.startsWith("/demo/");
   const publicSitePaths = ["/", "/find-parking", "/services", "/partners", "/smart-parking", "/news", "/support"];
   const isPublicSitePath = publicSitePaths.includes(location);
@@ -487,7 +489,7 @@ function AppRoutes() {
       }
     };
     const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") refreshIfCurrentUser();
+      if (document.visibilityState === "visible" && autoRefreshAllowed()) refreshIfCurrentUser();
     };
     const onScopeChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ userId?: number }>).detail;
@@ -501,8 +503,8 @@ function AppRoutes() {
     };
 
     void refreshCurrentUser();
-    const interval = window.setInterval(refreshWhenVisible, 15_000);
-    window.addEventListener("focus", refreshWhenVisible);
+    const interval = window.setInterval(() => { if (autoRefreshAllowed()) void refreshWhenVisible(); }, 15_000);
+    const autoFocusrefreshWhenVisible = () => { if (autoRefreshAllowed()) refreshWhenVisible(); }; window.addEventListener("focus", autoFocusrefreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     window.addEventListener(ACCOUNT_SCOPE_CHANGED_EVENT, onScopeChanged);
     window.addEventListener("storage", onStorage);
@@ -516,7 +518,7 @@ function AppRoutes() {
 
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener("focus", refreshWhenVisible);
+      window.removeEventListener("focus", autoFocusrefreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
       window.removeEventListener(ACCOUNT_SCOPE_CHANGED_EVENT, onScopeChanged);
       window.removeEventListener("storage", onStorage);
@@ -550,7 +552,7 @@ function AppRoutes() {
   return (
     <DashboardLayout>
       <Suspense fallback={<PageFallback />}>
-      <Switch>
+      <Switch key={manualRefreshToken}>
         <Route path="/login" component={() => <Redirect to={PORTAL_HOME[user.role]} />} />
         <Route path="/" component={() => <Redirect to={PORTAL_HOME[user.role]} />} />
 

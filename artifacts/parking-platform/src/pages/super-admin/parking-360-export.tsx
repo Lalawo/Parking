@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { useAuthStore } from "@/store/auth-store";
 import { Button } from "@/components/ui/button";
 import { ArrowDownToLine, Database, ShieldCheck } from "lucide-react";
@@ -72,15 +73,15 @@ export default function Parking360Export() {
       if (event.key === "parkos:portal-access-updated") onChanged();
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") onChanged();
+      if (document.visibilityState === "visible" && autoRefreshAllowed()) onChanged();
     };
     const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("parkos-portal-access") : null;
     channel?.addEventListener("message", onChanged);
     window.addEventListener("parkos:portal-access-changed", onChanged);
     window.addEventListener("storage", onStorage);
-    window.addEventListener("focus", onChanged);
+    const autoFocusonChanged = () => { if (autoRefreshAllowed()) onChanged(); }; window.addEventListener("focus", autoFocusonChanged);
     document.addEventListener("visibilitychange", onVisible);
-    const poll = window.setInterval(onChanged, 15_000);
+    const poll = window.setInterval(() => { if (autoRefreshAllowed()) void onChanged(); }, 15_000);
     void refresh();
     return () => {
       active = false;
@@ -88,7 +89,7 @@ export default function Parking360Export() {
       channel?.close();
       window.removeEventListener("parkos:portal-access-changed", onChanged);
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("focus", onChanged);
+      window.removeEventListener("focus", autoFocusonChanged);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [token, role]);

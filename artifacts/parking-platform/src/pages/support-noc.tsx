@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { Activity, AlertTriangle, CheckCircle2, Clock3, RefreshCw, ShieldCheck } from "lucide-react";
 import { getListLocalCoreOperationsQueryKey, useListLocalCoreOperations } from "@workspace/api-client-react";
 import type { ListLocalCoreOperationsParams } from "@workspace/api-client-react";
@@ -117,7 +118,7 @@ export default function SupportNocWorkspace() {
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const timer = window.setInterval(() => { if (!autoRefreshAllowed()) return;
       void api("/support-access/sla").then((settings) => {
         setSlaThresholdMinutes(settings.overdueAfterMinutes);
         if (!slaDraftDirty.current) setSlaMinutesDraft(String(settings.overdueAfterMinutes));
@@ -128,7 +129,7 @@ export default function SupportNocWorkspace() {
     return () => window.clearInterval(timer);
   }, [api]);
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const timer = window.setInterval(() => { if (!autoRefreshAllowed()) return;
       void api("/support-access/alerts").then(setOverdueAlerts).catch(() => {});
     }, 60_000);
     return () => window.clearInterval(timer);

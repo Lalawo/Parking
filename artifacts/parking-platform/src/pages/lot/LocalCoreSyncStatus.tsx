@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { Cloud, CloudOff, Database, RefreshCw } from "lucide-react";
 
 type CoreStatus = {
@@ -37,7 +38,7 @@ export function LocalCoreSyncStatus({ eventState, eventId }: { eventState?: stri
       }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 300_000);
+    const timer = window.setInterval(() => { if (autoRefreshAllowed()) void refresh(); }, 300_000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [eventId, eventState]);
 

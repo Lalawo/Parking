@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -225,7 +226,7 @@ export default function LotMonthlyTickets() {
   }, [token]);
   useEffect(() => {
     void loadPolicies();
-    const interval = window.setInterval(() => void loadPolicies(), 300_000);
+    const interval = window.setInterval(() => autoRefreshAllowed() && void loadPolicies(), 300_000);
     return () => window.clearInterval(interval);
   }, [loadPolicies]);
   useEffect(() => {

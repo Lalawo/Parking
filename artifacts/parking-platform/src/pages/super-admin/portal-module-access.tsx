@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { Download, LoaderCircle, RefreshCw, ShieldCheck, ToggleLeft, ToggleRight } from "lucide-react";
 import { useAuthStore } from "@/store/auth-store";
 import { serializeCsv } from "@/lib/safe-csv";
@@ -615,15 +616,15 @@ export default function PortalModuleAccess() {
         void refreshWhileOpen();
       }, 200);
     };
-    const timer = window.setInterval(scheduleRefresh, 15_000);
-    document.addEventListener("visibilitychange", scheduleRefresh);
-    window.addEventListener("focus", scheduleRefresh);
+    const timer = window.setInterval(() => { if (autoRefreshAllowed()) void scheduleRefresh(); }, 15_000);
+    const autoFocusscheduleRefresh = () => { if (autoRefreshAllowed()) scheduleRefresh(); }; window.addEventListener("focus", autoFocusscheduleRefresh);
+    document.addEventListener("visibilitychange", autoFocusscheduleRefresh);
     return () => {
       window.clearInterval(timer);
       if (refreshEventTimerRef.current !== null) window.clearTimeout(refreshEventTimerRef.current);
       refreshEventTimerRef.current = null;
-      document.removeEventListener("visibilitychange", scheduleRefresh);
-      window.removeEventListener("focus", scheduleRefresh);
+      document.removeEventListener("visibilitychange", autoFocusscheduleRefresh);
+      window.removeEventListener("focus", autoFocusscheduleRefresh);
     };
   }, [refreshWhileOpen]);
   useEffect(() => { void load(); }, [load, sessionSnapshotKey]);

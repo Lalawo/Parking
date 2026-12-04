@@ -1,9 +1,26 @@
 import { QueryClient } from "@tanstack/react-query";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 
 export const queryClient = new QueryClient({
   // Short stale time so screens show changes made elsewhere without a browser reload.
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
 });
+
+// Outside the Local Operator portal, turn off every automatic refetch (polling,
+// tab focus, reconnect) whatever the page asked for. Data loads when a screen is
+// first opened, after the user's own changes, and on the "Làm mới" button.
+const baseDefaultQueryOptions = queryClient.defaultQueryOptions.bind(queryClient);
+queryClient.defaultQueryOptions = ((options: Parameters<typeof baseDefaultQueryOptions>[0]) => {
+  const resolved = baseDefaultQueryOptions(options);
+  if (autoRefreshAllowed()) return resolved;
+  return {
+    ...resolved,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    staleTime: Infinity,
+  };
+}) as typeof queryClient.defaultQueryOptions;
 
 /**
  * After any successful write to the API, mark cached API data stale. Queries on the

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { AlertTriangle, Check, LoaderCircle, Plus, RefreshCw, Save, X } from "lucide-react";
 import type { DeviceType } from "@workspace/api-client-react";
 
@@ -82,7 +83,7 @@ export default function DeviceCatalog() {
   }, []);
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 300_000);
+    const timer = window.setInterval(() => autoRefreshAllowed() && void load(), 300_000);
     return () => window.clearInterval(timer);
   }, [load]);
   const startEdit = (profile?: Profile) => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type FormEvent } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { motion, AnimatePresence } from "framer-motion";
 import { ScrollText, AlertTriangle, Bell, RefreshCw, CheckCircle2, Clock, AlertCircle, Filter, Activity, Zap, Eye, X, ShieldAlert, Database, Scale, Archive } from "lucide-react";
 import { useAuthStore } from "@/store/auth-store";
@@ -429,7 +430,7 @@ export default function SystemLogsPage() {
   useEffect(() => {
     if (filterStorageReadyKey !== filterStorageKey) return;
     void load();
-    const timer = window.setInterval(() => { void load(true); }, 300_000);
+    const timer = window.setInterval(() => { if (!autoRefreshAllowed()) return; void load(true); }, 300_000);
     return () => window.clearInterval(timer);
   }, [filterStorageKey, filterStorageReadyKey, load]);
 

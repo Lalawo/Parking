@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
+import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { motion, AnimatePresence } from "framer-motion";
 import { format, differenceInMinutes } from "date-fns";
 import { formatCurrency } from "@/lib/utils";
@@ -249,7 +250,7 @@ export default function LotExit() {
       }
     };
     void load();
-    const timer = window.setInterval(load, 5000);
+    const timer = window.setInterval(() => { if (autoRefreshAllowed()) void load(); }, 5000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [lotId, token, activeLaneKey]);
 
