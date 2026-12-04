@@ -1,0 +1,20 @@
+packages:
+  "recharts": "For beautiful dashboard analytics and charts"
+  "date-fns": "For formatting entry and exit times"
+  "zustand": "For role-based auth state management"
+  "clsx": "Utility for constructing className strings conditionally"
+  "tailwind-merge": "Utility for merging tailwind classes without conflicts"
+  "framer-motion": "For page transitions and micro-interactions"
+
+images:
+  - path: "artifacts/parking-platform/public/images/auth-bg.png"
+    description: "Abstract dark luxury glowing blue and cyan geometric lines resembling a modern high-tech parking lot architecture"
+    aspect_ratio: "16:9"
+  - path: "artifacts/parking-platform/public/images/logo-icon.png"
+    description: "Minimalist modern logo icon for a parking platform, glowing cyan neon on dark background"
+    aspect_ratio: "1:1"
+
+notes:
+  - We use zustand for role-based mock authentication for the demo.
+  - The API hooks are generated from the OpenAPI spec, but we provide rich fallback mock data to ensure the UI remains fully functional and populated if the backend endpoints return 404 or errors.
+  - Using a dark, professional enterprise theme tailored for SaaS platforms.

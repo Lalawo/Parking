@@ -1,0 +1,208 @@
+name: API security
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  push:
+    paths:
+      - "artifacts/api-server/**"
+      - "lib/db/**"
+      - "lib/api-spec/**"
+      - "lib/api-client-react/src/generated/**"
+      - "lib/api-zod/src/generated/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/api-security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  openapi-compatibility-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Prepare empty approval ignore files
+        run: |
+          : > "$RUNNER_TEMP/oasdiff-err-ignore.txt"
+          : > "$RUNNER_TEMP/oasdiff-warn-ignore.txt"
+
+      - name: Check removed operation
+        id: removed-operation
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: lib/api-spec/fixtures/compatibility/base.yaml
+          revision: lib/api-spec/fixtures/compatibility/removed-operation.yaml
+          fail-on: WARN
+          err-ignore: ${{ runner.temp }}/oasdiff-err-ignore.txt
+          warn-ignore: ${{ runner.temp }}/oasdiff-warn-ignore.txt
+          review: false
+          github-token: ""
+
+      - name: Check newly required request field
+        id: required-request-field
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: lib/api-spec/fixtures/compatibility/base.yaml
+          revision: lib/api-spec/fixtures/compatibility/required-request-field.yaml
+          fail-on: WARN
+          err-ignore: ${{ runner.temp }}/oasdiff-err-ignore.txt
+          warn-ignore: ${{ runner.temp }}/oasdiff-warn-ignore.txt
+          review: false
+          github-token: ""
+
+      - name: Check removed response field
+        id: removed-response-field
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: lib/api-spec/fixtures/compatibility/base.yaml
+          revision: lib/api-spec/fixtures/compatibility/removed-response-field.yaml
+          fail-on: WARN
+          err-ignore: ${{ runner.temp }}/oasdiff-err-ignore.txt
+          warn-ignore: ${{ runner.temp }}/oasdiff-warn-ignore.txt
+          review: false
+          github-token: ""
+
+      - name: Check optional response field addition
+        id: optional-response-field
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: lib/api-spec/fixtures/compatibility/base.yaml
+          revision: lib/api-spec/fixtures/compatibility/optional-response-field.yaml
+          fail-on: WARN
+          err-ignore: ${{ runner.temp }}/oasdiff-err-ignore.txt
+          warn-ignore: ${{ runner.temp }}/oasdiff-warn-ignore.txt
+          review: false
+          github-token: ""
+
+      - name: Check added operation
+        id: added-operation
+        continue-on-error: true
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: lib/api-spec/fixtures/compatibility/base.yaml
+          revision: lib/api-spec/fixtures/compatibility/added-operation.yaml
+          fail-on: WARN
+          err-ignore: ${{ runner.temp }}/oasdiff-err-ignore.txt
+          warn-ignore: ${{ runner.temp }}/oasdiff-warn-ignore.txt
+          review: false
+          github-token: ""
+
+      - name: Assert compatibility results
+        if: always()
+        env:
+          REMOVED_OPERATION: ${{ steps.removed-operation.outcome }}
+          REQUIRED_REQUEST_FIELD: ${{ steps.required-request-field.outcome }}
+          REMOVED_RESPONSE_FIELD: ${{ steps.removed-response-field.outcome }}
+          OPTIONAL_RESPONSE_FIELD: ${{ steps.optional-response-field.outcome }}
+          ADDED_OPERATION: ${{ steps.added-operation.outcome }}
+        run: |
+          test "$REMOVED_OPERATION" = failure || { echo "Removing an operation must fail compatibility."; exit 1; }
+          test "$REQUIRED_REQUEST_FIELD" = failure || { echo "Making an optional request field required must fail compatibility."; exit 1; }
+          test "$REMOVED_RESPONSE_FIELD" = failure || { echo "Removing a response field must fail compatibility."; exit 1; }
+          test "$OPTIONAL_RESPONSE_FIELD" = success || { echo "Adding an optional response field must remain compatible."; exit 1; }
+          test "$ADDED_OPERATION" = success || { echo "Adding an operation must remain compatible."; exit 1; }
+
+  openapi-compatibility:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Fetch pull request target branch
+        run: git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+
+      - name: Prepare approved breaking-change exceptions
+        env:
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_HEAD_SHA: ${{ github.sha }}
+          GITHUB_PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          node --test lib/api-spec/scripts/prepare-compatibility-approvals.test.mjs
+          node lib/api-spec/scripts/prepare-compatibility-approvals.mjs
+
+      - name: Check OpenAPI compatibility against target branch
+        uses: oasdiff/oasdiff-action/breaking@v0
+        with:
+          base: "origin/${{ github.base_ref }}:lib/api-spec/openapi.yaml"
+          revision: "HEAD:lib/api-spec/openapi.yaml"
+          fail-on: WARN
+          err-ignore: ${{ runner.temp }}/oasdiff-err-ignore.txt
+          warn-ignore: ${{ runner.temp }}/oasdiff-warn-ignore.txt
+          review: false
+          github-token: ""
+
+  api-security:
+    if: github.event_name != 'pull_request' || !contains(fromJSON('["labeled", "unlabeled"]'), github.event.action)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: parking_ci_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d parking_ci_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://ci:ci@localhost:5432/parking_ci_admin
+      API_TEST_DATABASE_NAME: api_access_ci_test
+      NODE_ENV: development
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify generated API clients and Local Core sync contract
+        run: |
+          pnpm --filter @workspace/api-spec run codegen
+          if [ -n "$(git status --short --untracked-files=all -- lib/api-client-react/src/generated lib/api-zod/src/generated)" ]; then
+            echo "Generated API clients are out of date. Run pnpm --filter @workspace/api-spec run codegen and commit the generated files."
+            git status --short --untracked-files=all -- lib/api-client-react/src/generated lib/api-zod/src/generated
+            exit 1
+          fi
+          node --experimental-strip-types --test lib/api-spec/generated-contract.test.mjs
+          pnpm exec tsc --noEmit -p lib/api-client-react/tsconfig.json
+
+      - name: Run API authorization tests
+        run: pnpm --filter @workspace/api-server run test:security:ci

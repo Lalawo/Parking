@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /demo
+Disallow: /api/
+Disallow: /super-admin/
+Disallow: /partner/
+Disallow: /lot/
+Disallow: /staff/
+Disallow: /tech/
+Disallow: /customer/

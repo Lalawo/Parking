@@ -1,0 +1,72 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "kPF_bu2Qt95vqah3WZ-2P"
+uri = "file://generated-artifacts/parkos-handoff-20261125/parkos-source-code.zip"
+type = "unspecified"
+title = "Mã nguồn ParkOS cho cPanel"
+description = "Gói source đã kiểm tra ZIP; không kèm dependency, file build, export cũ hay assets upload chưa được tham chiếu."
+logical_id = "b4a55ee1-56a5-4e28-8602-84d7832e03c7"
+content_hash = "sha256:d9c1759c0ec04ff38f7aa1e23f3123661cf82a2a7cc8bb79d2dbc8ac8f176c1f"
+size = 5099481
+mtime_ms = 1795583812933
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:ac4f6bda-7a2c-4285-9cf5-4887ba17f69a/b4a55ee1-56a5-4e28-8602-84d7832e03c7/b0e6c115-fcf6-4e9d-8fcd-87683d5ebee9"
+storage_version_token = "1795583835125311"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "igBRkf4OiZwYkk9ldM_6u"
+uri = "file://generated-artifacts/parkos-handoff-20261125/db-dumps.zip"
+type = "unspecified"
+title = "Bốn bản dump PostgreSQL"
+description = "Bốn snapshot riêng cho Development/Production; dữ liệu được xuất ngày 19-11-2026, chưa restore thử và không phải snapshot mới nhất."
+logical_id = "6a95c1e1-b303-4258-9a28-6da24867817c"
+content_hash = "sha256:2253c337f987b2006310438ace6f795099083616dbf989d9f506a13dc35b20d4"
+size = 604321
+mtime_ms = 1795583813057
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:ac4f6bda-7a2c-4285-9cf5-4887ba17f69a/6a95c1e1-b303-4258-9a28-6da24867817c/fc435e3c-de3a-4a2a-9f4b-5a0506203a80"
+storage_version_token = "1795583837860865"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ktu4NFJ_tv4ZQH3-HyzgD"
+uri = "file://generated-artifacts/parkos-production-cpanel-20261125.zip"
+type = "unspecified"
+title = "Gói Production ParkOS cho cPanel"
+description = "Gồm source, frontend/API build và hai dump Production riêng. Database snapshot ngày 19-11-2026; cần cấu hình reverse proxy /api và chọn đúng nguồn DB trước khi chạy thật."
+logical_id = "be7dd6f7-a1b1-4e67-ad52-eb40438410de"
+content_hash = "sha256:ca18ede7fa2083333cb70e0efc38177ed07e12e892d5349a70ca188f746927c6"
+size = 12076242
+mtime_ms = 1795584055457
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:ac4f6bda-7a2c-4285-9cf5-4887ba17f69a/be7dd6f7-a1b1-4e67-ad52-eb40438410de/bcd31f4c-a5d0-48a2-abbb-453b27891b8a"
+storage_version_token = "1795584067826168"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Z7-32N5HkIzP15d-Ru1XE"
+uri = "file://generated-artifacts/parkos-railpack-production-20261125.zip"
+type = "unspecified"
+title = "Gói Production ParkOS cho Railpack"
+description = "ZIP có package.json và start.sh ở gốc; chạy API nội bộ, phục vụ frontend cùng origin và proxy /api. Đã kiểm tra trang gốc, SPA route và API proxy bằng API giả lập không đụng database."
+logical_id = "abd51e10-416c-489a-8bb5-0ad1525cc0ed"
+content_hash = "sha256:af0283044b9bf8af98eb5f28574b40c551869629f73c4e8bab5772157b78f6d7"
+size = 12007025
+mtime_ms = 1795585080481
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:ac4f6bda-7a2c-4285-9cf5-4887ba17f69a/abd51e10-416c-489a-8bb5-0ad1525cc0ed/2837fd66-749e-4129-9765-fddb7bb17e00"
+storage_version_token = "1795585093968016"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "FKf3HY9BZFdcyvsO3d2xX"
+uri = "file://generated-artifacts/parkos-railpack-production-20261125-v2.zip"
+type = "unspecified"
+title = "Gói Railpack Production đã cập nhật"
+description = "Có cấu hình gốc cho Railpack và kiểm tra DATABASE_URL/SESSION_SECRET trước khi chạy. Gateway smoke tests qua; cần đặt biến thật trên host trước deploy."
+logical_id = "e771c64c-26ca-460f-a8e6-3f2d30076f98"
+content_hash = "sha256:d9b3bc66ad4be6a0f9936f5ceaf9e76a092fd29f762f000fc95b82518c52cca7"
+size = 12007443
+mtime_ms = 1795586276465
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:ac4f6bda-7a2c-4285-9cf5-4887ba17f69a/e771c64c-26ca-460f-a8e6-3f2d30076f98/1c8ccda4-d4dc-4409-b6a3-015d826d8344"
+storage_version_token = "1795586289555288"
+content_type = "application/octet-stream"

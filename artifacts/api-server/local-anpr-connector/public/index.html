@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ParkOS ANPR Connector</title>
+  <style>
+    :root{font-family:Inter,Segoe UI,system-ui,sans-serif;color:#172b36;background:#f2f6f8;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0}.top{background:#102a35;color:#f4fbfd;padding:22px max(20px,calc((100vw - 1180px)/2))}
+    .top strong{font-size:18px}.top span{display:block;color:#b7cbd2;margin-top:4px;font-size:13px}
+    main{max-width:1180px;margin:24px auto;padding:0 20px}.grid{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:start}
+    .card{background:white;border:1px solid #d9e4e9;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 2px 8px #1837460a}
+    h1{font-size:22px;margin:0 0 7px}.muted{color:#627782;font-size:13px;line-height:1.5}
+    .status{border-radius:999px;padding:6px 10px;background:#fff3d8;color:#72540a;font-weight:700;font-size:12px;display:inline-block}
+    label{display:block;font-size:12px;font-weight:650;margin:12px 0 5px}input,select{width:100%;border:1px solid #ccd9df;border-radius:8px;padding:9px 10px;font:inherit}
+    button{border:0;border-radius:8px;background:#087b73;color:white;font-weight:700;padding:9px 12px;cursor:pointer}
+    button.secondary{background:#e9f1f3;color:#183743}button.danger{background:#fff0ef;color:#9c352e}button:disabled{opacity:.45;cursor:not-allowed}
+    .toolbar{display:flex;gap:8px;align-items:center}.toolbar input{max-width:300px}.notice{padding:11px 13px;background:#f3f7f8;border-radius:8px;font-size:13px}
+    .error{color:#a9332b}.success{color:#13745e}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #e7edf0;vertical-align:top}th{color:#627782;font-size:11px;text-transform:uppercase}
+    .row-actions{min-width:210px}.row-actions select,.row-actions input{margin:4px 0}.actions{display:flex;gap:6px}.empty{text-align:center;color:#627782;padding:30px}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}.card{overflow:auto}table{min-width:720px}}
+  </style>
+</head>
+<body>
+  <header class="top"><strong>ParkOS ANPR Connector</strong><span>Nhận sự kiện biển số từ camera và chuyển sang Local Core sau khi nhân viên duyệt</span></header>
+  <main>
+    <section class="card grid">
+      <div><h1>Hàng đợi sự kiện camera</h1><p class="muted">Connector không tự nhận dạng hình ảnh. Sự kiện chỉ xuất hiện khi camera thật gửi dữ liệu; sự kiện xe vào cần nhân viên xác nhận trước khi mở phiên Local Core.</p><span id="engine" class="status">Engine nhận dạng: chưa cài</span></div>
+      <div>
+        <label for="token">Token camera (nếu được cấu hình)</label>
+        <div class="toolbar"><input id="token" type="password" autocomplete="off" placeholder="Token chỉ dùng trong phiên trình duyệt"><button id="save-token" class="secondary">Lưu trong tab</button></div>
+        <div class="toolbar" style="margin-top:8px"><button id="refresh">Làm mới danh sách</button><span id="connection" class="muted" role="status">Đang kiểm tra…</span></div>
+      </div>
+    </section>
+    <section class="card">
+      <div id="notice" class="notice">Đang tải trạng thái…</div>
+      <div style="overflow:auto;margin-top:12px"><table>
+        <thead><tr><th>Thời điểm</th><th>Biển số / camera</th><th>Làn / hướng</th><th>Độ tin cậy</th><th>Xử lý</th></tr></thead>
+        <tbody id="events"><tr><td colspan="5" class="empty">Đang tải sự kiện…</td></tr></tbody>
+      </table></div>
+    </section>
+  </main>
+  <script>
+    const $=s=>document.querySelector(s), esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    const token=()=>sessionStorage.getItem("parkos-anpr-camera-token")||"";
+    async function api(path,options={}){const r=await fetch(path,{...options,headers:{"content-type":"application/json","x-camera-token":token(),...(options.headers||{})}});const value=await r.json();if(!r.ok)throw Error(value.error||`HTTP ${r.status}`);return value}
+    function eventRows(events){if(!events.length){$("#events").innerHTML='<tr><td colspan="5" class="empty">Chưa có sự kiện camera nào. Không tạo dữ liệu minh họa.</td></tr>';return}
+      $("#events").innerHTML=events.map(e=>`<tr><td>${esc(new Date(e.occurredAt).toLocaleString("vi-VN"))}<br><span class="muted">${esc(e.reviewStatus)}${e.reviewedBy?` · ${esc(e.reviewedBy)}`:""}</span></td><td><b>${esc(e.plate)}</b><br><span class="muted">${esc(e.cameraId)}</span></td><td>${esc(e.laneKey)}<br><span class="muted">${e.direction==="entry"?"Xe vào":"Xe ra"}</span></td><td>${(Number(e.confidence)*100).toFixed(1)}%</td><td class="row-actions">${e.reviewStatus==="needs_review"?`${e.direction==="entry"?`<label>Loại xe</label><select data-vehicle="${esc(e.eventId)}"><option value="motorbike">Xe máy</option><option value="car">Ô tô</option><option value="truck">Xe tải</option></select>`:""}<label>Nhân viên xử lý</label><input data-operator="${esc(e.eventId)}" maxlength="100" placeholder="Tên nhân viên"><div class="actions">${e.direction==="entry"?`<button data-accept="${esc(e.eventId)}">Tạo phiên tại Local Core</button>`:`<button class="secondary" data-ignore="${esc(e.eventId)}">Đã đối chiếu, không đóng lượt</button>`}<button class="danger" data-reject="${esc(e.eventId)}">Từ chối</button></div>`:`<span class="muted">${e.reviewStatus==="accepted"?"Phiên "+esc(e.sessionId):e.reviewStatus==="ignored"?"Đã đối chiếu":e.reviewStatus==="rejected"?"Đã từ chối":""}</span>`}</td></tr>`).join("")}
+    const engineLabels={ready:"sẵn sàng · CPU",starting:"đang khởi động",model_missing:"thiếu model",camera_unavailable:"chưa kết nối camera",degraded:"lỗi hoặc suy giảm",not_installed:"chưa cài"};
+    async function refresh(){try{const [health,events]=await Promise.all([api("/health"),api("/api/events")]);const engineState=health.recognitionEngine||"not_installed";$("#engine").textContent=`Engine nhận dạng: ${engineLabels[engineState]||"chưa xác minh"}`;$("#engine").className=`status ${engineState==="ready"?"success":""}`;eventRows(events);$("#connection").textContent="Connector đang hoạt động";$("#connection").className="muted success";$("#notice").textContent=`${events.filter(e=>e.reviewStatus==="needs_review").length} sự kiện cần xử lý · Camera thật: ${new Set(events.map(e=>e.cameraId)).size} thiết bị`;}catch(error){$("#connection").textContent=error.message;$("#connection").className="muted error";$("#notice").textContent="Không tải được dữ liệu. Kiểm tra token và trạng thái Connector.";}}
+    $("#save-token").onclick=()=>{sessionStorage.setItem("parkos-anpr-camera-token",$("#token").value);$("#token").value="";refresh()};
+    $("#refresh").onclick=refresh;
+    $("#events").addEventListener("click",async event=>{const accept=event.target.closest("[data-accept]"),reject=event.target.closest("[data-reject]"),ignore=event.target.closest("[data-ignore]");const id=accept?.dataset.accept??reject?.dataset.reject??ignore?.dataset.ignore;if(!id)return;
+      try{const body={decision:accept?"accept":ignore?"ignore":"reject",operator:$(`[data-operator="${id}"]`).value.trim(),...(accept?{vehicleType:$(`[data-vehicle="${id}"]`).value}:{})};await api(`/api/events/${encodeURIComponent(id)}/review`,{method:"POST",body:JSON.stringify(body)});await refresh()}catch(error){$("#connection").textContent=error.message;$("#connection").className="muted error"}});
+    $("#token").value=token();refresh();setInterval(refresh,10000);
+  </script>
+</body>
+</html>

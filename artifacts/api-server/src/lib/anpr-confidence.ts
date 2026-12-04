@@ -1,0 +1,1 @@
+export const LOW_CONFIDENCE_THRESHOLD = 80;

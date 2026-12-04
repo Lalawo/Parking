@@ -1,0 +1,47 @@
+- [Orval schema naming](orval-schema-naming.md) — avoid component response names that collide with generated operation-level exports from the API Zod barrel.
+- [Query timestamp validation](query-timestamp-validation.md) — keep OpenAPI date-time query values as strings and validate before converting; generated Zod date schemas expect Date objects.
+- [OpenAPI integer validation](openapi-integer-validation.md) — generated Zod validators may enforce integer bounds without rejecting decimals; add explicit route-level integer checks.
+- [HTTP authorization tests](http-authorization-tests.md) — integration tests use local HTTP plus direct pg fixtures; Node's native TS stripping cannot resolve the DB package's extensionless schema-directory import.
+- [Super Admin master-data style](super-admin-master-data-style.md) — use the pre-25 Sep 2026 design as the reference for partner and parking-lot detail views.
+- [Simulation data policy](simulation-data-policy.md) — Parking Core uses real ParkOS records only; an empty result must stay empty, not be filled with samples.
+- [Super Admin browsing dimensions](super-admin-regional-hierarchy.md) — browse lots by Vietnam’s 34 provinces/cities and Site Type, with combined filters.
+- [Partner and lot retention](partner-lot-retention.md) — restrict hard deletes while referenced records exist; use status changes to retain partner and site history.
+- [Organization identity model](organization-identity-model.md) — keep canonical organizations separate from existing operational partner records and link them additively.
+- [API test fixture normalization](api-test-fixture-normalization.md) — cleanup follows persisted values; persistent Local Core fixtures also need run-unique IDs.
+- [Multi-site authorization scope](technical-account-scope.md) — technical and Support/NOC assignments must be enforced consistently in every lot-scoped API check.
+- [Super Admin device configuration](super-admin-device-configuration.md) — centralize device configuration in Super Admin and filter by real parking-lot and active Local Admin assignments.
+- [Managed workflow port collisions](managed-api-port-collisions.md) — stale listeners can force artifact services onto the wrong port after a workflow restart.
+- [PostgreSQL timestamp precision](aggregated-timestamp-json.md) — serialize aggregate dates for JSON, and preserve microseconds in keyset cursors before applying the ID tie-breaker.
+- [Drizzle partial unique index changes](drizzle-partial-indexes.md) — rename an index when changing its predicate so schema push replaces stale PostgreSQL definitions.
+- [API response date serialization](api-response-date-serialization.md) — preserve Date values as ISO strings before the auth scope filter projects JSON objects.
+- [Portal test sessions](portal-test-sessions.md) — keep test identities scoped; mock auth alone does not authenticate API calls in browser tests.
+- [Portal permission mutation ownership](portal-permission-mutation-ownership.md) — late save results and follow-up calls must stay with the account that initiated the write.
+- [Development data-command guards](development-data-command-guards.md) — validate the environment before dynamically importing the database package in data-changing scripts.
+- [Local Core demo telemetry](local-core-demo-telemetry.md) — keep seeded installation samples visibly separate from actual heartbeat and sync receipts.
+- [Customer identity and account access](site-admin-vehicle-owner-data.md) — customer portal accounts require explicit administrator links; never infer them from personal details.
+- [Card & pass portal boundaries](card-pass-portal-boundaries.md) — share one backend, but give each portal only the card/pass operations and data its role needs.
+- [Card-pass policy concurrency](card-pass-policy-concurrency.md) — serialize policy-slot consumption on the policy row; locking only a single request cannot protect shared limits.
+- [QR payment and exit safety](qr-payment-exit-safety.md) — payment confirmation, exit authorization, barrier operation, and session closure are separate states; fail closed without verified provider data.
+- [Generated API client declarations](generated-api-client-declarations.md) — rebuild the API client's project references after codegen so dependent TypeScript checks don't use stale declarations.
+- [ParkOS UI-first delivery](parkos-ui-first.md) — complete visible portal screens for user review before deepening their workflows and backend behavior.
+- [Portal browser test harness](portal-browser-test-harness.md) — browser state snapshots use visible text; inspect controlled form values directly and wait for asynchronous options.
+- [Cashier shift attribution](cashier-shifts.md) — reconcile cash per operator shift; show lot-wide QR separately and never attribute it to one cashier.
+- [Cashier summary name fallback](cashier-summary-name-fallback.md) — if cashier-name lookup fails, trust the current summary's matching name or show the selected ID; ignore retained stale options.
+- [Wouter query-only navigation](wouter-query-navigation.md) — keep search state synced explicitly when only query parameters change; pathname hooks may not re-render for query-only navigation.
+- [Filtered list totals](filtered-list-total-compatibility.md) — keep legacy array responses by default; make count envelopes opt-in and reuse the filters.
+- [Local Core deployment recovery](local-core-deployment-recovery.md) — installers may restart the agent, so resume active commands as health checks and require the running version plus fresh cloud confirmation.
+- [Local Core cloud-sync boundary](local-core-cloud-sync.md) — sync ACKs only events Cloud accepts; local paid exits stay local-only until Cloud has trusted payment proof.
+- [Session identifiers and migration](session-identifiers-and-migration.md) — use public session IDs, never token hashes; backfill existing sessions safely before schema push.
+- [Backup and restore boundaries](backup-restore-boundaries.md) — provider backup checks are manual in Replit Database; keep app restore tests isolated to Development.
+- [Alert live notifications](alert-live-notifications.md) — drive alert SSE from transactional PostgreSQL notifications so every API instance receives writes without per-connection history scans.
+- [Super Admin navigation and module access](super-admin-nav-module-access.md) — sidebar grouping must not silently change persisted module toggles or their route/API scopes.
+- [Local Core UUID schema parity](local-core-uuid-schema-parity.md) — mirror the generated Zod UUID validator's format; don't impose version or variant rules it doesn't enforce.
+- [Camera ANPR certification](camera-anpr-certification.md) — an ANPR lane is ready only after real camera metadata matches its inventory and the camera sends a real plate event; RTSP is video only.
+- [Post-merge workspace rebuild](post-merge-workspace-rebuild.md) — regenerate API contracts and rebuild shared declarations before schema push; use exact workspace package names.
+- [Windows standalone packaging](windows-standalone-packaging.md) — cross-build Node 24 Windows x64 executables with `@yao-pkg/pkg`; a PE file check is not a Windows runtime test.
+- [Permission-history filter races](permission-history-filter-races.md) — keep filters usable during pending loads and discard stale responses when users switch filters.
+- [Permission-history page stability](permission-history-page-stability.md) — anchor later pages to event keys so new head events do not shift records across page boundaries.
+- [Query cancellation tests](site-admin-request-cancellation.md) — verify the target request actually ran; use QueryObserver only to check React Query's cancellation contract when route-level setup is unavailable.
+- [Site-specific monthly parking eligibility](employee-resident-card-pass-registration.md) — monthly-pass categories follow site type; visitors use transient parking, not monthly passes.
+- [Publish enum staging](publish-enum-staging.md) — a newly added enum label cannot be used by a default in the same migration transaction; publish the label first, then its default.
+- [Drizzle SQLSTATE errors](drizzle-sqlstate-errors.md) — inspect wrapped causes when mapping PostgreSQL constraint errors to API responses.

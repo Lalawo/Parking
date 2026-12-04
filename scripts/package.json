@@ -1,0 +1,29 @@
+{
+  "name": "@workspace/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "hello": "tsx ./src/hello.ts",
+    "seed-parking": "tsx ./src/seed-parking.ts",
+    "seed-simulated-network": "tsx ./src/seed-simulated-network.ts",
+    "seed-portal-demo": "tsx ./src/seed-portal-demo.ts",
+    "test:seed-simulated-network": "NODE_ENV=${NODE_ENV:-development} tsx --test ./src/seed-simulated-network.test.ts ./src/seed-test-database.test.ts",
+    "test:seed-production-guard": "tsx --test ./src/seed-production-guard.test.ts",
+    "seed-enterprise": "tsx ./src/seed-enterprise.ts",
+    "backfill-organizations": "tsx ./src/backfill-organizations.ts",
+    "preview-organization-backfill": "tsx ./src/backfill-organizations.ts --dry-run",
+    "validate:parking-dataset": "tsx ./src/validate-parking-dataset.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@workspace/db": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "pg": "^8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "^8.18.0",
+    "tsx": "catalog:"
+  }
+}

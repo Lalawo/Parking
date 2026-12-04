@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ParkOS Local Core</title>
+  <style>
+    :root{font-family:"Segoe UI",Tahoma,sans-serif;color:#193b38;background:#edf4f1;--ink:#193b38;--pine:#123f3a;--mint:#dcebe5;--line:#d2e2dc;--paper:#fbfdfb;--muted:#6b817b;--amber:#805a18;--amber-bg:#fbf2dc;--red:#a33e36;--green:#216a50}
+    *{box-sizing:border-box}body{margin:0}header{background:var(--pine);color:#f1faf5;padding:18px max(24px,calc((100vw - 1180px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}
+    header small{display:block;color:#b9d9d3;margin-top:5px}.wrap{max-width:1180px;margin:28px auto;padding:0 20px}.status{display:flex;gap:10px;flex-wrap:wrap}
+    .pill{padding:8px 12px;background:var(--paper);border:1px solid var(--line);border-radius:999px;font-size:13px}.grid{display:grid;grid-template-columns:1fr 1.6fr;gap:18px;margin-top:20px}
+    .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;box-shadow:0 8px 24px #1d50440b}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+    .metric{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px}.metric strong{font-size:24px;display:block;margin-top:7px}.muted{color:var(--muted);font-size:13px}
+    label{display:block;font-size:13px;font-weight:600;margin:12px 0 6px}input,select{width:100%;border:1px solid #bfd3cb;border-radius:7px;padding:11px;background:var(--paper);font:inherit;color:var(--ink)}
+    button{background:#17665d;color:white;border:0;border-radius:7px;padding:11px 14px;font-weight:700;cursor:pointer;margin-top:14px}button.secondary{background:#e4efea;color:#18544e}button:hover{filter:brightness(.96)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8fb7a8;outline-offset:2px}
+    table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:11px;border-bottom:1px solid #e7efeb;font-size:13px;vertical-align:top}
+    .notice{background:var(--amber-bg);color:var(--amber);border:1px solid #ead9ad;padding:12px;border-radius:9px;font-size:13px;margin-top:16px}.error{color:var(--red)}.ok{color:var(--green)}.syncbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.syncbar button{margin:0}
+    .primary-nav{background:#e0ece7;border-bottom:1px solid #cbdcd5;padding:0 max(24px,calc((100vw - 1180px)/2));display:flex;gap:6px}
+    .primary-nav button{margin:0;padding:14px 17px;border-radius:0;background:transparent;color:#47645d;border-bottom:3px solid transparent}
+    .primary-nav button[aria-selected="true"]{color:var(--pine);border-bottom-color:#c17b37}
+    .view-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:18px}.view-heading h1{margin:0 0 6px;font-size:26px;letter-spacing:-.4px}
+    .anpr-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;margin:16px 0}.state-chip{display:inline-block;border-radius:999px;background:#edf2ef;padding:5px 9px;font-size:12px;color:#536b63}.state-chip.attention{background:var(--amber-bg);color:var(--amber)}.state-chip.ready{background:#e0efe7;color:#216a50}
+    .anpr-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.anpr-metrics .metric strong{font-size:20px}.empty-state{padding:28px 14px;text-align:center;color:var(--muted);border:1px dashed #cbdcd5;border-radius:9px;margin-top:12px}.empty-state b{display:block;color:var(--ink);margin-bottom:6px}
+    .image-link{color:#175d53}.field-inline{display:flex;align-items:center;gap:10px}.field-inline input{max-width:130px}.field-help{margin:6px 0 0}
+    details.card{margin-top:18px}details summary{cursor:pointer;font-size:17px;font-weight:700}details[open] summary{margin-bottom:8px}.setup-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.wide{grid-column:1/-1}
+    @media(max-width:800px){.grid,.anpr-grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}header{padding:16px 20px;align-items:flex-start}.primary-nav{padding:0 14px}}
+    @media(max-width:560px){.setup-grid{grid-template-columns:1fr}.wide{grid-column:auto}header{flex-direction:column}.primary-nav button{flex:1;padding:12px 7px;font-size:13px}.anpr-metrics{grid-template-columns:1fr}.view-heading{flex-direction:column}}
+  </style>
+</head>
+<body>
+<header><div><b>ParkOS Local Core</b><small>Vận hành tại bãi · lưu cục bộ · đồng bộ khi được cấu hình</small></div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><input id="api-token" type="password" placeholder="Token LAN (nếu truy cập từ máy khác)" autocomplete="off" style="max-width:270px"><button id="save-token" class="secondary" style="margin:0">Lưu token</button><a class="secondary" href="http://127.0.0.1:18765/" target="_blank" rel="noopener noreferrer">Mở ANPR Connector</a><span id="health" class="pill">Đang kiểm tra…</span></div></header>
+<main class="wrap" id="operations-view">
+  <div id="lot" class="muted">Đang tải cấu hình bãi…</div>
+  <details id="setup-panel" class="card" open>
+    <summary>Thiết lập trạm và biểu phí</summary>
+    <p class="muted">Cấu hình lưu trên máy này. Không nhập token vào đây; credential đồng bộ Cloud được lưu bằng Windows DPAPI qua script riêng.</p>
+    <form id="setup-form">
+      <div class="setup-grid">
+        <div><label>Mã bãi do Super Admin cấp</label><input name="lotId" required maxlength="80" placeholder="Ví dụ: LOT-102"></div>
+        <div><label>Tên bãi xe</label><input name="lotName" required maxlength="120" placeholder="Tên hiển thị tại trạm"></div>
+        <div class="wide"><label>Mô hình triển khai</label><select name="mode">
+          <option value="MODE_01_SINGLE_LOCAL">MODE 01 — Single Local</option>
+          <option value="MODE_02_SITE_CORE_MULTI_EDGE">MODE 02 — Site Core + Multi-Edge</option>
+          <option value="MODE_03_HIGH_AVAILABILITY">MODE 03 — High Availability</option>
+          <option value="MODE_04_MULTI_SITE_DISTRIBUTED">MODE 04 — Multi-Site / Distributed</option>
+        </select></div>
+        <div><label>Phí mỗi giờ — xe máy (VND)</label><input type="number" name="motorbike" min="0" max="100000000" step="1000" required></div>
+        <div><label>Phí mỗi giờ — ô tô (VND)</label><input type="number" name="car" min="0" max="100000000" step="1000" required></div>
+        <div><label>Phí mỗi giờ — xe tải (VND)</label><input type="number" name="truck" min="0" max="100000000" step="1000" required></div>
+        <div class="wide"><label>Cloud URL (để trống nếu chưa kết nối)</label><input name="cloudUrl" type="url" placeholder="https://api.example.vn"></div>
+        <div><label>Cloud Lot ID</label><input name="cloudLotId" type="number" min="1" step="1" placeholder="ID bãi trên Cloud"></div>
+        <div><label>Installation ID</label><input name="cloudInstallationId" type="number" min="1" step="1" placeholder="ID Local Installation"></div>
+      </div>
+      <p class="muted">Đồng bộ cần đủ Cloud URL, Cloud Lot ID, Installation ID và token cài bằng scripts\set-sync-credential.ps1. MODE chỉ mô tả kiến trúc; thiết bị/barrier thật cần được kỹ thuật nghiệm thu riêng.</p>
+      <button type="submit">Lưu cấu hình trạm</button>
+      <p id="setup-result" role="status"></p>
+    </form>
+  </details>
+  <section class="metrics">
+    <div class="metric"><span class="muted">Xe đang trong bãi</span><strong id="active">—</strong></div>
+    <div class="metric"><span class="muted">Lượt vào hôm nay</span><strong id="entries">—</strong></div>
+    <div class="metric"><span class="muted">Lượt ra hôm nay</span><strong id="exits">—</strong></div>
+    <div class="metric"><span class="muted">Chờ đồng bộ</span><strong id="pending">—</strong></div>
+  </section>
+  <section class="card syncbar" style="margin-top:18px"><div><b>Đồng bộ Cloud</b><div id="sync-status" class="muted">Đang kiểm tra cấu hình…</div><div id="sync-detail" class="muted"></div></div><button id="sync-now" class="secondary">Đồng bộ ngay</button></section>
+  <div class="grid">
+    <section class="card">
+      <h2>Ghi nhận xe vào</h2>
+      <p class="muted">Nhập thủ công. ANPR chỉ dùng khi có engine/adapter đã nghiệm thu.</p>
+      <form id="entry-form">
+        <label>Biển số xe</label><input name="plate" required maxlength="12" autocomplete="off" placeholder="Ví dụ: 51A12345">
+        <label>Loại xe</label><select name="vehicleType"><option value="motorbike">Xe máy</option><option value="car">Ô tô</option><option value="truck">Xe tải</option></select>
+        <label>Làn vào</label><input name="laneKey" required value="ENTRY-01">
+        <label>Nhân viên</label><input name="operator" required>
+        <button type="submit">Lưu phiên xe vào</button>
+      </form>
+      <p id="entry-result" class="muted" role="status"></p>
+    </section>
+    <section class="card">
+      <h2>Phiên xe đang mở</h2>
+      <div style="overflow:auto"><table><thead><tr><th>Biển số</th><th>Loại xe</th><th>Làn</th><th>Vào lúc</th><th>Thao tác</th></tr></thead><tbody id="sessions"></tbody></table></div>
+      <div class="notice">Local Core không tự mở barrier trong bản này. Nhân viên xác nhận thanh toán và thao tác barrier theo quy trình tại trạm.</div>
+    </section>
+  </div>
+  <section class="card" style="margin-top:18px"><h2>Nhật ký gần đây</h2><div style="overflow:auto"><table><thead><tr><th>Thời điểm</th><th>Sự kiện</th><th>Biển số</th><th>Đồng bộ</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</main>
+<dialog id="payment"><form method="dialog" id="payment-form"><h2>Xác nhận thu tiền & kết thúc lượt</h2><p id="payment-note" class="muted"></p>
+  <input type="hidden" name="sessionId"><label>Phương thức</label><select name="method"><option value="cash">Tiền mặt</option><option value="qr">QR đã được cổng xác nhận</option><option value="card">Thẻ đã được xác nhận</option></select>
+  <label>Số tiền đã nhận (VND)</label><input type="number" name="amountVnd" min="0" step="1000" required>
+  <div id="reference-wrap" hidden><label>Mã xác nhận cổng thanh toán</label><input name="paymentReference"></div>
+  <label>Nhân viên</label><input name="operator" required><label id="confirm-wrap" hidden><input style="width:auto" type="checkbox" name="paymentConfirmed"> Tôi đã xác minh giao dịch thành công</label>
+  <button type="button" id="confirm-payment">Xác nhận thanh toán</button><button type="button" class="secondary" onclick="document.getElementById('payment').close()">Huỷ</button><p id="payment-result" role="status"></p>
+</form></dialog>
+<script>
+const $=s=>document.querySelector(s), fmt=d=>new Date(d).toLocaleString("vi-VN"), esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path,options={}){const token=localStorage.getItem("parkos-local-core-token");const r=await fetch(path,{...options,headers:{"content-type":"application/json",...(token?{"x-local-core-token":token}:{}),...(options.headers||{})}});const j=await r.json();if(!r.ok)throw Error(j.error||"Yêu cầu thất bại");return j}
+async function loadSetup(){const setup=await api("/api/setup"),form=$("#setup-form");for(const key of ["lotId","lotName","mode","cloudUrl","cloudLotId","cloudInstallationId"])form.elements[key].value=setup[key]??"";for(const type of ["motorbike","car","truck"])form.elements[type].value=setup.hourlyRateVnd[type]??0;$("#setup-panel").open=!setup.configured}
+$("#setup-form").addEventListener("submit",async ev=>{ev.preventDefault();const form=ev.currentTarget,f=new FormData(form),result=$("#setup-result");result.textContent="Đang lưu cấu hình…";try{await api("/api/setup",{method:"POST",body:JSON.stringify({lotId:f.get("lotId"),lotName:f.get("lotName"),mode:f.get("mode"),cloudUrl:f.get("cloudUrl"),cloudLotId:f.get("cloudLotId"),cloudInstallationId:f.get("cloudInstallationId"),hourlyRateVnd:{motorbike:Number(f.get("motorbike")),car:Number(f.get("car")),truck:Number(f.get("truck"))}})});result.textContent="Đã lưu cấu hình trạm. Dữ liệu vận hành vẫn được giữ nguyên.";result.className="ok";await loadSetup();await refresh()}catch(err){result.textContent=err.message;result.className="error"}});
+async function refresh(){try{const [h,d,s,e,sy]=await Promise.all([api("/api/health"),api("/api/dashboard"),api("/api/sessions"),api("/api/events"),api("/api/sync/status")]);$("#health").textContent=h.ok?"Local Core hoạt động":"Lỗi";$("#health").className="pill ok";$("#lot").textContent=`${d.lot.name} · ${d.lot.id} · ${d.software.mode}${d.software.demo?" · DEMO":""}`;$("#active").textContent=d.activeSessions;$("#entries").textContent=d.todayEntries;$("#exits").textContent=d.todayExits;$("#pending").textContent=d.pendingSyncEvents;$("#sync-status").textContent=({not_configured:"Chưa cấu hình Cloud",missing_token:"Thiếu LOCAL_CORE_INSTALLATION_TOKEN",waiting:"Đang chờ đồng bộ",connected:"Đã nhận phản hồi từ Cloud",error:"Đồng bộ lỗi"})[sy.state]||sy.state;$("#sync-detail").textContent=`Chờ: ${d.pendingSyncEvents} · Xung đột: ${d.syncConflicts} · Chỉ lưu cục bộ: ${d.localOnlyEvents}${sy.lastError?` · ${sy.lastError}`:""}${sy.lastSuccessAt?` · ACK gần nhất ${fmt(sy.lastSuccessAt)}`:""}`;$("#sessions").innerHTML=s.map(x=>`<tr><td><b>${esc(x.plate)}</b><br><span class="muted">${esc(x.feeDueVnd.toLocaleString("vi-VN"))} VND</span></td><td>${esc(x.vehicleType)}</td><td>${esc(x.laneKey)}</td><td>${esc(fmt(x.entryAt))}</td><td><button class="secondary" data-exit="${esc(x.id)}" data-fee="${x.feeDueVnd}">Thanh toán / xe ra</button></td></tr>`).join("")||'<tr><td colspan="5" class="muted">Chưa có phiên xe đang mở.</td></tr>';$("#events").innerHTML=e.map(x=>`<tr title="${esc(x.lastError||"")}"><td>${esc(fmt(x.createdAt))}</td><td>${esc(x.eventType)}</td><td>${esc(x.payload.plate||"—")}</td><td>${esc(({pending:"Chờ gửi",syncing:"Đang gửi",synced:"Cloud đã ACK",failed:"Lỗi · sẽ thử lại",conflict:"Xung đột · cần xử lý",local_only:"Chỉ lưu cục bộ"})[x.syncState]||x.syncState)}${x.lastError?`<br><span class="error">${esc(x.lastError)}</span>`:""}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Chưa có sự kiện.</td></tr>';}catch(err){$("#health").textContent=err.message;$("#health").className="pill error"}}
+$("#entry-form").addEventListener("submit",async ev=>{ev.preventDefault();const body=Object.fromEntries(new FormData(ev.currentTarget));try{const result=await api("/api/entry",{method:"POST",body:JSON.stringify(body)});$("#entry-result").textContent=`Đã ghi nhận ${result.plate} · phiên ${result.sessionId}`;$("#entry-result").className="ok";ev.currentTarget.reset();$("#entry-form [name=laneKey]").value="ENTRY-01";refresh()}catch(err){$("#entry-result").textContent=err.message;$("#entry-result").className="error"}});
+$("#sessions").addEventListener("click",ev=>{const button=ev.target.closest("[data-exit]");if(!button)return;const form=$("#payment-form");form.reset();form.sessionId.value=button.dataset.exit;form.amountVnd.value=button.dataset.fee;$("#payment-note").textContent=`Phí tạm tính hiện tại: ${Number(button.dataset.fee).toLocaleString("vi-VN")} VND. QR/thẻ chỉ được xác nhận khi có mã giao dịch và xác nhận của cổng.`;$("#payment").showModal()});
+$("#payment-form [name=method]").addEventListener("change",ev=>{const online=ev.target.value!=="cash";$("#reference-wrap").hidden=!online;$("#confirm-wrap").hidden=!online});
+$("#save-token").addEventListener("click",()=>{const token=$("#api-token").value.trim();if(token)localStorage.setItem("parkos-local-core-token",token);else localStorage.removeItem("parkos-local-core-token");$("#api-token").value="";refresh()});
+$("#sync-now").addEventListener("click",async()=>{try{await api("/api/sync/run",{method:"POST"});refresh()}catch(err){$("#sync-status").textContent=err.message}});
+$("#confirm-payment").addEventListener("click",async()=>{const form=$("#payment-form"),body=Object.fromEntries(new FormData(form));body.paymentConfirmed=form.paymentConfirmed.checked;try{const r=await api(`/api/sessions/${encodeURIComponent(body.sessionId)}/exit`,{method:"POST",body:JSON.stringify(body)});$("#payment-result").textContent=`Đã ghi nhận thanh toán ${r.amountVnd.toLocaleString("vi-VN")} VND${r.changeVnd?` · tiền thừa ${r.changeVnd.toLocaleString("vi-VN")} VND`:""}. Cần nhân viên thao tác barrier tại trạm.`;$("#payment-result").className="ok";setTimeout(()=>{$("#payment").close();refresh()},900)}catch(err){$("#payment-result").textContent=err.message;$("#payment-result").className="error"}});
+loadSetup().catch(err=>{$("#setup-result").textContent=err.message;$("#setup-result").className="error"});refresh();setInterval(refresh,5000);
+</script>
+</body></html>

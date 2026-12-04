@@ -1,0 +1,17 @@
+{
+  "bindHost": "127.0.0.1",
+  "port": 8765,
+  "lotId": "LOT-01",
+  "lotName": "Tên bãi xe",
+  "mode": "MODE_01_SINGLE_LOCAL",
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "demo": false,
+  "cloudUrl": "",
+  "cloudLotId": null,
+  "cloudInstallationId": null,
+  "hourlyRateVnd": {
+    "motorbike": 5000,
+    "car": 30000,
+    "truck": 50000
+  }
+}

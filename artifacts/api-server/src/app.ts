@@ -1,0 +1,51 @@
+import express, { type Express } from "express";
+import cors from "cors";
+import pinoHttp from "pino-http";
+import router from "./routes";
+import { logger } from "./lib/logger";
+
+const app: Express = express();
+
+app.use(
+  pinoHttp({
+    logger,
+    serializers: {
+      req(req) {
+        return {
+          id: req.id,
+          method: req.method,
+          url: req.url?.split("?")[0],
+        };
+      },
+      res(res) {
+        return {
+          statusCode: res.statusCode,
+        };
+      },
+    },
+  }),
+);
+app.use(cors());
+app.use(express.json({
+  verify: (req, _res, buffer) => {
+    (req as typeof req & { rawBody: Buffer }).rawBody = Buffer.from(buffer);
+  },
+}));
+app.use(((error, req, res, next) => {
+  const parserError = error as { type?: unknown; status?: unknown };
+  const path = req.originalUrl.split("?", 1)[0];
+  if (
+    parserError?.type === "entity.parse.failed" &&
+    parserError.status === 400 &&
+    path.startsWith("/api/local-core/sync/")
+  ) {
+    res.status(400).json({ error: "Invalid JSON request body.", code: "INVALID_JSON" });
+    return;
+  }
+  next(error);
+}) as express.ErrorRequestHandler);
+app.use(express.urlencoded({ extended: true }));
+
+app.use("/api", router);
+
+export default app;

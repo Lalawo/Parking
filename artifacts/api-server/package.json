@@ -1,0 +1,68 @@
+{
+  "name": "@workspace/api-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "export NODE_ENV=development && pnpm run build && pnpm run start",
+    "build": "node ./build.mjs",
+    "start": "node --enable-source-maps ./dist/index.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:local-core": "node --experimental-strip-types --test src/local-core/store.test.mjs src/local-core/version.test.mjs src/local-core/diagnostics.test.mjs src/local-core/camera-adapter.test.mjs src/local-core/barrier-commissioning.test.mjs",
+    "local-core:standalone": "node local-core-standalone/server.mjs",
+    "test:local-core:standalone": "node --test local-core-standalone/config.test.mjs local-core-standalone/server.test.mjs local-core-standalone/core.test.mjs local-core-standalone/sync-worker.test.mjs",
+    "test:anpr-connector": "node --test local-anpr-connector/server.test.mjs",
+    "package:win:local-core": "node scripts/package-windows.mjs local-core",
+    "package:win:anpr-connector": "node scripts/package-windows.mjs anpr-connector",
+    "package:win:all": "pnpm run package:win:local-core && pnpm run package:win:anpr-connector",
+    "test:local-core:diagnostic-reasons": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --test src/lib/local-core-diagnostic-reasons.integration.test.mjs",
+    "test:local-core-retention": "node --experimental-strip-types --test src/lib/local-core-heartbeat-retention.test.mjs",
+    "test:device-compatibility": "node --experimental-strip-types --test src/routes/device-compatibility.test.mjs",
+    "test:security": "node --experimental-strip-types --test src/lib/role-policy.test.mjs src/routes/device-compatibility.test.mjs",
+    "test:security:config": "node --test src/lib/test-db-config.test.mjs",
+    "test:security:http": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/api-access.integration.test.mjs src/lib/simulated-transactions-cleanup.integration.test.mjs",
+    "test:route-validation:http": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/route-validation-errors.integration.test.mjs",
+    "test:local-core-site-admin:http": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/local-core-site-admin.integration.test.mjs",
+    "test:webhook-delivery:http": "node src/lib/prepare-api-access-test-db.mjs && TSX_LOADER=\"$(find ../../node_modules/.pnpm -path '*/node_modules/tsx/dist/loader.mjs' -print -quit)\" && test -n \"$TSX_LOADER\" && node --import \"$TSX_LOADER\" --test src/lib/webhook-delivery.integration.test.mjs",
+    "test:operating-hours:http": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/operating-hours.integration.test.mjs",
+    "test:local-core-credential-scope": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && API_LOCAL_CORE_CREDENTIAL_SCOPE_ONLY=1 node --experimental-strip-types --test --test-name-pattern='isolated Local Core credential assignment scope' src/lib/api-access.integration.test.mjs",
+    "test:portal-access-history-pagination": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && API_PORTAL_HISTORY_CURSOR_ONLY=1 node --experimental-strip-types --test --test-name-pattern='portal permission history keyset pagination handles concurrent insertions' src/lib/api-access.integration.test.mjs",
+    "test:data-governance": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/data-governance.integration.test.mjs",
+    "test:security:ci": "pnpm run test:security:config && pnpm run test:security:http && pnpm run test:security",
+    "seed:simulated-transactions": "NODE_ENV=development node src/seed-simulated-transactions.mjs",
+    "cleanup:simulated-transactions": "node src/cleanup-simulated-transactions.mjs",
+    "seed:portal-development-data": "NODE_ENV=development node src/seed-portal-development-data.mjs",
+    "seed:local-operator-lot": "NODE_ENV=development node src/seed-local-operator-lot.mjs"
+  },
+  "dependencies": {
+    "@workspace/api-zod": "workspace:*",
+    "@workspace/card-pass-policy": "workspace:*",
+    "@workspace/db": "workspace:*",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2",
+    "drizzle-orm": "catalog:",
+    "exceljs": "^4.4.0",
+    "express": "^5",
+    "pino": "^9",
+    "pino-http": "^10",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "catalog:",
+    "@yao-pkg/pkg": "6.22.0",
+    "esbuild": "^0.27.3",
+    "esbuild-plugin-pino": "^2.3.3",
+    "pg": "^8.20.0",
+    "pino-pretty": "^13",
+    "thread-stream": "3.1.0"
+  },
+  "pkg": {
+    "assets": [
+      "local-core-standalone/public/**/*",
+      "local-anpr-connector/public/**/*"
+    ]
+  }
+}

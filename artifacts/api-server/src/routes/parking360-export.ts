@@ -1,0 +1,504 @@
+import { Router } from "express";
+import ExcelJS from "exceljs";
+import { randomUUID } from "node:crypto";
+import { db, parking360PortalAccessTable, parking360ExportLogsTable, partnersTable, parkingLotsTable, vehiclesTable, ticketsTable, pricingRulesTable, parkingSessionsTable, transactionsTable, devicesTable, lprLogsTable, systemLogsTable, apiAuditLogsTable, customersTable, paymentReconciliationsTable, capacitySnapshotsTable, vehicleCardSensitiveAccessTable, usersTable } from "@workspace/db";
+import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+
+const router = Router();
+const roles = ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"] as const;
+const MAX_ROWS = 100_000;
+const canManage = (role?: string) => role === "super_admin";
+const parseAuditDate = (value: unknown): Date | null | undefined => {
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const calendarDate = new Date(Date.UTC(year, month - 1, day));
+  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day) return null;
+  return new Date(`${value}T00:00:00.000+07:00`);
+};
+const decodePortalAuditCursor = (value: unknown): { createdAt: Date; id: number } | null | undefined => {
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string" || value.length > 500) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    const createdAt = new Date(parsed.createdAt);
+    if (!Number.isSafeInteger(parsed.id) || parsed.id < 1 || !Number.isFinite(createdAt.getTime())) return null;
+    return { createdAt, id: parsed.id };
+  } catch {
+    return null;
+  }
+};
+const encodePortalAuditCursor = (row: { createdAt: Date; id: number }) =>
+  Buffer.from(JSON.stringify({ createdAt: row.createdAt.toISOString(), id: row.id })).toString("base64url");
+
+router.get("/me-access", async (req, res) => {
+  if (!req.auth) return res.status(401).json({ error: "Authentication required." });
+  if (req.auth.role === "super_admin") return res.json({ canView: true, canDownload: true });
+  const [access] = await db.select().from(parking360PortalAccessTable).where(eq(parking360PortalAccessTable.role, req.auth.role));
+  return res.json({ canView: access?.canView === true, canDownload: access?.canView === true && access?.canDownload === true });
+});
+
+router.get("/summary", async (req, res) => {
+  const auth = req.auth;
+  if (!auth) return res.status(401).json({ error: "Authentication required." });
+  const requestedPartnerId = typeof req.query.partnerId === "string" ? Number(req.query.partnerId) : null;
+  const requestedLotId = typeof req.query.lotId === "string" ? Number(req.query.lotId) : null;
+  if (requestedPartnerId !== null && (!Number.isSafeInteger(requestedPartnerId) || requestedPartnerId <= 0)
+    || requestedLotId !== null && (!Number.isSafeInteger(requestedLotId) || requestedLotId <= 0)) {
+    return res.status(400).json({ error: "Invalid partner or parking-lot filter." });
+  }
+  let canView = auth.role === "super_admin";
+  if (!canView) {
+    const [access] = await db.select().from(parking360PortalAccessTable).where(eq(parking360PortalAccessTable.role, auth.role));
+    canView = access?.canView === true;
+  }
+  if (!canView) return res.status(403).json({ error: "Parking 360 viewing is not enabled for this portal." });
+  const [lots, sessions, payments] = await Promise.all([
+    db.select().from(parkingLotsTable).limit(MAX_ROWS),
+    db.select().from(parkingSessionsTable).limit(MAX_ROWS),
+    db.select().from(transactionsTable).limit(MAX_ROWS),
+  ]);
+  const visibleLots = lots.filter((lot) => auth.role === "super_admin"
+      || auth.role === "partner_admin" && lot.partnerId === auth.partnerId
+      || auth.role !== "partner_admin" && auth.role !== "super_admin" && auth.allowedLotIds.includes(lot.id))
+    .filter((lot) => (requestedPartnerId === null || lot.partnerId === requestedPartnerId)
+      && (requestedLotId === null || lot.id === requestedLotId));
+  const ids = new Set(visibleLots.map((lot) => lot.id));
+  const scopedSessions = sessions.filter((session) => ids.has(session.lotId));
+  const scopedPayments = payments.filter((payment) => ids.has(payment.lotId));
+  return res.json({ partners: auth.role === "super_admin" ? (await db.select().from(partnersTable).limit(MAX_ROWS)).length : new Set(visibleLots.map((lot) => lot.partnerId)).size, parkingLots: visibleLots.length, sessions: scopedSessions.length, activeSessions: scopedSessions.filter((session) => session.status === "active").length, payments: scopedPayments.length, paidAmount: scopedPayments.filter((payment) => payment.status === "succeeded").reduce((sum, payment) => sum + Number(payment.amount), 0) });
+});
+
+router.get("/access", async (req, res) => {
+  if (!req.auth || !canManage(req.auth.role)) return res.status(403).json({ error: "Only Super Admin can manage export access." });
+  const saved = await db.select().from(parking360PortalAccessTable);
+  const byRole = new Map(saved.map((row) => [row.role, row]));
+  return res.json(roles.map((role) => ({
+    role,
+    canView: role === "super_admin" || byRole.get(role)?.canView === true,
+    canDownload: role === "super_admin" || byRole.get(role)?.canDownload === true,
+    updatedAt: byRole.get(role)?.updatedAt.toISOString() ?? null,
+  })));
+});
+
+router.get("/access/history", async (req, res): Promise<void> => {
+  if (!req.auth || !canManage(req.auth.role)) {
+    res.status(403).json({ error: "Only Super Admin can review portal access history." });
+    return;
+  }
+  const role = typeof req.query.role === "string" ? req.query.role : undefined;
+  const fromDate = parseAuditDate(req.query.fromDate);
+  const toDate = parseAuditDate(req.query.toDate);
+  const cursor = decodePortalAuditCursor(req.query.cursor);
+  const pageSize = req.query.limit === undefined ? 100 : Number(req.query.limit);
+  if (role && !roles.includes(role as typeof roles[number])) {
+    res.status(400).json({ error: "Invalid portal role filter." });
+    return;
+  }
+  if (fromDate === null || toDate === null || cursor === null || (fromDate && toDate && fromDate > toDate)
+    || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    res.status(400).json({ error: "Provide valid dates, a valid cursor, and a page size from 1 to 100." });
+    return;
+  }
+  const conditions = [
+    eq(apiAuditLogsTable.action, "portal_access.parking360_changed"),
+    eq(apiAuditLogsTable.resource, "portal_access"),
+  ];
+  if (role) conditions.push(sql`EXISTS (
+    SELECT 1 FROM jsonb_array_elements(${apiAuditLogsTable.outcome}::jsonb) AS change
+    WHERE change->>'role' = ${role}
+  )`);
+  if (fromDate) conditions.push(gte(apiAuditLogsTable.createdAt, fromDate));
+  if (toDate) conditions.push(lt(apiAuditLogsTable.createdAt, new Date(toDate.getTime() + 86_400_000)));
+  if (cursor) conditions.push(or(
+    lt(apiAuditLogsTable.createdAt, cursor.createdAt),
+    and(eq(apiAuditLogsTable.createdAt, cursor.createdAt), lt(apiAuditLogsTable.id, cursor.id)),
+  )!);
+  const selected = await db.select().from(apiAuditLogsTable).where(and(...conditions))
+    .orderBy(desc(apiAuditLogsTable.createdAt), desc(apiAuditLogsTable.id)).limit(pageSize + 1);
+  const hasMore = selected.length > pageSize;
+  const rows = selected.slice(0, pageSize);
+  const actorIds = [...new Set(rows.map((row) => row.actorUserId).filter((id): id is number => id !== null))];
+  const actors = actorIds.length ? await db.select({
+    id: usersTable.id, name: usersTable.name, email: usersTable.email,
+  }).from(usersTable).where(inArray(usersTable.id, actorIds)) : [];
+  const actorsById = new Map(actors.map((actor) => [actor.id, actor]));
+  res.json({
+    items: rows.map((row) => ({
+    id: row.id,
+    actor: row.actorUserId ? actorsById.get(row.actorUserId) ?? { id: row.actorUserId, name: "Tài khoản đã xóa", email: "" } : null,
+    createdAt: row.createdAt.toISOString(),
+    changes: JSON.parse(row.outcome) as Array<{
+      role: string;
+      before: { canView: boolean; canDownload: boolean };
+      after: { canView: boolean; canDownload: boolean };
+    }>,
+    })),
+    nextCursor: hasMore && rows.length ? encodePortalAuditCursor(rows[rows.length - 1]) : null,
+  });
+});
+
+router.put("/access", async (req, res) => {
+  if (!req.auth || !canManage(req.auth.role)) return res.status(403).json({ error: "Only Super Admin can manage export access." });
+  const entries = req.body?.access;
+  if (!Array.isArray(entries) || entries.some((entry) => !roles.includes(entry.role)
+    || typeof entry.canView !== "boolean" || typeof entry.canDownload !== "boolean"
+    || entry.canDownload && !entry.canView
+    || !(entry.updatedAt === null || (typeof entry.updatedAt === "string" && Number.isFinite(Date.parse(entry.updatedAt)))))
+    || new Set(entries.map((entry: { role: string }) => entry.role)).size !== entries.length) {
+    return res.status(400).json({ error: "Access must include valid portal roles; download requires view access." });
+  }
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`LOCK TABLE parking360_portal_access IN SHARE ROW EXCLUSIVE MODE`);
+    const saved = await tx.select().from(parking360PortalAccessTable);
+    const byRole = new Map(saved.map((row) => [row.role, row]));
+    const conflict = entries.find((entry: { role: string; updatedAt: string | null }) =>
+      entry.role !== "super_admin" && (byRole.get(entry.role)?.updatedAt.toISOString() ?? null) !== entry.updatedAt);
+    if (conflict) {
+      return {
+        conflict: roles.map((role) => ({
+          role,
+          canView: role === "super_admin" || byRole.get(role)?.canView === true,
+          canDownload: role === "super_admin" || byRole.get(role)?.canDownload === true,
+          updatedAt: byRole.get(role)?.updatedAt.toISOString() ?? null,
+        })),
+      };
+    }
+    const changes = entries.flatMap((entry: { role: string; canView: boolean; canDownload: boolean }) => {
+      if (entry.role === "super_admin") return [];
+      const current = byRole.get(entry.role);
+      const before = { canView: current?.canView === true, canDownload: current?.canDownload === true };
+      const after = { canView: entry.canView, canDownload: entry.canDownload };
+      return before.canView === after.canView && before.canDownload === after.canDownload
+        ? [] : [{ role: entry.role, before, after }];
+    });
+    for (const entry of entries) {
+      if (entry.role === "super_admin") continue;
+      const current = byRole.get(entry.role);
+      if (current && current.canView === entry.canView && current.canDownload === entry.canDownload) continue;
+      if (!current && !entry.canView && !entry.canDownload) continue;
+      await tx.insert(parking360PortalAccessTable).values({
+        role: entry.role, canView: entry.canView, canDownload: entry.canDownload, updatedBy: req.auth!.userId,
+      }).onConflictDoUpdate({
+        target: parking360PortalAccessTable.role,
+        set: {
+          canView: entry.canView,
+          canDownload: entry.canDownload,
+          updatedBy: req.auth!.userId,
+          updatedAt: sql`GREATEST(now(), ${parking360PortalAccessTable.updatedAt} + INTERVAL '1 millisecond')`,
+        },
+      });
+    }
+    if (changes.length) {
+      await tx.insert(apiAuditLogsTable).values({
+        actorUserId: req.auth!.userId,
+        action: "portal_access.parking360_changed",
+        resource: "portal_access",
+        resourceId: "parking_360",
+        outcome: JSON.stringify(changes),
+        ipAddress: req.ip ?? null,
+      });
+    }
+    const updated = await tx.select().from(parking360PortalAccessTable);
+    const updatedByRole = new Map(updated.map((row) => [row.role, row]));
+    return {
+      access: roles.map((role) => ({
+        role,
+        canView: role === "super_admin" || updatedByRole.get(role)?.canView === true,
+        canDownload: role === "super_admin" || updatedByRole.get(role)?.canDownload === true,
+        updatedAt: updatedByRole.get(role)?.updatedAt.toISOString() ?? null,
+      })),
+    };
+  });
+  if ("conflict" in result) {
+    return res.status(409).json({
+      error: "Parking 360 access was changed by another administrator. Latest values are included; reload before saving again.",
+      current: result.conflict,
+    });
+  }
+  return res.json({ ok: true, access: result.access });
+});
+
+router.get("/download", async (req, res) => {
+  const auth = req.auth;
+  if (!auth) return res.status(401).json({ error: "Authentication required." });
+  if (auth.role !== "super_admin") {
+    const [access] = await db.select().from(parking360PortalAccessTable).where(eq(parking360PortalAccessTable.role, auth.role));
+    if (!access?.canView || !access.canDownload) return res.status(403).json({ error: "Parking 360 export is not enabled for this portal." });
+  }
+  const start = typeof req.query.start === "string" ? new Date(req.query.start) : null;
+  const end = typeof req.query.end === "string" ? new Date(req.query.end) : null;
+  const requestedPartnerId = typeof req.query.partnerId === "string" ? Number(req.query.partnerId) : null;
+  const requestedLotId = typeof req.query.lotId === "string" ? Number(req.query.lotId) : null;
+  if (start && !Number.isFinite(start.getTime()) || end && !Number.isFinite(end.getTime()) || start && end && start > end) {
+    return res.status(400).json({ error: "Invalid date range." });
+  }
+  if (requestedPartnerId !== null && (!Number.isSafeInteger(requestedPartnerId) || requestedPartnerId <= 0)
+    || requestedLotId !== null && (!Number.isSafeInteger(requestedLotId) || requestedLotId <= 0)) {
+    return res.status(400).json({ error: "Invalid partner or parking-lot filter." });
+  }
+  try {
+    const [sensitiveGrant] = auth.role === "super_admin"
+      ? await db.select({
+        ownerData: vehicleCardSensitiveAccessTable.ownerDataEnabled,
+        paymentData: vehicleCardSensitiveAccessTable.paymentDataEnabled,
+      }).from(vehicleCardSensitiveAccessTable).where(eq(vehicleCardSensitiveAccessTable.userId, auth.userId)).limit(1)
+      : [];
+    const sensitiveAccess = auth.role === "super_admin"
+      ? { ownerData: sensitiveGrant?.ownerData === true, paymentData: sensitiveGrant?.paymentData === true }
+      : { ownerData: false, paymentData: false };
+    // Preserve each existing owner record independently; never merge people by name or phone.
+    if (auth.role === "super_admin") {
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO customers (customer_kind, name, phone, email, source_key)
+          SELECT CASE WHEN NULLIF(BTRIM(owner_name), '') IS NOT NULL OR NULLIF(BTRIM(owner_phone), '') IS NOT NULL OR NULLIF(BTRIM(owner_email), '') IS NOT NULL
+                      THEN 'identified' ELSE 'anonymous' END,
+                 NULLIF(BTRIM(owner_name), ''), NULLIF(BTRIM(owner_phone), ''), NULLIF(BTRIM(owner_email), ''),
+                 'vehicle:' || id::text
+          FROM vehicles WHERE customer_id IS NULL
+          ON CONFLICT (source_key) DO NOTHING
+        `);
+        await tx.execute(sql`
+          UPDATE vehicles v SET customer_id = c.id
+          FROM customers c WHERE v.customer_id IS NULL AND c.source_key = 'vehicle:' || v.id::text
+        `);
+        await tx.execute(sql`
+          UPDATE tickets t SET customer_id = v.customer_id
+          FROM vehicles v WHERE t.customer_id IS NULL AND t.plate_number = v.plate_number AND v.customer_id IS NOT NULL
+        `);
+        await tx.execute(sql`
+          INSERT INTO customers (customer_kind, name, phone, source_key)
+          SELECT CASE WHEN NULLIF(BTRIM(owner_name), '') IS NOT NULL OR NULLIF(BTRIM(owner_phone), '') IS NOT NULL
+                      THEN 'identified' ELSE 'anonymous' END,
+                 NULLIF(BTRIM(owner_name), ''), NULLIF(BTRIM(owner_phone), ''), 'ticket:' || id::text
+          FROM tickets WHERE customer_id IS NULL
+          ON CONFLICT (source_key) DO NOTHING
+        `);
+        await tx.execute(sql`
+          UPDATE tickets t SET customer_id = c.id
+          FROM customers c WHERE t.customer_id IS NULL AND c.source_key = 'ticket:' || t.id::text
+        `);
+      });
+    }
+    const [partners, lots, vehicles, tickets, pricing, sessions, payments, devices, anpr, logs, audit] = await Promise.all([
+      db.select().from(partnersTable).limit(MAX_ROWS), db.select().from(parkingLotsTable).limit(MAX_ROWS),
+      db.select().from(vehiclesTable).limit(MAX_ROWS), db.select().from(ticketsTable).limit(MAX_ROWS),
+      db.select().from(pricingRulesTable).limit(MAX_ROWS), db.select().from(parkingSessionsTable).limit(MAX_ROWS),
+      db.select().from(transactionsTable).limit(MAX_ROWS), db.select().from(devicesTable).limit(MAX_ROWS),
+      db.select().from(lprLogsTable).limit(MAX_ROWS), db.select().from(systemLogsTable).limit(MAX_ROWS),
+      db.select().from(apiAuditLogsTable).limit(MAX_ROWS),
+    ]);
+    const lotMap = new Map(lots.map((lot) => [lot.id, lot]));
+    const visibleLots = new Set(lots.filter((lot) => auth.role === "super_admin"
+      || auth.role === "partner_admin" && lot.partnerId === auth.partnerId
+      || auth.role !== "partner_admin" && auth.role !== "super_admin" && auth.allowedLotIds.includes(lot.id))
+      .filter((lot) => (requestedPartnerId === null || lot.partnerId === requestedPartnerId) && (requestedLotId === null || lot.id === requestedLotId))
+      .map((lot) => lot.id));
+    const partnerIds = new Set(lots.filter((lot) => visibleLots.has(lot.id)).map((lot) => lot.partnerId));
+    const scoped = (rows: any[], lotKey = "lotId") => rows.filter((row) => {
+      const timestamp = row.createdAt ?? row.entryTime ?? row.processedAt ?? row.lastOnline;
+      return (row[lotKey] === undefined || visibleLots.has(row[lotKey]))
+        && (!start || !timestamp || new Date(timestamp).getTime() >= start.getTime())
+        && (!end || !timestamp || new Date(timestamp).getTime() <= end.getTime());
+    });
+    const visiblePartners = partners.filter((partner) => auth.role === "super_admin" || partnerIds.has(partner.id));
+    const visibleSessions = scoped(sessions);
+    const visiblePayments = scoped(payments);
+    const visibleTickets = scoped(tickets);
+    const sessionPlates = new Set(visibleSessions.map((session) => session.plateNumber));
+    const visibleVehicles = auth.role === "super_admin" ? vehicles : vehicles.filter((vehicle) => sessionPlates.has(vehicle.plateNumber));
+    const customerIds = [...new Set([
+      ...visibleVehicles.map((vehicle) => vehicle.customerId),
+      ...visibleTickets.map((ticket) => ticket.customerId),
+    ].filter((id): id is number => id !== null))];
+    const customers = customerIds.length
+      ? await db.select().from(customersTable).where(inArray(customersTable.id, customerIds))
+      : [];
+    const safeCustomers = customers.map((customer) => ({
+      id: customer.id, customerKind: customer.customerKind,
+      ...(auth.role === "super_admin" && sensitiveAccess.ownerData
+        ? { name: customer.name, phone: customer.phone, email: customer.email }
+        : {}),
+      createdAt: customer.createdAt,
+    }));
+    const sessionById = new Map(sessions.map((session) => [session.id, session]));
+    const reconciledAt = new Date();
+    const reconciliationRows = visiblePayments.map((payment) => {
+      const session = sessionById.get(payment.sessionId);
+      const lot = lotMap.get(payment.lotId);
+      const expectedAmount = session?.fee == null ? null : Number(session.fee);
+      const recordedAmount = Number(payment.amount);
+      const consistent = !!session && session.lotId === payment.lotId && !!lot
+        && lot.partnerId === payment.partnerId && expectedAmount !== null && expectedAmount === recordedAmount;
+      return {
+        transactionId: payment.id, sessionId: session?.id ?? null, lotId: payment.lotId, partnerId: payment.partnerId,
+        expectedAmount: expectedAmount?.toFixed(2) ?? null, recordedAmount: recordedAmount.toFixed(2),
+        differenceAmount: expectedAmount === null ? null : (recordedAmount - expectedAmount).toFixed(2),
+        internalStatus: consistent ? "matched_internal_records" : "requires_review",
+        externalStatus: "not_verified", evaluatedAt: reconciledAt,
+      };
+    });
+    for (let offset = 0; offset < reconciliationRows.length; offset += 500) {
+      const batch = reconciliationRows.slice(offset, offset + 500);
+      if (batch.length) await db.insert(paymentReconciliationsTable).values(batch).onConflictDoUpdate({
+        target: paymentReconciliationsTable.transactionId,
+        set: {
+          sessionId: sql`excluded.session_id`, lotId: sql`excluded.lot_id`, partnerId: sql`excluded.partner_id`,
+          expectedAmount: sql`excluded.expected_amount`, recordedAmount: sql`excluded.recorded_amount`,
+          differenceAmount: sql`excluded.difference_amount`, internalStatus: sql`excluded.internal_status`,
+          externalStatus: "not_verified", evaluatedAt: reconciledAt,
+        },
+      });
+    }
+    const snapshotId = randomUUID();
+    const snapshotAt = new Date();
+    const activeSessions = sessions.filter((session) => visibleLots.has(session.lotId) && session.status === "active");
+    const capacityRows = lots.filter((lot) => visibleLots.has(lot.id)).flatMap((lot) => {
+      const counts = {
+        car: activeSessions.filter((session) => session.lotId === lot.id && session.vehicleType === "car").length,
+        motorbike: activeSessions.filter((session) => session.lotId === lot.id && session.vehicleType === "motorbike").length,
+        truck: activeSessions.filter((session) => session.lotId === lot.id && session.vehicleType === "truck").length,
+      };
+      return ([
+        { vehicleType: "car", capacity: lot.carCapacity, occupied: counts.car },
+        { vehicleType: "motorbike", capacity: lot.motorbikeCapacity, occupied: counts.motorbike },
+        { vehicleType: "truck", capacity: null, occupied: counts.truck },
+      ] as const).map(({ vehicleType, capacity, occupied }) => ({
+        snapshotId, snapshotAt, lotId: lot.id, partnerId: lot.partnerId, vehicleType, capacity, occupied,
+        available: capacity === null ? null : Math.max(0, capacity - occupied),
+        utilizationPercent: capacity === null || capacity === 0 ? null : ((occupied / capacity) * 100).toFixed(2),
+        unit: "vehicles",
+      }));
+    });
+    if (capacityRows.length) await db.insert(capacitySnapshotsTable).values(capacityRows);
+    const snapshotFilters = visibleLots.size ? [inArray(capacitySnapshotsTable.lotId, [...visibleLots])] : [];
+    if (start) snapshotFilters.push(gte(capacitySnapshotsTable.snapshotAt, start));
+    if (end) snapshotFilters.push(lte(capacitySnapshotsTable.snapshotAt, end));
+    const savedSnapshots = snapshotFilters.length
+      ? await db.select().from(capacitySnapshotsTable).where(and(...snapshotFilters)).limit(MAX_ROWS)
+      : [];
+    const safeDevices = scoped(devices).map((device) => auth.role === "super_admin" ? device : ({
+      id: device.id, deviceId: device.deviceId, name: device.name, type: device.type, lotId: device.lotId,
+      vendor: device.vendor, model: device.model, laneCode: device.laneCode, laneDirection: device.laneDirection,
+      status: device.status, lastOnline: device.lastOnline,
+    }));
+    const safeVehicles = visibleVehicles.map((vehicle) => ({
+      id: vehicle.id, customerId: vehicle.customerId, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType, brand: vehicle.brand,
+      model: vehicle.model, color: vehicle.color, createdAt: vehicle.createdAt,
+      ...(auth.role === "super_admin" && sensitiveAccess.ownerData
+        ? { ownerName: vehicle.ownerName, ownerPhone: vehicle.ownerPhone, ownerEmail: vehicle.ownerEmail }
+        : {}),
+    }));
+    const safeTickets = visibleTickets.map((ticket) => ({
+      id: ticket.id, customerId: ticket.customerId, ticketNumber: ticket.ticketNumber, lotId: ticket.lotId, partnerId: ticket.partnerId,
+      plateNumber: ticket.plateNumber, vehicleType: ticket.vehicleType, ticketType: ticket.ticketType,
+      entryTime: ticket.entryTime, exitTime: ticket.exitTime, durationMinutes: ticket.durationMinutes,
+      ...(auth.role !== "super_admin" || sensitiveAccess.paymentData
+        ? { feeAmount: ticket.feeAmount, paymentMethod: ticket.paymentMethod, paymentStatus: ticket.paymentStatus }
+        : {}),
+      status: ticket.status,
+      ...(auth.role === "super_admin" && sensitiveAccess.ownerData
+        ? { ownerName: ticket.ownerName, ownerPhone: ticket.ownerPhone }
+        : {}),
+    }));
+    const safePayments = visiblePayments.map((payment) => ({
+      id: payment.id, sessionId: payment.sessionId, lotId: payment.lotId, partnerId: payment.partnerId,
+      amount: payment.amount, paymentMethod: payment.paymentMethod, status: payment.status, createdAt: payment.createdAt,
+      ...(auth.role === "super_admin" ? { providerPaymentId: payment.providerPaymentId, refundedAt: payment.refundedAt } : {}),
+    }));
+    const safeAnpr = scoped(anpr).map((event) => ({
+      id: event.id, cameraId: event.cameraId, lotId: event.lotId, plateNumber: event.plateNumber,
+      confidence: event.confidence, eventType: event.eventType, sessionId: event.sessionId, processedAt: event.processedAt,
+    }));
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "ParkOS";
+    workbook.created = new Date();
+    const sheetData: Array<[string, string, any[]]> = [
+      ["01 Partners", "Partner directory", visiblePartners.map(({ phone, email, taxCode, ...row }) => auth.role === "super_admin" ? ({ ...row, phone, email, taxCode }) : row)],
+      ["02 Parking Lots", "Parking lot configuration", lots.filter((lot) => visibleLots.has(lot.id))],
+      ["03 Vehicles", "Registered vehicles", safeVehicles],
+      ["04 Customers", "Customer IDs link vehicles and tickets; unidentified guests are kept anonymous.", safeCustomers],
+      ["05 Tickets", "Parking tickets", safeTickets],
+      ["06 Pricing Plans", "Pricing rules", pricing.filter((row: any) => !row.lotId || visibleLots.has(row.lotId))],
+      ["07 Parking Sessions", "One row per parking session", visibleSessions],
+      ["08 Transaction Events", "Audit events", auth.role === "super_admin" ? audit.map((row) => ({ id: row.id, actorUserId: row.actorUserId, action: row.action, resource: row.resource, outcome: row.outcome, createdAt: row.createdAt })) : []],
+      ["09 Payments", "One row per payment transaction", safePayments],
+      ["10 Reconciliation", "Internal payment/session/lot/partner consistency only; no bank or provider settlement verification. Amounts are VND.", reconciliationRows],
+      ["11 Lanes & Devices", "Device inventory; credentials are excluded", safeDevices],
+      ["12 ANPR Events", "License-plate recognition events (image URLs excluded)", safeAnpr],
+      ["13 Capacity Snapshots", "One row per lot and vehicle type at export time. Capacity and occupancy are vehicles; truck capacity is unconfigured.", savedSnapshots.map((row) => ({
+        id: row.id, snapshotId: row.snapshotId, snapshotAt: row.snapshotAt, lotId: row.lotId,
+        partnerId: row.partnerId, vehicleType: row.vehicleType, capacityVehicles: row.capacity,
+        occupiedVehicles: row.occupied, availableVehicles: row.available,
+        utilizationPercent: row.utilizationPercent, unit: row.unit,
+      }))],
+      ["14 Exceptions & Audit", "System audit log; free-form details omitted", auth.role === "super_admin" ? logs.map(({ id, userId, action, module, entityType, entityId, level, createdAt }) => ({ id, userId, action, module, entityType, entityId, level, createdAt })) : []],
+      ["15 Parking 360 Summary", "Aggregate counts for this export scope", [
+        { Metric: "Partners", Value: visiblePartners.length }, { Metric: "Parking lots", Value: visibleLots.size },
+        { Metric: "Sessions", Value: visibleSessions.length }, { Metric: "Completed sessions", Value: visibleSessions.filter((s) => s.status === "completed").length },
+        { Metric: "Payments", Value: visiblePayments.length }, { Metric: "Succeeded payment amount VND", Value: visiblePayments.filter((p) => p.status === "succeeded").reduce((sum, p) => sum + Number(p.amount || 0), 0) },
+        { Metric: "Internal payment reconciliations", Value: reconciliationRows.length },
+        { Metric: "Capacity snapshot rows", Value: savedSnapshots.length },
+      ]],
+      ["16 Data Dictionary", "Field explanations and source availability", [
+        { Sheet: "04 Customers", Note: "customers.id is the canonical key; vehicles.customer_id and tickets.customer_id are foreign keys. Legacy owner records are preserved per source row and never merged by matching names or phones. Anonymous means no owner identity was recorded." },
+        { Sheet: "10 Reconciliation", Note: "One row per transaction_id. Expected amount is the linked parking session fee; recorded amount is the transaction amount. matched_internal_records means session, lot, partner, and amount agree. externalStatus=not_verified because no bank/provider statement is matched. Currency: VND." },
+        { Sheet: "13 Capacity Snapshots", Note: "Persisted when this export is generated. Occupancy counts active parking_sessions at capture time. Car/motorbike capacities use configured lot values; truck capacity is blank because it is not configured. Utilization is blank when capacity is zero/unknown. Unit: vehicles." },
+        { Sheet: "07 Parking Sessions", Note: "Duration and exit time are blank for active sessions; these are not final values." },
+        { Sheet: "All timestamps", Note: "Source timestamps are exported without inventing or aggregating missing records." },
+         { Sheet: "03 Vehicles / 05 Tickets", Note: "customerId references 04 Customers. Owner fields are included only when the Super Admin account has owner-data access." },
+        { Sheet: "All detail sheets", Note: `At most ${MAX_ROWS.toLocaleString("en-US")} source rows per sheet are loaded per export.` },
+      ]],
+    ];
+    const counts: Record<string, number> = {};
+    for (const [name, note, rows] of sheetData) {
+      const sheet = workbook.addWorksheet(name.slice(0, 31));
+      const values = rows as Record<string, unknown>[];
+      const columns = values.length ? [...new Set(values.flatMap((row) => Object.keys(row)))] : ["Note"];
+      sheet.addRow(columns);
+      if (!values.length) sheet.addRow([note]);
+      for (const row of values) sheet.addRow(columns.map((column) => row[column] ?? null));
+      sheet.views = [{ state: "frozen", ySplit: 1 }];
+      sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+      sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF174B45" } };
+      sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: Math.max(columns.length, 1) } };
+      counts[name] = values.length;
+    }
+    const filterSummary = {
+      start: start?.toISOString() ?? null, end: end?.toISOString() ?? null,
+      partnerId: requestedPartnerId, lotId: requestedLotId, role: auth.role,
+    };
+    const buffer = await workbook.xlsx.writeBuffer();
+    const viewAuditRows = [
+      ...(auth.role === "super_admin" && sensitiveAccess.ownerData && (safeVehicles.length || safeTickets.length || safeCustomers.length)
+        ? [{
+          actorUserId: auth.userId, action: "card_pass.owner_data_exported", resource: "parking360_export", resourceId: null,
+          outcome: JSON.stringify({
+            filters: filterSummary, vehicleCount: safeVehicles.length,
+            ticketCount: safeTickets.length, customerCount: safeCustomers.length,
+          }),
+          ipAddress: req.ip ?? null,
+        }]
+        : []),
+      ...(auth.role === "super_admin" && sensitiveAccess.paymentData && safeTickets.length
+        ? [{
+          actorUserId: auth.userId, action: "card_pass.payment_data_exported", resource: "parking360_export", resourceId: null,
+          outcome: JSON.stringify({ filters: filterSummary, ticketCount: safeTickets.length }),
+          ipAddress: req.ip ?? null,
+        }]
+        : []),
+    ];
+    if (viewAuditRows.length) await db.insert(apiAuditLogsTable).values(viewAuditRows);
+    await db.insert(parking360ExportLogsTable).values({ actorUserId: auth.userId, actorRole: auth.role, filters: filterSummary, sheetCounts: counts });
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", 'attachment; filename="ParkOS-Parking-360.xlsx"');
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(Buffer.from(buffer));
+  } catch (error) {
+    req.log.error({ error }, "Parking 360 export failed");
+    return res.status(500).json({ error: "Could not generate the Parking 360 workbook." });
+  }
+});
+
+export default router;

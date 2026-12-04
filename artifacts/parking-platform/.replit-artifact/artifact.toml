@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Parking Management Platform"
+version = "1.0.0"
+id = "artifacts/parking-platform"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18643
+
+[services.development]
+run = "pnpm --filter @workspace/parking-platform run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/parking-platform", "run", "build" ]
+publicDir = "artifacts/parking-platform/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18643"
+BASE_PATH = "/"

@@ -1,0 +1,213 @@
+import { useCallback, useEffect, useState } from "react";
+import { Camera, Check, CircleAlert, VideoOff, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useAuthStore } from "@/store/auth-store";
+
+type LaneDirection = "entry" | "exit";
+
+type LaneOperationPanelProps = {
+  direction: LaneDirection;
+  laneName: string;
+  lotId: number | null;
+  laneKey: string | null;
+  plateNumber: string;
+  hasVehicle: boolean;
+  busy?: boolean;
+  onPlateNumberChange: (value: string) => void;
+  onConfirmVehicle: () => void;
+  onRejectVehicle: () => void;
+};
+
+type FeedCamera = { kind: "ANPR" | "OVERVIEW"; id: number | null; name: string | null; streamUrl: string | null };
+
+function LiveCameraFeed({ kind, direction, laneName, lotId, laneKey }: Pick<LaneOperationPanelProps, "direction" | "laneName" | "lotId" | "laneKey"> & { kind: FeedCamera["kind"] }) {
+  const token = useAuthStore((state) => state.token);
+  const [cameras, setCameras] = useState<FeedCamera[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [retryCount, setRetryCount] = useState(0);
+  const [live, setLive] = useState<Record<string, boolean>>({});
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+
+  const loadStreams = useCallback(async (signal?: AbortSignal) => {
+    if (!lotId || !token) {
+      setCameras([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ lotId: String(lotId), direction });
+      if (laneKey) params.set("laneKey", laneKey);
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/api/camera-streams/lane?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+        signal,
+      });
+      if (!response.ok) throw new Error("Không thể tải cấu hình luồng camera.");
+      const data = await response.json() as { cameras?: FeedCamera[] };
+      setCameras(data.cameras ?? []);
+      setLive({});
+      setFailed({});
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setCameras([]);
+      setFailed({ ANPR: true, OVERVIEW: true });
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [direction, laneKey, lotId, token]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadStreams(controller.signal);
+    return () => controller.abort();
+  }, [loadStreams, retryCount]);
+
+  useEffect(() => {
+    if (!Object.values(failed).some(Boolean) || !cameras.some((camera) => camera.streamUrl)) return;
+    const timer = window.setTimeout(() => setRetryCount((count) => count + 1), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [cameras, failed]);
+
+  const camera = cameras.find((item) => item.kind === kind);
+  const retry = () => {
+    setFailed({});
+    setRetryCount((count) => count + 1);
+  };
+
+  return (
+    <div className="relative flex aspect-video flex-col items-center justify-center gap-2 bg-slate-950 text-center text-slate-300">
+      {loading ? (
+        <><span className="h-6 w-6 animate-spin rounded-full border-2 border-slate-500 border-t-white" /><span className="text-xs">Đang kết nối camera…</span></>
+      ) : camera?.streamUrl && !failed[kind] ? (
+        <>
+          <img
+            key={camera.streamUrl}
+            src={camera.streamUrl}
+            alt={`${kind === "ANPR" ? "Camera ANPR" : "Camera quan sát"} ${laneName}`}
+            className="absolute inset-0 h-full w-full object-contain"
+            onLoad={() => setLive((value) => ({ ...value, [kind]: true }))}
+            onError={() => setFailed((value) => ({ ...value, [kind]: true }))}
+          />
+          <span className={`absolute left-2 top-2 z-10 rounded px-2 py-1 text-[10px] font-bold ${live[kind] ? "bg-emerald-600 text-white" : "bg-amber-500 text-black"}`}>
+            {live[kind] ? "TRỰC TIẾP" : "ĐANG KẾT NỐI"}
+          </span>
+        </>
+      ) : (
+        <>
+          <VideoOff className="h-7 w-7 text-slate-500" aria-hidden="true" />
+          <span className="text-xs font-medium">{failed[kind] ? "Mất kết nối luồng camera" : "Chưa cấu hình luồng hình ảnh thật"}</span>
+          <span className="text-[10px] text-slate-500">{camera?.name ?? `${laneName} · không có camera được gán`}</span>
+          <Button type="button" size="sm" variant="outline" onClick={retry} className="mt-1 h-7 border-slate-600 text-xs text-slate-200">Kết nối lại</Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function LaneOperationPanel({
+  direction,
+  laneName,
+  lotId,
+  laneKey,
+  plateNumber,
+  hasVehicle,
+  busy = false,
+  onPlateNumberChange,
+  onConfirmVehicle,
+  onRejectVehicle,
+}: LaneOperationPanelProps) {
+  const [rejected, setRejected] = useState(false);
+  const isEntry = direction === "entry";
+
+  useEffect(() => setRejected(false), [plateNumber, hasVehicle]);
+
+  return (
+    <section className="space-y-3" aria-label={`Vận hành ${isEntry ? "làn vào" : "làn ra"} ${laneName}`}>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {[
+          { title: "Camera nhận diện biển số (ANPR)", type: "ANPR" as const },
+          { title: "Camera quan sát làn xe", type: "OVERVIEW" as const },
+        ].map((camera) => (
+          <div key={camera.type} data-testid="lane-camera-preview" className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Camera className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate text-sm font-semibold">{camera.title}</span>
+              </div>
+              <span className="rounded-md bg-muted px-2 py-1 font-mono text-[10px] text-muted-foreground">{camera.type}</span>
+            </div>
+            <LiveCameraFeed kind={camera.type} direction={direction} laneName={laneName} lotId={lotId} laneKey={laneKey} />
+          </div>
+        ))}
+      </div>
+
+      <section className="rounded-xl border border-border bg-card p-4" aria-label={`Các bước ${isEntry ? "xe vào" : "xe ra"}`} data-testid={`lane-process-steps-${direction}`}>
+        <h3 className="text-sm font-bold text-foreground">{isEntry ? "Quy trình xe vào" : "Quy trình xe ra"}</h3>
+        <ol className={`mt-3 grid gap-2 ${isEntry ? "sm:grid-cols-3" : "sm:grid-cols-2 xl:grid-cols-4"}`}>
+          {(isEntry
+            ? [
+                ["01", "Nhận diện", "Chờ sự kiện thật từ ANPR; nếu chưa kết nối, nhập biển số thủ công."],
+                ["02", "Đối chiếu", "Kiểm tra biển số và loại xe trước khi ghi nhận."],
+                ["03", "Ghi lượt vào", "Lưu sự kiện vào Local Core rồi theo dõi đồng bộ."],
+              ]
+            : [
+                ["01", "Nhận diện", "Chọn sự kiện ANPR hoặc nhập biển số để tra cứu."],
+                ["02", "Tìm phiên", "Chỉ tiếp tục khi khớp đúng một phiên đang hoạt động."],
+                ["03", "Thanh toán", "Dùng báo giá máy chủ và phương thức được bãi bật."],
+                ["04", "Xác nhận ra", "Quyền ra, mở barie và xác nhận xe qua là các bước riêng."],
+              ]
+          ).map(([number, title, detail]) => (
+            <li key={number} className="rounded-lg border border-border bg-muted/30 p-3">
+              <p className="text-[10px] font-extrabold tracking-widest text-primary">{number}</p>
+              <p className="mt-1 text-xs font-bold text-foreground">{title}</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{detail}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {hasVehicle && (
+        <div data-testid="lane-plate-review" className={`grid gap-3 rounded-xl border p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end ${rejected ? "border-red-500/40 bg-red-500/5" : "border-primary/30 bg-primary/5"}`}>
+          <label className="grid min-w-0 gap-1.5 text-xs font-semibold text-muted-foreground">
+            Biển số xe nhận diện
+            <Input
+              aria-label="Biển số xe nhận diện"
+              value={plateNumber}
+              onChange={(event) => onPlateNumberChange(event.target.value.toUpperCase())}
+              autoComplete="off"
+              className="h-12 border-border bg-background text-center font-mono text-xl font-black tracking-wider text-foreground"
+            />
+          </label>
+          <Button
+            type="button"
+            disabled={busy || rejected || !plateNumber.trim()}
+            onClick={onConfirmVehicle}
+            className="h-12 min-w-32 bg-emerald-600 font-bold text-white hover:bg-emerald-700 disabled:bg-muted disabled:text-muted-foreground"
+          >
+            <Check className="mr-2 h-4 w-4" />Đúng xe
+          </Button>
+          <Button
+            type="button"
+            disabled={busy}
+            aria-pressed={rejected}
+            onClick={() => {
+              setRejected(true);
+              onRejectVehicle();
+            }}
+            variant="outline"
+            className={`h-12 min-w-32 border-red-500/50 font-bold text-red-600 hover:bg-red-500/10 dark:text-red-400 ${rejected ? "bg-red-500/10" : ""}`}
+          >
+            <X className="mr-2 h-4 w-4" />Sai biển số
+          </Button>
+          {rejected && (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 sm:col-span-3" role="alert">
+              <CircleAlert className="h-4 w-4" />Biển số không khớp. Sửa lại ô biển số rồi xác nhận.
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
