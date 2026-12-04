@@ -140,7 +140,7 @@ export function startWebhookDeliveryWorker(logger: SafeLogger) {
         running = false;
       }
     })();
-  }, 5_000);
+  }, Number(process.env.WEBHOOK_POLL_INTERVAL_MS) || 5_000);
   timer.unref();
   return () => clearInterval(timer);
 }

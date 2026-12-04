@@ -31,7 +31,7 @@ if [ "$DB_PUSH_ON_START" = "1" ]; then
     if printf '%s' "$out" | grep -qiE 'data loss|data-loss|rename|created or renamed'; then
       echo "CẢNH BÁO: Thay đổi schema cần xác nhận (có thể mất dữ liệu hoặc đổi tên cột/bảng), nên chưa áp." >&2
       echo "  Ứng dụng vẫn khởi động với schema hiện tại. Sao lưu database rồi chạy trong container:" >&2
-      echo "  cd /app && pnpm --filter @workspace/db run push-force" >&2
+      echo "  cd /app/lib/db && ./node_modules/.bin/drizzle-kit push --force --config ./drizzle.config.ts" >&2
     else
       echo "LỖI: Áp schema database thất bại (xem log phía trên), ứng dụng dừng lại." >&2
       exit 1
@@ -40,4 +40,4 @@ if [ "$DB_PUSH_ON_START" = "1" ]; then
 fi
 
 echo "==> Khởi động ParkOS trên cổng ${PORT:-8080}"
-exec node --enable-source-maps /app/artifacts/api-server/dist/index.mjs
+exec node /app/artifacts/api-server/dist/index.mjs

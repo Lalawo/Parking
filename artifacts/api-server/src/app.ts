@@ -11,6 +11,8 @@ const app: Express = express();
 app.use(
   pinoHttp({
     logger,
+    // Health checks run every 30s; logging them only fills the disk.
+    autoLogging: { ignore: (req) => req.url === "/api/healthz" },
     serializers: {
       req(req) {
         return {

@@ -41,10 +41,25 @@ Lệnh chỉ chạy được khi chưa có người dùng nào; lần sau trả 
 ## Thay đổi schema có thể mất dữ liệu
 
 `drizzle-kit push` khi khởi động sẽ dừng lại (container không lên) nếu thay đổi schema có nguy cơ mất dữ liệu.
-Khi đó sao lưu DB, rồi chạy trong container: `pnpm --filter @workspace/db run push-force`.
+Khi đó sao lưu DB, rồi chạy trong container: `cd /app/lib/db && ./node_modules/.bin/drizzle-kit push --force --config ./drizzle.config.ts`.
 
 ## Container dừng hoặc không lên
 
 Khi khởi động, container in `==> Kiểm tra kết nối database` và thử kết nối 12 lần (mỗi lần tối đa 8 giây, cách nhau 5 giây).
 Nếu không được, nó dừng với dòng `LỖI: ...` giải thích nguyên nhân (sai host, sai mật khẩu, sai tên database, hết thời gian chờ).
 Thường gặp nhất: dùng External URL thay vì **Internal Connection URL**, hoặc copy thiếu mật khẩu.
+
+## Gói hosting nhỏ (1 vCPU, 2 GB RAM, 3 GB ổ)
+
+Image đã được tối ưu: build nhiều tầng, chỉ giữ API đã bundle, portal tĩnh và công cụ áp schema (khoảng 350 MB thay vì 1 GB).
+App chạy rảnh dùng khoảng 65 MB RAM. Các biến có thể chỉnh:
+
+| Biến | Mặc định trong image | Ý nghĩa |
+|---|---|---|
+| `NODE_OPTIONS` | `--max-old-space-size=384` | Giới hạn bộ nhớ heap của Node (MB) |
+| `DB_POOL_MAX` | `5` | Số kết nối PostgreSQL tối đa của app |
+| `WEBHOOK_POLL_INTERVAL_MS` | `15000` | Chu kỳ quét hàng đợi webhook |
+| `LOG_LEVEL` | `info` | Đặt `warn` để giảm log |
+
+Trong Dokploy: Advanced > Resources đặt Memory Limit cho app khoảng 512 MB; thường xuyên dọn image cũ
+(Settings > Server > Clean unused images / Docker cleanup) để không đầy 3 GB.
