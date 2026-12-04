@@ -26,7 +26,19 @@ Dùng `docker-compose.yml` ở thư mục gốc (app + PostgreSQL). Cần đặt
 
 ## Tạo tài khoản quản trị đầu tiên
 
-Bản production không có nút "portal kiểm thử". Khi cơ sở dữ liệu còn trống, gọi một lần:
+**Cách dễ nhất (không cần terminal):** trong Dokploy > Environment thêm
+
+```
+ADMIN_EMAIL=email-cua-ban@vidu.vn
+ADMIN_PASSWORD=<mật khẩu ≥ 12 ký tự>
+ADMIN_NAME=Tên hiển thị        # không bắt buộc
+```
+
+rồi Deploy lại. Khi khởi động, nếu chưa có Super Admin nào, container tạo tài khoản này và in
+`==> Tài khoản Super Admin: ĐÃ TẠO ...`. Nếu đã có Super Admin, nó không thay đổi gì.
+Đăng nhập tại `/login`, để trống ô MFA. Sau đó có thể xóa `ADMIN_PASSWORD` khỏi Environment.
+
+**Cách khác (terminal):** khi cơ sở dữ liệu còn trống, gọi một lần:
 
 ```sh
 curl -X POST https://<ten-mien>/api/auth/bootstrap \

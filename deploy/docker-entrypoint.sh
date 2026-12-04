@@ -39,5 +39,7 @@ if [ "$DB_PUSH_ON_START" = "1" ]; then
   fi
 fi
 
+node /app/deploy/ensure-admin.mjs
+
 echo "==> Khởi động ParkOS trên cổng ${PORT:-8080}"
 exec node /app/artifacts/api-server/dist/index.mjs
