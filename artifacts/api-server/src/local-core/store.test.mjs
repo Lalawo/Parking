@@ -78,3 +78,23 @@ test("credential decisions are durably queued once and changed payloads conflict
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a vehicle can enter again once its previous local session is closed (spec XV-04, GAP-01)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parkos-local-core-"));
+  const store = createLocalCoreStore(join(dir, "site.sqlite"));
+  try {
+    const first = store.recordEntry({ eventId: "11111111-1111-4111-8111-111111111111", lotId: 3, plateNumber: "51A12345", vehicleType: "car", laneKey: "3:entry:1" });
+    assert.throws(() => store.recordEntry({ eventId: "22222222-2222-4222-8222-222222222222", lotId: 3, plateNumber: "51A12345", vehicleType: "car", laneKey: "3:entry:1" }), /phiên gửi đang mở/);
+    assert.deepEqual(store.activeSessionIdsForPlate(3, "51A12345"), [first.localSessionId]);
+    assert.equal(store.closeSessions([first.localSessionId]), 1);
+    assert.equal(store.closeSessions([first.localSessionId]), 0);
+    assert.equal(store.activeSessions(3).length, 0);
+    const again = store.recordEntry({ eventId: "33333333-3333-4333-8333-333333333333", lotId: 3, plateNumber: "51A12345", vehicleType: "car", laneKey: "3:entry:1" });
+    assert.notEqual(again.localSessionId, first.localSessionId);
+    assert.equal(store.closeSessions([again.localSessionId], "rejected"), 1);
+    assert.equal(store.activeSessions(3).length, 0);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

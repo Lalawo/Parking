@@ -12,8 +12,8 @@ Dokploy, gói nhỏ: **1 vCPU, 2 GB RAM, 3 GB ổ đĩa**. Ứng dụng và Post
 |---|---|---|
 | TK-01 | Khởi động tự áp schema (`drizzle-kit push`), dừng an toàn nếu thay đổi có thể mất dữ liệu. | ✅ |
 | TK-02 | Super Admin đầu tiên tạo từ `ADMIN_EMAIL`/`ADMIN_PASSWORD`. | ✅ |
-| TK-03 | **Mọi dữ liệu vận hành sống sót qua Deploy lại** (CHUNG-11). | ❌ **GAP-02 (P0)**: SQLite Local Core (`./data/local-core.sqlite` → `/app/data` trong container) không có volume. Mất mỗi lần Deploy: hàng chờ xe ra, hàng đợi đồng bộ, cache quy tắc thẻ. |
-| TK-04 | Ở chế độ nhúng (một máy chủ, không có Local Core riêng tại bãi), **PostgreSQL là nguồn sự thật duy nhất** cho xe đang trong bãi; SQLite chỉ dùng khi chạy Local Core thật tại bãi. | ❌ GAP-02: hàng chờ xe ra đọc từ SQLite ngay cả ở chế độ nhúng. |
+| TK-03 | **Mọi dữ liệu vận hành sống sót qua Deploy lại** (CHUNG-11). | ⚠️ SQLite Local Core (`/app/data` trong container) vẫn không có volume, nhưng ở chế độ nhúng không còn giữ dữ liệu nghiệp vụ cần thiết (GAP-02 đã sửa). Khi chạy Local Core thật tại bãi phải gắn volume cho `LOCAL_CORE_DB_PATH`. |
+| TK-04 | Ở chế độ nhúng (một máy chủ, không có Local Core riêng tại bãi), **PostgreSQL là nguồn sự thật duy nhất** cho xe đang trong bãi; SQLite chỉ dùng khi chạy Local Core thật tại bãi. | ✅ Đã sửa (GAP-02). |
 | TK-05 | Healthcheck `/api/healthz`; log giới hạn 10 MB × 3 tệp. | ✅ |
 | TK-06 | Sao lưu PostgreSQL định kỳ ra ngoài máy chủ; có hướng dẫn khôi phục đã thử. | ❌ GAP-23: chưa có cấu hình sao lưu trong compose/hướng dẫn Dokploy. Ổ 3 GB nên cần sao lưu ra nơi khác (S3/Backblaze) và dọn bản cũ. |
 | TK-07 | Dung lượng: log, bảng nhật ký (`api_audit_logs`, heartbeat…) có chính sách giữ/dọn để không đầy 3 GB. | ⚠️ Có retention cho heartbeat Local Core; `api_audit_logs` ghi **mọi** thao tác ghi và mọi lần bị từ chối, chưa có dọn định kỳ (GAP-24). |

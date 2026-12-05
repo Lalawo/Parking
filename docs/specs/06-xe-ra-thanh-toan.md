@@ -23,8 +23,8 @@ Code: `pages/lot/exit.tsx` (dùng chung cho `/staff/exit`), `routes/parking-sess
 
 | Mã | Quy tắc | Hiện trạng |
 |---|---|---|
-| XR-01 | Hàng chờ xe ra hiển thị **mọi xe đang có phiên `active` trên Cloud** của bãi, kể cả xe vào trước lần Deploy gần nhất. | ❌ **GAP-02 (P0)**: hàng chờ đọc từ SQLite Local Core nằm trong container **không có volume**; mỗi lần Deploy lại, file bị xóa → các xe đang trong bãi **biến mất khỏi màn hình xe ra**, không thu tiền/cho ra được qua giao diện. |
-| XR-02 | Xe ra xong (phiên `completed`) phải được **đóng lượt ở mọi nơi** (Cloud và Local Core). | ❌ GAP-01 (cùng gốc với XV-04). |
+| XR-01 | Hàng chờ xe ra hiển thị **mọi xe đang có phiên `active` trên Cloud** của bãi, kể cả xe vào trước lần Deploy gần nhất. | ✅ Đã sửa GAP-02: ở chế độ nhúng, hàng chờ đọc phiên `active` từ PostgreSQL (tối đa 1.000 xe/bãi), không phụ thuộc file SQLite trong container. Xe tạo bằng đường cũ cũng hiện ra. |
+| XR-02 | Xe ra xong (phiên `completed`) phải được **đóng lượt ở mọi nơi** (Cloud và Local Core). | ✅ Đã sửa: lượt Local Core được đóng khi phiên Cloud đã kết thúc (lúc tải hàng chờ, và trước khi xe đó vào lại). |
 | XR-03 | Phí được chốt ở lần tạo thanh toán đầu; bấm lặp (`Idempotency-Key`) không tạo thanh toán thứ hai. | ✅ |
 | XR-04 | Phương thức thanh toán phải được bật cho bãi (`cash`, `qr`, `cash_qr`). | ✅ |
 | XR-05 | Tiền mặt chỉ được xác nhận bởi nhân viên **đang mở ca** tại bãi, hoặc Site Admin/Super Admin; số tiền khớp phí phiên; mọi lần từ chối được ghi nhật ký. | ✅ Lưu ý GAP-15: tiền mặt do Site Admin xác nhận **không gắn vào ca nào**, nên không vào đối soát ca. |
@@ -37,6 +37,6 @@ Code: `pages/lot/exit.tsx` (dùng chung cho `/staff/exit`), `routes/parking-sess
 
 ## Tiêu chí chấp nhận
 
-1. Xe vào lúc 08:00, Deploy lại lúc 09:00, nhân viên mở màn hình xe ra lúc 10:00 → **xe vẫn có trong hàng chờ** — hiện **chưa đạt** (GAP-02).
+1. Xe vào lúc 08:00, Deploy lại lúc 09:00, nhân viên mở màn hình xe ra lúc 10:00 → **xe vẫn có trong hàng chờ** ✅.
 2. Thu tiền mặt khi chưa mở ca → bị từ chối "Mở ca của bạn trước khi xác nhận tiền mặt".
 3. Gọi `POST /tickets/:id/exit` bằng tài khoản nhân viên → phải bị từ chối — hiện **chưa đạt** (GAP-04).

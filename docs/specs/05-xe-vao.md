@@ -17,8 +17,8 @@ Code: `pages/lot/entry.tsx` (dùng chung cho `/staff/entry`), `routes/local-core
 | XV-01 | Chỉ nhân viên/Site Admin của bãi, trên **làn vào được gán**, mới ghi xe vào. | ✅ |
 | XV-02 | `eventId` bấm lặp với cùng dữ liệu trả lại kết quả cũ; cùng `eventId` khác dữ liệu → 409. | ✅ |
 | XV-03 | Xe nằm trong danh sách cảnh báo (toàn mạng hoặc của bãi) bị từ chối, nêu lý do. | ✅ |
-| XV-04 | Một biển số chỉ có **một lượt đang mở** tại một bãi. **Khi lượt trước đã kết thúc (xe đã ra), xe phải vào lại được bình thường.** | ❌ **GAP-01 (P0)**: bộ nhớ Local Core (SQLite) không bao giờ đóng lượt khi xe ra (`recordExit` luôn báo lỗi, giao diện xe ra không gọi nó). Lượt cũ vẫn "đang mở" nên **xe đã ra không vào lại được bãi đó** ("Xe này đã có phiên gửi đang mở tại bãi") cho tới khi máy chủ Deploy lại. Đã tái hiện bằng `createLocalCoreStore` (xem SAI-LECH). |
-| XV-05 | Nếu Cloud từ chối tạo phiên (ví dụ đã có phiên mở trên Cloud), request xe vào phải **báo lỗi** và không để lại lượt "ma" ở Local Core. | ⚠️ GAP-07: trả 201 với `syncState = conflict`; lượt vẫn nằm ở Local Core và hiện ở hàng chờ xe ra nhưng không báo giá được. |
+| XV-04 | Một biển số chỉ có **một lượt đang mở** tại một bãi. **Khi lượt trước đã kết thúc (xe đã ra), xe phải vào lại được bình thường.** | ✅ Đã sửa GAP-01: ở chế độ nhúng, PostgreSQL quyết định xe còn trong bãi hay không; lượt Local Core cũ của xe đã ra được đóng trước khi ghi lượt mới. |
+| XV-05 | Nếu Cloud từ chối tạo phiên (ví dụ đã có phiên mở trên Cloud), request xe vào phải **báo lỗi** và không để lại lượt "ma" ở Local Core. | ✅ Đã sửa GAP-07: trả 409 kèm lý do, lượt Local Core được đóng (`rejected`). |
 | XV-06 | Bãi không `active` hoặc đối tác bị tạm ngưng → không nhận xe vào. | ❌ GAP-08, GAP-13 |
 | XV-07 | Bãi đầy theo loại xe → cảnh báo/chặn theo cấu hình. | ❌ GAP-09 |
 | XV-08 | **Chỉ một đường ghi xe vào** (CHUNG-04). | ❌ GAP-05: còn 2 đường cũ tạo lượt song song, không qua Local Core: `POST /parking-sessions` và `POST /tickets/entry` (nhân viên vẫn gọi được). Lượt tạo bằng đường cũ **không hiện ở hàng chờ xe ra**. |
@@ -27,7 +27,7 @@ Code: `pages/lot/entry.tsx` (dùng chung cho `/staff/entry`), `routes/local-core
 
 ## Tiêu chí chấp nhận
 
-1. Xe `51A12345` vào → ra (đã thanh toán, xe đã qua) → vào lại cùng bãi ngay sau đó: **thành công** — hiện **chưa đạt** (GAP-01).
+1. Xe `51A12345` vào → ra (đã thanh toán, xe đã qua) → vào lại cùng bãi ngay sau đó: **thành công** ✅.
 2. Bấm "Ghi nhận" hai lần liên tiếp (cùng `eventId`) → chỉ một lượt.
 3. Xe trong danh sách cảnh báo → từ chối với lý do.
 4. Bãi đang `maintenance` → từ chối "Bãi đang tạm ngưng nhận xe" — **chưa đạt** (GAP-08).

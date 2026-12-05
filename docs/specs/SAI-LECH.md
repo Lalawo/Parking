@@ -6,13 +6,13 @@ Phạm vi: nhánh deploy `claude/project-thread-6zy9rg` (commit `a30e4e6`) và P
 
 | Mã | Mức | Vấn đề (người dùng thấy gì) | Quy tắc | Bằng chứng trong code |
 |---|---|---|---|---|
-| GAP-01 | **P0** | Xe đã ra xong **không vào lại được** cùng bãi: báo "Xe này đã có phiên gửi đang mở tại bãi", cho tới lần Deploy sau. | XV-04, XR-02 | `local-core/store.ts`: `recordEntry` chặn khi `local_sessions.state='active'`; không có chỗ nào đổi state (`recordExit` luôn ném lỗi; `pages/lot/exit.tsx` không gọi `/local-core/events/exit`). Tái hiện: vào → ra → vào lại cùng biển số trên `createLocalCoreStore` ⇒ lỗi trên. |
-| GAP-02 | **P0** | Sau mỗi lần **Deploy lại**, mọi xe đang trong bãi **biến mất khỏi màn hình Xe ra**; không thu tiền/cho ra được qua giao diện. | XR-01, TK-03, TK-04 | `GET /local-core/sessions` đọc từ SQLite `./data/local-core.sqlite`; `docker-compose.yml` chỉ có volume cho Postgres. |
+| GAP-01 | **P0** ✅ đã sửa | Xe đã ra xong **không vào lại được** cùng bãi: báo "Xe này đã có phiên gửi đang mở tại bãi", cho tới lần Deploy sau. | XV-04, XR-02 | `local-core/store.ts`: `recordEntry` chặn khi `local_sessions.state='active'`; không có chỗ nào đổi state (`recordExit` luôn ném lỗi; `pages/lot/exit.tsx` không gọi `/local-core/events/exit`). Tái hiện: vào → ra → vào lại cùng biển số trên `createLocalCoreStore` ⇒ lỗi trên. |
+| GAP-02 | **P0** ✅ đã sửa | Sau mỗi lần **Deploy lại**, mọi xe đang trong bãi **biến mất khỏi màn hình Xe ra**; không thu tiền/cho ra được qua giao diện. | XR-01, TK-03, TK-04 | `GET /local-core/sessions` đọc từ SQLite `./data/local-core.sqlite`; `docker-compose.yml` chỉ có volume cho Postgres. |
 | GAP-03 | P1 | Phần Thẻ & vé tháng hoàn chỉnh (kho thẻ, miễn phí ở cổng ra) chưa chạy trên bản deploy. | 08 | PR 1 đang mở. |
 | GAP-04 | P1 | Có API cũ cho nhân viên đánh dấu vé **"đã thanh toán"** với giá cố định trong code, không cần thu tiền. | CHUNG-03, XR-06 | `routes/tickets.ts` `POST /:id/exit`; `role-policy.ts` cho `staff` mọi đường dẫn kết thúc bằng `/exit`. |
 | GAP-05 | P1 | Ba đường ghi xe vào khác nhau; lượt tạo bằng đường cũ không hiện ở hàng chờ xe ra. | CHUNG-04, XV-08 | `POST /parking-sessions`, `POST /tickets/entry` song song với `POST /local-core/events/entry`. |
 | GAP-06 | P1 | Đối tác/bãi thấy **thiếu** lượt xe, giao dịch trong danh sách khi toàn mạng nhiều dữ liệu. | PQ-07, BC-02 | `parking-sessions.ts` `GET /` lấy 100 dòng mới nhất toàn mạng rồi lọc; `transactions.ts` `GET /` 200 dòng rồi lọc. |
-| GAP-07 | P1 | Xe vào bị Cloud từ chối vẫn báo thành công, để lại lượt "ma" ở hàng chờ xe ra, không báo giá được. | XV-05 | `events/entry` trả 201 kèm `syncState=conflict`. |
+| GAP-07 | P1 ✅ đã sửa | Xe vào bị Cloud từ chối vẫn báo thành công, để lại lượt "ma" ở hàng chờ xe ra, không báo giá được. | XV-05 | `events/entry` trả 201 kèm `syncState=conflict`. |
 | GAP-08 | P1 | Bãi đang `pending`/`maintenance`/`inactive` vẫn nhận xe vào. | BX-06, XV-06 | Không kiểm tra `parking_lots.status` khi xe vào. |
 | GAP-09 | P2 | Bãi đầy vẫn nhận xe, không cảnh báo. | BX-07, XV-07 | Sức chứa chỉ để hiển thị. |
 | GAP-10 | P1 | Trang giao dịch và vé sẽ **chậm dần rồi làm sập API** trên máy 2 GB khi dữ liệu tăng. | CHUNG-10, BC-03 | `transactions.ts` đọc toàn bộ `parking_sessions`; `tickets.ts` `GET /` và `/stats` đọc toàn bộ `tickets`. |
@@ -35,7 +35,7 @@ Phạm vi: nhánh deploy `claude/project-thread-6zy9rg` (commit `a30e4e6`) và P
 
 | Đợt | Nội dung | Mã | Cần Deploy lại? |
 |---|---|---|---|
-| **1 (ngay)** | Ở chế độ nhúng, lấy hàng chờ xe ra và kiểm tra "xe đã trong bãi" từ PostgreSQL; đóng lượt Local Core khi phiên Cloud kết thúc; xe vào bị Cloud từ chối thì báo lỗi và không để lượt ma. | GAP-01, 02, 07 | Có (không đổi schema). |
+| **1 (ngay)** ✅ xong trong PR 2 | Ở chế độ nhúng, lấy hàng chờ xe ra và kiểm tra "xe đã trong bãi" từ PostgreSQL; đóng lượt Local Core khi phiên Cloud kết thúc; xe vào bị Cloud từ chối thì báo lỗi và không để lượt ma. | GAP-01, 02, 07 | Có (không đổi schema). |
 | 2 | Gộp PR 1; tắt đường cũ `POST /tickets/:id/exit`, `POST /tickets/entry`, `POST /parking-sessions` (hoặc chuyển về đường chính); thu phí vé tháng tạo giao dịch; tiền mặt của Site Admin vào ca. | GAP-03, 04, 05, 21, 15 | Có (PR 1 thêm bảng, tự áp). |
 | 3 | Hiệu năng & an toàn dữ liệu cho máy nhỏ: phân trang + lọc trong SQL; bỏ đọc toàn bảng; sao lưu Postgres; dọn nhật ký. | GAP-06, 10, 11, 12, 23, 24 | Có; sao lưu cần thêm cấu hình trên Dokploy. |
 | 4 | Quy tắc vận hành: bãi không hoạt động/đối tác tạm ngưng không nhận xe; quy trình trạng thái; bãi đầy; lệnh tiền mặt bỏ dở; rút gọn bước cho xe ra. | GAP-08, 13, 14, 09, 19, 20 | Có. |
