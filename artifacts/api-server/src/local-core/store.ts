@@ -87,6 +87,22 @@ export function createLocalCoreStore(filename = process.env.LOCAL_CORE_DB_PATH ?
     return eventResult(input.eventId, localSessionId);
   }
 
+  /**
+   * Close local sessions whose vehicle has left (its Cloud session is completed) or that the
+   * Cloud never accepted. Without this, the plate stays "inside" locally and cannot re-enter.
+   */
+  function closeSessions(localSessionIds: string[], reason: "exited" | "rejected" = "exited") {
+    if (!localSessionIds.length) return 0;
+    const stmt = db.prepare("UPDATE local_sessions SET state=?, exit_time=COALESCE(exit_time, ?) WHERE local_session_id=? AND state='active'");
+    const now = new Date().toISOString();
+    let closed = 0;
+    for (const id of localSessionIds) closed += Number(stmt.run(reason === "exited" ? "completed" : "rejected", now, id).changes);
+    return closed;
+  }
+  function activeSessionIdsForPlate(lotId: number, plateNumber: string) {
+    return (db.prepare("SELECT local_session_id AS id FROM local_sessions WHERE lot_id=? AND plate_number=? AND state='active'")
+      .all(lotId, plateNumber) as Array<{ id: string }>).map(({ id }) => id);
+  }
   function recordExit(_input: { eventId: string; lotId: number; plateNumber: string; paymentMethod: string; operatorId?: number; occurredAt?: string }) {
     throw new Error("Không thể hoàn tất lượt xe khi chưa có xác nhận thanh toán và quyền ra bãi hợp lệ.");
   }
@@ -164,7 +180,7 @@ export function createLocalCoreStore(filename = process.env.LOCAL_CORE_DB_PATH ?
     return { localCore: "ready", cloud, pendingCount: (map.pending ?? 0) + (map.failed ?? 0), syncingCount: map.syncing ?? 0, conflictCount: map.conflict ?? 0, failedCount: map.failed ?? 0, acknowledgedCount: map.acknowledged ?? 0, lastAcknowledgedAt: latest?.acknowledged_at ?? null };
   }
   function close() { db.close(); }
-  return { recordEntry, recordExit, outboxPayload, recordAccessDecision, cacheAccessRules, cachedAccessRuleCount, pending, markSyncing, activeSessions, lotIds, acknowledge, markConflict, fail, getEvent, status, close };
+  return { recordEntry, recordExit, closeSessions, activeSessionIdsForPlate, outboxPayload, recordAccessDecision, cacheAccessRules, cachedAccessRuleCount, pending, markSyncing, activeSessions, lotIds, acknowledge, markConflict, fail, getEvent, status, close };
 }
 
 export const localCoreStore = createLocalCoreStore();
