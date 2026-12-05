@@ -13,6 +13,7 @@ import { LocalCoreSyncStatus } from "./LocalCoreSyncStatus";
 import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 import { LaneWorkflowDemo } from "@/components/staff/LaneWorkflowDemo";
 import { LaneOperationPanel } from "@/components/lane-operation-panel";
+import { MonthlyPassGateCard } from "@/components/card-pass/MonthlyPassGateCard";
 import { useAuthStore } from "@/store/auth-store";
 import { configuredLaneLabel, getAssignedLaneGates, type ConfiguredLaneGate } from "@/store/portal-access";
 
@@ -174,6 +175,17 @@ export default function LotEntry() {
           onPlateNumberChange={setPlate}
           onConfirmVehicle={() => activeLaneKey && confirmEntry(activeLaneKey)}
           onRejectVehicle={() => setOperationError("")}
+        />
+        <MonthlyPassGateCard
+          lotId={lotId}
+          plate={plate}
+          onUsePlate={(passPlate, passVehicleType) => {
+            setOperationError("");
+            setPlate(passPlate);
+            if (passVehicleType === "car" || passVehicleType === "motorbike" || passVehicleType === "truck") setVtype(passVehicleType);
+            setEntrySource("Thẻ tháng");
+            setPhase("detected");
+          }}
         />
 
         {/* Camera */}

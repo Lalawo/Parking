@@ -90,6 +90,7 @@ import VehicleCardsPortal, { VehicleCardsLotGate } from "@/pages/vehicle-cards";
 const PartnerCardPassOverview = lazyPage(() => import("@/pages/partner/card-pass-overview"));
 const PartnerContracts = lazyPage(() => import("@/pages/partner/contracts-live"));
 const PartnerOrganization = lazyPage(() => import("@/pages/partner/organization-live"));
+const CardPassInventoryPage = lazyPage(() => import("@/pages/card-pass-inventory"));
 const CardPassAccessHistoryPage = lazyPage(() => import("@/pages/card-pass-access-history"));
 
 const LotDashboard = lazyPage(() => import("@/pages/lot/dashboard"));
@@ -217,6 +218,7 @@ const PORTAL_PAGES = {
   "/partner/card-pass/overview": PartnerCardPassOverview,
   "/lot/card-pass/requests": CardPassRequestsPage,
   "/lot/card-pass/access-history": CardPassAccessHistoryPage,
+  "/lot/card-pass/cards": CardPassInventoryPage,
   "/super-admin/subscriptions": SuperAdminSubscriptions,
   "/super-admin/system-logs": SuperAdminSystemLogs,
   "/super-admin/vehicles": SuperAdminVehicles,

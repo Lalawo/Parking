@@ -64,6 +64,7 @@ export const PORTAL_ROUTE_ACCESS = {
   "/partner/card-pass/overview": ["partner_admin"],
   "/lot/card-pass/requests": ["lot_admin"],
   "/lot/card-pass/access-history": ["lot_admin"],
+  "/lot/card-pass/cards": ["lot_admin"],
   "/super-admin/card-pass/partners-sites": ["super_admin"],
   "/super-admin/card-pass/fees": ["super_admin"],
   "/super-admin/card-pass/catalog": ["super_admin"],
@@ -161,7 +162,7 @@ export const PORTAL_ROUTE_ACCESS = {
 export type PortalRoutePath = keyof typeof PORTAL_ROUTE_ACCESS;
 
 export const CARD_PASS_MODULE_PATHS = [
-  "/vehicle-cards", "/lot/monthly-tickets", "/lot/card-pass/requests",
+  "/vehicle-cards", "/lot/monthly-tickets", "/lot/card-pass/requests", "/lot/card-pass/cards",
   "/lot/card-pass/catalog", "/lot/card-pass/access-history", "/lot/pricing/monthly",
   "/partner/card-pass/requests", "/partner/card-pass/overview", "/staff/card-pass/access-history",
   "/tech/offline-policies", "/tech/sync-status",
@@ -463,7 +464,7 @@ export const LOT_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; displayLabel
   { label: "01 · Site Dashboard", displayLabel: "Tổng quan", configKey: "portal.lot_admin.01-site-dashboard", parentSection: "Tổng quan & báo cáo", paths: ["/lot/dashboard"] },
   { label: "02 · Vận hành xe & xử lý ngoại lệ", displayLabel: "Vận hành xe & vé lượt", configKey: "portal.lot_admin.02-van-hanh-xe-xu-ly-ngoai-le", paths: ["/lot/entry", "/lot/exit", "/lot/live-parking", "/lot/operations-center", "/lot/tickets", "/lot/tickets/lost-damaged", "/lot/operations/manual"] },
   { label: "03 · Customers & Vehicles", displayLabel: "Khách hàng & phương tiện", configKey: "portal.lot_admin.03-customers-vehicles", paths: ["/lot/customers", "/lot/vehicles", "/lot/vehicle-history", "/lot/membership", "/lot/vehicles/registered", "/lot/blacklist"] },
-  { label: "04 · Card & Pass Management", displayLabel: "Card & Pass", configKey: "portal.lot_admin.04-card-pass-management", paths: ["/lot/card-pass/requests", "/lot/monthly-tickets", "/lot/card-pass/catalog", "/lot/card-pass/access-history"] },
+  { label: "04 · Card & Pass Management", displayLabel: "Card & Pass", configKey: "portal.lot_admin.04-card-pass-management", paths: ["/lot/card-pass/requests", "/lot/monthly-tickets", "/lot/card-pass/cards", "/lot/card-pass/catalog", "/lot/card-pass/access-history"] },
   { label: "05 · Payments & Cashier", displayLabel: "Thanh toán & đối soát", configKey: "portal.lot_admin.05-payments-cashier", paths: ["/lot/transactions", "/lot/cashier-shifts", "/lot/refunds", "/lot/discounts", "/lot/reconciliation"] },
   { label: "06 · Pricing & Rules", displayLabel: "Biểu giá & quy tắc", configKey: "portal.lot_admin.06-pricing-rules", paths: ["/lot/rate-plans", "/lot/vehicle-categories", "/lot/pricing/hourly-daily", "/lot/pricing/monthly", "/lot/pricing/grace-period", "/lot/pricing/holidays"] },
   { label: "07 · Bãi xe, làn & thiết bị", displayLabel: "Cấu hình bãi & thiết bị", configKey: "portal.lot_admin.07-bai-xe-lan-thiet-bi", paths: ["/lot/site-configuration", "/lot/site-information", "/lot/zones", "/lot/lane-topology", "/lot/parking-map", "/lot/operating-hours", "/lot/local/nodes", "/lot/local/node-assignments", "/lot/local/devices", "/lot/local/device-connections", "/lot/local/lane-mapping"] },
@@ -559,6 +560,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Card & Pass Catalog", path: "/lot/card-pass/catalog", icon: Layers },
       { name: "Card Access History", path: "/lot/card-pass/access-history", icon: ScrollText },
       { name: "Monthly Pass Lifecycle", path: "/lot/monthly-tickets", icon: Ticket },
+      { name: "Kho thẻ của bãi", path: "/lot/card-pass/cards", icon: KeyRound },
     ] },
     { label: "05 · Thanh toán & đối soát", items: [
       { name: "Payment Transactions", path: "/lot/transactions", icon: CircleDollarSign },
