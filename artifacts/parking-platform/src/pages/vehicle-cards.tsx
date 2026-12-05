@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { AlertCircle, ArrowRight, CreditCard, Radio, Search } from "lucide-react";
 import { getLookupMonthlyPassAccessQueryKey, useLookupMonthlyPassAccess } from "@workspace/api-client-react";
 import { useAuthStore } from "@/store/auth-store";
-import TicketsPage from "@/pages/super-admin/tickets";
+import CardPassInventoryPage from "@/pages/card-pass-inventory";
 import LotMonthlyTickets from "@/pages/lot/monthly-tickets";
 import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 
@@ -35,7 +35,7 @@ export default function VehicleCardsPortal() {
   const page = role === "lot_admin" ? <LotMonthlyTickets />
     : role === "staff" ? <LocalOperatorLookup />
       : role === "technical_admin" ? <LocalDeviceSetup />
-        : <TicketsPage />;
+        : <CardPassInventoryPage />;
   return <VehicleCardAccessGate>{page}</VehicleCardAccessGate>;
 }
 
@@ -126,7 +126,7 @@ function LocalOperatorLookup() {
                 </div>
               </div>
               <span data-testid={`status-access-${row.id}`} className={`rounded-full px-3 py-1 text-xs font-bold ${row.allowed ? "bg-emerald-500/10 text-emerald-700" : "bg-red-500/10 text-red-700"}`}>
-                {row.allowed ? "ĐƯỢC PHÉP" : `TỪ CHỐI · ${row.effectiveStatus}`}
+                {row.allowed ? "ĐƯỢC PHÉP" : `TỪ CHỐI · ${({ expired: "Hết hạn", scheduled: "Chưa hiệu lực", suspended: "Tạm khóa", cancelled: "Đã hủy", card_blocked: "Thẻ bị khóa/mất/hỏng", active: "Ngoài phạm vi bãi/khu" } as Record<string, string>)[row.effectiveStatus] ?? row.effectiveStatus}`}
               </span>
               <div className="flex items-center gap-2">
                 <button type="button" disabled={!laneKey.trim() || recordingId === row.id || recorded[row.id]?.startsWith("Đã lưu")} onClick={() => void recordDecision(row)} className="rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50">

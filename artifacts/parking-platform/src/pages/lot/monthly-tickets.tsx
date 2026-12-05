@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -359,6 +360,31 @@ export default function LotMonthlyTickets() {
     }
   });
 
+  const [paying, setPaying] = useState<MonthlyPass | null>(null);
+  const [payMethod, setPayMethod] = useState("cash");
+  const [payAmount, setPayAmount] = useState("0");
+  const [payBusy, setPayBusy] = useState(false);
+  const openPayment = (pass: MonthlyPass) => {
+    setPaying(pass); setPayMethod("cash");
+    setPayAmount(String(Number((pass as MonthlyPass & { feeAmount?: number | string | null }).feeAmount ?? pass.monthlyFee ?? 0)));
+  };
+  const submitPayment = async () => {
+    if (!paying) return;
+    setPayBusy(true);
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/api/tickets/${paying.id}/monthly-payment`, {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ method: payMethod, amount: Number(payAmount || 0) }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Không ghi nhận được thanh toán.");
+      await refresh();
+      toast({ title: "Đã ghi nhận thanh toán", description: `Vé ${paying.ticketNumber} · ${Number(payAmount || 0).toLocaleString("vi-VN")} ₫` });
+      setPaying(null);
+    } catch (error) {
+      toast({ title: "Không ghi nhận được thanh toán", description: errorMessage(error), variant: "destructive" });
+    } finally { setPayBusy(false); }
+  };
   const changeStatus = async (pass: MonthlyPass, next: "active" | "suspended" | "cancelled") => {
     const action = next === "cancelled" ? "hủy" : next === "suspended" ? "tạm khóa" : "kích hoạt lại";
     if (!window.confirm(`Xác nhận ${action} thẻ ${pass.cardNumber || pass.ticketNumber} của xe ${pass.plateNumber}?`)) return;
@@ -503,6 +529,7 @@ export default function LotMonthlyTickets() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" data-testid="button-import-monthly-passes" onClick={() => setShowImport(true)}>Nhập CSV</Button>
+          <Button variant="outline" asChild><Link href="/lot/card-pass/cards">Kho thẻ của bãi</Link></Button>
           <Button onClick={() => { setShowCreate(true); void loadPolicies(); }}>Tạo thẻ tháng</Button>
         </div>
       </header>
@@ -645,12 +672,13 @@ export default function LotMonthlyTickets() {
                     <td className="px-4 py-3">{pass.zone || "—"}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{formatDate(pass.startsAt)} – {formatDate(pass.expiresAt)}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{money(pass.monthlyFee)}</td>
-                    <td className="px-4 py-3"><div className="font-medium">{effectiveStatus(pass) === "active" ? "Đang hoạt động" : effectiveStatus(pass) === "scheduled" ? "Chưa hiệu lực" : effectiveStatus(pass) === "expired" ? "Hết hạn" : effectiveStatus(pass) === "suspended" ? "Tạm khóa" : "Đã hủy"}</div><div className="text-xs text-muted-foreground">Thanh toán: {pass.paymentStatus === "pending" ? "Chờ thanh toán" : pass.paymentStatus}</div></td>
+                    <td className="px-4 py-3"><div className="font-medium">{effectiveStatus(pass) === "active" ? "Đang hoạt động" : effectiveStatus(pass) === "scheduled" ? "Chưa hiệu lực" : effectiveStatus(pass) === "expired" ? "Hết hạn" : effectiveStatus(pass) === "suspended" ? "Tạm khóa" : "Đã hủy"}</div><div className="text-xs text-muted-foreground">Thanh toán: {pass.paymentStatus === "pending" ? "Chờ thanh toán" : pass.paymentStatus === "paid" ? "Đã thanh toán" : pass.paymentStatus}</div></td>
                     <td className="px-4 py-3"><div className="flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => setDetailPass(pass)}>Chi tiết</Button>
                         <Button size="sm" variant="outline" onClick={() => openEdit(pass)}>Đổi xe / thay thẻ</Button>
                        <Button size="sm" variant="outline" onClick={() => void openHistory(pass)}>Lịch sử</Button>
                       {pass.membershipStatus !== "cancelled" && <Button size="sm" variant="outline" onClick={() => { renewalForm.reset({ months: 1, monthlyFee: pass.monthlyFee ?? 0 }); setRenewing(pass); }} disabled={pass.membershipStatus !== "active"}>Gia hạn</Button>}
+                      {pass.membershipStatus !== "cancelled" && pass.paymentStatus !== "paid" && <Button size="sm" variant="outline" className="border-emerald-300 text-emerald-700" onClick={() => openPayment(pass)}>Thu phí</Button>}
                       {pass.membershipStatus === "active" && <Button size="sm" variant="outline" onClick={() => changeStatus(pass, "suspended")}>Tạm khóa</Button>}
                       {pass.membershipStatus === "suspended" && <Button size="sm" variant="outline" onClick={() => changeStatus(pass, "active")}>Kích hoạt</Button>}
                       {pass.membershipStatus !== "cancelled" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => changeStatus(pass, "cancelled")}>Hủy thẻ</Button>}
@@ -750,6 +778,22 @@ export default function LotMonthlyTickets() {
               <Button type="submit" disabled={updateDetails.isPending}>{updateDetails.isPending ? "Đang lưu…" : "Lưu thay đổi"}</Button>
             </div>
           </form></Form>
+        </section>
+      </div>}
+
+      {paying && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <section role="dialog" aria-modal="true" aria-labelledby="pay-pass-title" className="w-full max-w-md rounded-xl border bg-background p-5 shadow-xl">
+          <h2 id="pay-pass-title" className="text-lg font-semibold">Ghi nhận thanh toán phí tháng</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Vé {paying.ticketNumber} · xe {paying.plateNumber}. Chỉ xác nhận khi đã thu đủ tiền.</p>
+          <div className="mt-4 space-y-3">
+            <label className="block text-sm font-medium">Số tiền (VND)<Input type="number" min="0" value={payAmount} onChange={(event) => setPayAmount(event.target.value)} className="mt-1" /></label>
+            <label className="block text-sm font-medium">Hình thức
+              <select value={payMethod} onChange={(event) => setPayMethod(event.target.value)} className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm">
+                <option value="cash">Tiền mặt</option><option value="transfer">Chuyển khoản</option><option value="card">Thẻ ngân hàng</option><option value="qr">QR</option>
+              </select>
+            </label>
+            <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setPaying(null)}>Đóng</Button><Button type="button" disabled={payBusy} onClick={() => void submitPayment()}>{payBusy ? "Đang lưu…" : "Xác nhận đã thu"}</Button></div>
+          </div>
         </section>
       </div>}
 
