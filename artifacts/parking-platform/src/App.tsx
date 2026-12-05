@@ -468,8 +468,28 @@ const PORTAL_ROUTE_COMPONENTS = Object.fromEntries(
 function AppRoutes() {
   const { user, loginAsTestRole } = useAuthStore();
   const refreshCurrentUser = useAuthStore((state) => state.refreshCurrentUser);
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
   const manualRefreshToken = useManualRefreshToken();
+
+  // Plain <a href="/..."> links inside the app would reload the whole browser page
+  // (and lose anything typed in forms). Route them through the client router instead.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.target && anchor.target !== "_self" || anchor.hasAttribute("download")) return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/assets/")) return;
+      const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+      if (base && !url.pathname.startsWith(base)) return;
+      const target = url.pathname.slice(base.length) + url.search + url.hash;
+      if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return;
+      event.preventDefault();
+      navigate(target);
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [navigate]);
   const isPublicDemoPath = location === "/demo" || location.startsWith("/demo/");
   const publicSitePaths = ["/", "/find-parking", "/services", "/partners", "/smart-parking", "/news", "/support"];
   const isPublicSitePath = publicSitePaths.includes(location);
