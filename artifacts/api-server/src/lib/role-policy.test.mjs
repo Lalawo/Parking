@@ -218,3 +218,46 @@ test("customer roles can only reach their customer portal and mutate their own k
   assert.equal(roleCanMutate("staff", "POST", `${portal}/admin/links`), false);
   assert.equal(roleCanAccessPath("super_admin", `${portal}/me`), false);
 });
+
+test("card & access management: admins manage, lane staff only verify and report, customers stay in their portal", () => {
+  const event = "/cards/access/events/0b2f6f0e-7a55-4a7d-9d55-0c1b7f7e9a10/resolve";
+  for (const role of ["super_admin", "partner_admin", "lot_admin"]) {
+    assert.equal(roleCanAccessPath(role, "/cards"), true, `${role} reads the card list`);
+    assert.equal(roleCanMutate(role, "POST", "/cards/issuances"), true, `${role} issues cards`);
+    assert.equal(roleCanMutate(role, "POST", "/cards/12/lock"), true, `${role} locks cards`);
+    assert.equal(roleCanMutate(role, "DELETE", "/cards/entitlements/3/cards/12"), true);
+  }
+  // Lane operators: look up, verify at the gate, resolve a review, report a lost card. Nothing else.
+  assert.equal(roleCanAccessPath("staff", "/cards/12"), true);
+  assert.equal(roleCanMutate("staff", "POST", "/cards/access/verify"), true);
+  assert.equal(roleCanMutate("staff", "POST", event), true);
+  assert.equal(roleCanMutate("staff", "POST", "/cards/12/report-lost"), true);
+  for (const path of ["/cards/issuances", "/cards/batches", "/cards/distribution", "/cards/12/lock", "/cards/12/replace", "/cards/12/return", "/cards/12/destroy", "/cards/policies", "/cards/requests", "/cards/readers", "/cards/migration/run", "/cards/sync/1/generate"]) {
+    assert.equal(roleCanMutate("staff", "POST", path), false, `staff cannot POST ${path}`);
+  }
+  assert.equal(roleCanMutate("staff", "PATCH", "/cards/12"), false);
+  assert.equal(roleCanMutate("staff", "DELETE", "/cards/entitlements/3/cards/12"), false);
+  // Technical admins: readers and sync status only.
+  assert.equal(roleCanAccessPath("technical_admin", "/cards/readers"), true);
+  assert.equal(roleCanMutate("technical_admin", "POST", "/cards/readers"), true);
+  assert.equal(roleCanMutate("technical_admin", "PATCH", "/cards/readers/4"), true);
+  assert.equal(roleCanMutate("technical_admin", "GET", "/cards/sync/status"), true);
+  assert.equal(roleCanAccessPath("technical_admin", "/cards"), false);
+  assert.equal(roleCanAccessPath("technical_admin", "/cards/12"), false);
+  assert.equal(roleCanMutate("technical_admin", "POST", "/cards/issuances"), false);
+  assert.equal(roleCanMutate("technical_admin", "POST", "/cards/sync/1/generate"), false);
+  // Support/NOC and customers never reach the admin card API.
+  for (const role of ["support_noc", "individual_customer", "business_customer_admin", "cashier", "unknown_role"]) {
+    assert.equal(roleCanAccessPath(role, "/cards"), false, `${role} cannot read /cards`);
+    assert.equal(roleCanMutate(role, "POST", "/cards/access/verify"), false, `${role} cannot verify at the gate`);
+  }
+  // Customers: own cards, requests and loss reports through the customer portal only.
+  for (const role of ["individual_customer", "business_customer_admin"]) {
+    assert.equal(roleCanAccessPath(role, "/customer-portal/cards"), true);
+    assert.equal(roleCanMutate(role, "POST", "/customer-portal/cards/requests"), true);
+    assert.equal(roleCanMutate(role, "POST", "/customer-portal/cards/requests/7/cancel"), true);
+    assert.equal(roleCanMutate(role, "POST", "/customer-portal/cards/12/report-lost"), true);
+    assert.equal(roleCanMutate(role, "POST", "/customer-portal/cards/12/replace"), false);
+    assert.equal(roleCanMutate(role, "POST", "/customer-portal/cards/12/unlock"), false);
+  }
+});

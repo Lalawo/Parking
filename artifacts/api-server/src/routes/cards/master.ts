@@ -411,7 +411,8 @@ router.get("/warehouses", handle(async (req) => {
   const actor = actorOf(req);
   if (actor.role === "technical_admin") fail(403, "Không có quyền xem kho thẻ.", "ROLE_DENIED");
   // Warehouses appear on demand for every lot/partner in scope.
-  if (actor.role === "partner_admin" && actor.partnerId) await ensurePartnerWarehouse(db, actor.partnerId);
+  // A Site Admin requests stock from its partner's warehouse, so that warehouse must exist too.
+  if (["partner_admin", "lot_admin"].includes(actor.role) && actor.partnerId) await ensurePartnerWarehouse(db, actor.partnerId);
   const lotIds = actor.isSuper ? (await db.select({ id: parkingLotsTable.id }).from(parkingLotsTable)).map((lot) => lot.id) : actor.lotIds;
   const existing = await db.select({ lotId: cardWarehousesTable.lotId }).from(cardWarehousesTable).where(eq(cardWarehousesTable.locationType, "SITE"));
   for (const lotId of lotIds.filter((id) => !existing.some((row) => row.lotId === id))) await ensureSiteWarehouse(db, lotId);

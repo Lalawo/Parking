@@ -220,6 +220,10 @@ router.post("/batches", handle(async (req, res) => {
     if (item.serial && existing.some((row) => row.cardSerial === item.serial)) { skipped.push({ uid: item.uid, reason: `Serial ${item.serial} đã có` }); return false; }
     return true;
   });
+  // Importing the same list again creates nothing (TQ-15): no empty batch is recorded.
+  if (!fresh.length) {
+    fail(409, "Không có thẻ mới để nhập: mọi UID trong danh sách đã có trong hệ thống hoặc không hợp lệ.", "NOTHING_TO_IMPORT", { skipped: skipped.slice(0, 200) });
+  }
   const result = await db.transaction(async (tx) => {
     const [batchId] = await reserveIds(tx, "card_batches");
     const [batch] = await tx.insert(cardBatchesTable).values({
