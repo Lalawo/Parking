@@ -8,7 +8,7 @@ Phạm vi: nhánh deploy `claude/project-thread-6zy9rg` (commit `a30e4e6`) và P
 |---|---|---|---|---|
 | GAP-01 | **P0** ✅ đã sửa | Xe đã ra xong **không vào lại được** cùng bãi: báo "Xe này đã có phiên gửi đang mở tại bãi", cho tới lần Deploy sau. | XV-04, XR-02 | `local-core/store.ts`: `recordEntry` chặn khi `local_sessions.state='active'`; không có chỗ nào đổi state (`recordExit` luôn ném lỗi; `pages/lot/exit.tsx` không gọi `/local-core/events/exit`). Tái hiện: vào → ra → vào lại cùng biển số trên `createLocalCoreStore` ⇒ lỗi trên. |
 | GAP-02 | **P0** ✅ đã sửa | Sau mỗi lần **Deploy lại**, mọi xe đang trong bãi **biến mất khỏi màn hình Xe ra**; không thu tiền/cho ra được qua giao diện. | XR-01, TK-03, TK-04 | `GET /local-core/sessions` đọc từ SQLite `./data/local-core.sqlite`; `docker-compose.yml` chỉ có volume cho Postgres. |
-| GAP-03 | P1 | Phần Thẻ & vé tháng hoàn chỉnh (kho thẻ, miễn phí ở cổng ra) chưa chạy trên bản deploy. | 08 | PR 1 đang mở. |
+| GAP-03 | P1 | Phần Thẻ & vé tháng hoàn chỉnh (kho thẻ, miễn phí ở cổng ra) chưa chạy trên bản deploy. | 08, 11 | PR 1 đang mở. Nhánh `claude/card-access-module` gộp PR 1, PR 2 và thay kho thẻ PR 1 bằng module 11 (Thẻ & quyền ra vào); đóng GAP-03 khi nhánh này được gộp và Deploy. |
 | GAP-04 | P1 | Có API cũ cho nhân viên đánh dấu vé **"đã thanh toán"** với giá cố định trong code, không cần thu tiền. | CHUNG-03, XR-06 | `routes/tickets.ts` `POST /:id/exit`; `role-policy.ts` cho `staff` mọi đường dẫn kết thúc bằng `/exit`. |
 | GAP-05 | P1 | Ba đường ghi xe vào khác nhau; lượt tạo bằng đường cũ không hiện ở hàng chờ xe ra. | CHUNG-04, XV-08 | `POST /parking-sessions`, `POST /tickets/entry` song song với `POST /local-core/events/entry`. |
 | GAP-06 | P1 | Đối tác/bãi thấy **thiếu** lượt xe, giao dịch trong danh sách khi toàn mạng nhiều dữ liệu. | PQ-07, BC-02 | `parking-sessions.ts` `GET /` lấy 100 dòng mới nhất toàn mạng rồi lọc; `transactions.ts` `GET /` 200 dòng rồi lọc. |
@@ -30,6 +30,7 @@ Phạm vi: nhánh deploy `claude/project-thread-6zy9rg` (commit `a30e4e6`) và P
 | GAP-22 | P2 | Ca quên chốt không được cảnh báo, Site Admin không chốt hộ được. | CA-06 | — |
 | GAP-23 | P1 | Chưa có sao lưu database ra ngoài máy chủ. | TK-06 | `docker-compose.yml`, `docs/TRIEN-KHAI-DOKPLOY.md`. |
 | GAP-24 | P2 | Bảng nhật ký `api_audit_logs` tăng mãi, có thể đầy ổ 3 GB. | TK-07 | Không có dọn định kỳ. |
+| GAP-25 | P2 | Bộ kiểm thử `test:security:http` có 12 ca hỏng sẵn (Support/NOC, tìm giao dịch, phiên đăng nhập, thiết bị của đối tác, phạm vi bãi, dự án lắp đặt, cờ tính năng) và một ca dọn heartbeat chạy đua với lượt dọn lúc khởi động API. Đã sửa lỗi treo của bộ kiểm thử (chờ sự kiện `exit` sau `SIGKILL`) và lỗi 500 khi `runId` là số lẻ. | 01, 10 | So sánh 06/12/2026: cùng 12 ca hỏng trên nhánh gốc `a30e4e6` và trên nhánh module thẻ. |
 
 ## Thứ tự sửa đề xuất
 

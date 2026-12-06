@@ -35,6 +35,7 @@ Thư mục này là **nguồn sự thật** về việc hệ thống phải làm
 | 08 | [Thẻ & vé tháng](08-the-ve-thang.md) | Kho thẻ, đăng ký, phát hành, gia hạn, kiểm tra ở cổng |
 | 09 | [Dashboard & báo cáo](09-bao-cao.md) | Số liệu, danh sách, xuất dữ liệu |
 | 10 | [Triển khai & vận hành hệ thống](10-trien-khai.md) | Dokploy, tài nguyên nhỏ, Local Core nhúng, sao lưu |
+| 11 | [Thẻ & quyền ra vào (Card & Access Management)](11-the-va-quyen-ra-vao/README.md) | Thẻ vật lý, kho nhiều cấp, phân bổ, cấp và gán thẻ, quyền gửi xe, xác thực tại cổng, đồng bộ offline; kèm ERD, từ điển dữ liệu, API, phân quyền, trạng thái, màn hình, quy trình, chuyển dữ liệu |
 | — | [**Danh sách sai lệch & thứ tự sửa**](SAI-LECH.md) | Kết quả đối chiếu code với spec |
 
 Tài liệu cũ trong `docs/` (ARCHITECTURE, RBAC-MATRIX, HOAN-THIEN…) vẫn giữ để tham khảo lịch sử; khi mâu thuẫn, **spec trong thư mục này được ưu tiên**.

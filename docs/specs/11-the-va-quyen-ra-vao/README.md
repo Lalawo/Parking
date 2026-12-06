@@ -84,7 +84,7 @@ Bốn khối tách bạch (khuyến nghị kiến trúc của chủ dự án):
 |---|---|---|
 | TQ-30 | Chỉ cấp thẻ đang `IN_STOCK` **trong kho của bãi cấp** (Super Admin được cấp từ kho bất kỳ của bãi đó). Thẻ chưa nhập kho, đang giữ chỗ, khóa, mất, hỏng, đã cấp → từ chối. | ✅ |
 | TQ-31 | Một lần cấp gồm (trong một transaction): phiếu cấp `ISS-…` → lần gán → (tùy chọn) liên kết quyền gửi xe → phí/cọc → thẻ `ACTIVE`. Thẻ cấp cho vé tháng thì quyền gửi xe **dùng chính vé tháng** (`parking_entitlements.ticket_id`), thời hạn đọc từ vé. | ✅ |
-| TQ-32 | Yêu cầu cấp (`YC-…`) từ nhân viên bãi, khách hàng hoặc doanh nghiệp. Nếu chính sách `REQUIRE_ISSUANCE_APPROVAL = true` thì phải được Site Admin/Đối tác/Super Admin duyệt mới cấp; khách hàng **không bao giờ** tự kích hoạt thẻ hay tự cấp quyền. | ✅ |
+| TQ-32 | Yêu cầu cấp (`YC-…`) từ nhân viên bãi, khách hàng hoặc doanh nghiệp. Nếu chính sách `REQUIRE_ISSUANCE_APPROVAL = true` thì phải được Đối tác hoặc Super Admin duyệt mới cấp (Site Admin không tự duyệt, `APPROVER_REQUIRED`); khi không bắt buộc, Site Admin cấp thẳng từ yêu cầu. Yêu cầu nháp tạo qua API được gửi duyệt bằng `/cards/requests/:id/submit`. Khách hàng **không bao giờ** tự kích hoạt thẻ hay tự cấp quyền. | ✅ |
 | TQ-33 | Số thẻ đang hoạt động của một chủ thể không vượt `MAX_CARDS_PER_HOLDER`. Loại đối tượng phải nằm trong `ALLOWED_TARGET_TYPES` của chính sách (nếu có). | ✅ |
 | TQ-34 | Form cấp thẻ **đổi trường theo đối tượng**: Cá nhân (tìm theo tên/SĐT/mã hoặc tạo mới), Cư dân (+ mã căn hộ), Nhân viên (+ doanh nghiệp, mã NV), Doanh nghiệp (chọn doanh nghiệp, xe của doanh nghiệp), Xe (biển số, tự tạo hồ sơ xe nếu chưa có), Nhân sự bãi (chọn nhân sự), Khách vãng lai (tên, SĐT, hạn ngắn). | ✅ |
 
@@ -113,7 +113,7 @@ Bốn khối tách bạch (khuyến nghị kiến trúc của chủ dự án):
 | Mã | Quy tắc | Hiện trạng |
 |---|---|---|
 | TQ-60 | Không bao giờ chỉ kiểm tra UID rồi mở barie. Thứ tự kiểm tra: thẻ tồn tại → trạng thái thẻ `ACTIVE` → lần gán đang hiệu lực, đúng bãi → quyền gửi xe đang hiệu lực → bãi/làn/chiều/khu vực được phép → lịch → xe trong danh sách cấm → đối chiếu biển số ANPR (nếu bắt buộc) → giới hạn số lượt đồng thời và số lần dùng. | ✅ |
-| TQ-61 | Kết quả có cấu trúc: `decision` (`GRANTED`/`DENIED`/`PENDING_REVIEW`), `reasonCode` máy đọc được, thông điệp tiếng Việt, danh sách bước kiểm tra, thẻ, lần gán, quyền, phiên bản chính sách. Mã lý do: `CARD_NOT_FOUND`, `CARD_NOT_ACTIVE`, `CARD_LOST`, `CARD_SUSPENDED`, `CARD_DAMAGED`, `CARD_REPLACED`, `CARD_RETURNED`, `CARD_DESTROYED`, `NO_ACTIVE_ASSIGNMENT`, `ASSIGNMENT_OTHER_SITE`, `NO_ENTITLEMENT`, `ENTITLEMENT_NOT_STARTED`, `ENTITLEMENT_EXPIRED`, `ENTITLEMENT_SUSPENDED`, `SITE_NOT_PERMITTED`, `LANE_NOT_PERMITTED`, `DIRECTION_NOT_PERMITTED`, `OUTSIDE_SCHEDULE`, `VEHICLE_BLACKLISTED`, `PLATE_MISMATCH`, `PLATE_REQUIRED`, `VEHICLE_TYPE_NOT_PERMITTED`, `CONCURRENCY_LIMIT`, `USAGE_LIMIT`, `LEGACY_PASS_CREDENTIAL`, `OK`. | ✅ |
+| TQ-61 | Kết quả có cấu trúc: `decision` (`GRANTED`/`DENIED`/`PENDING_REVIEW`), `reasonCode` máy đọc được, thông điệp tiếng Việt, danh sách bước kiểm tra, thẻ, lần gán, quyền, phiên bản chính sách. Mã lý do: `CARD_NOT_FOUND`, `CARD_NOT_ACTIVE`, `CARD_LOST`, `CARD_SUSPENDED`, `CARD_DAMAGED`, `CARD_REPLACED`, `CARD_RETURNED`, `CARD_DESTROYED`, `NO_ACTIVE_ASSIGNMENT`, `NO_ENTITLEMENT`, `ENTITLEMENT_NOT_STARTED`, `ENTITLEMENT_EXPIRED`, `ENTITLEMENT_SUSPENDED`, `ENTITLEMENT_REVOKED`, `SITE_NOT_PERMITTED`, `LANE_NOT_PERMITTED`, `DIRECTION_NOT_PERMITTED`, `OUTSIDE_SCHEDULE`, `VEHICLE_BLACKLISTED`, `PLATE_MISMATCH`, `PLATE_REQUIRED`, `VEHICLE_TYPE_NOT_PERMITTED`, `CONCURRENCY_LIMIT`, `USAGE_LIMIT`, `LEGACY_PASS_CREDENTIAL`, `OFFLINE_DECISION` (quyết định Local Core đưa về khi mất mạng), `OK`. Lần gán ở bãi khác không có mã riêng: quyền gửi xe quyết định bãi được dùng (`SITE_NOT_PERMITTED`). | ✅ |
 | TQ-62 | Biển số không khớp: `DENY_ON_PLATE_MISMATCH = true` → `DENIED`; ngược lại → `PENDING_REVIEW` để nhân viên đối chiếu. Thiếu biển số khi quyền yêu cầu khớp biển → `PENDING_REVIEW` (`PLATE_REQUIRED`). | ✅ |
 | TQ-63 | Mỗi lần đọc thẻ có `eventId` (UUID) duy nhất; gửi lại cùng `eventId` trả lại quyết định cũ, không ghi trùng (đồng bộ từ Local Core cũng vậy). | ✅ |
 | TQ-64 | Nhân viên có thể **ghi đè thủ công** (`MANUAL_OVERRIDE`) một quyết định `DENIED`/`PENDING_REVIEW` với lý do bắt buộc; bản ghi gốc giữ nguyên, quyết định ghi đè được thêm vào và hiện ở mục "Ghi đè thủ công". Thẻ `LOST`/`DESTROYED` không được ghi đè. | ✅ |
@@ -125,10 +125,10 @@ Bốn khối tách bạch (khuyến nghị kiến trúc của chủ dự án):
 | Mã | Quy tắc | Hiện trạng |
 |---|---|---|
 | TQ-70 | Khóa (`SUSPENDED`) giữ trạng thái trước đó để mở khóa trả lại đúng trạng thái; mở khóa chỉ áp dụng cho `SUSPENDED`. | ✅ |
-| TQ-71 | Báo mất: thẻ chuyển `LOST` **ngay** (chặn ở cổng). Khách hàng báo mất trên cổng khách hàng → thẻ tạm khóa ngay (`SUSPENDED`), Site Admin xác nhận → `LOST`. | ✅ |
+| TQ-71 | Báo mất do quản trị (Site Admin, Đối tác, Super Admin) làm: thẻ chuyển `LOST` **ngay**. Nhân viên làn, khách hàng, doanh nghiệp báo mất: thẻ tạm khóa ngay (`SUSPENDED`, cổng đã chặn), quản trị xác nhận thì `LOST`, bác thì thẻ trở lại trạng thái trước. Báo hỏng chỉ quản trị làm, thẻ `DAMAGED` ngay. | ✅ |
 | TQ-72 | Đổi thẻ (một transaction): khóa/đánh dấu thẻ cũ (`LOST`/`DAMAGED`/`REPLACED`) → đóng lần gán cũ → cấp thẻ mới từ kho bãi → tạo lần gán mới cùng chủ thể → chuyển các quyền gửi xe còn hiệu lực sang thẻ mới → thu phí đổi thẻ (nếu có) → ghi `card_replacements` nối thẻ cũ với thẻ mới. | ✅ |
-| TQ-73 | Thu hồi thẻ: đóng lần gán, gỡ thẻ khỏi quyền; thẻ tốt → về `IN_STOCK` tại kho bãi (tái sử dụng được vì chưa từng mất), thẻ hỏng → `DAMAGED`; xử lý tiền cọc (hoàn/giữ). | ✅ |
-| TQ-74 | Hủy thẻ (`DESTROYED`) là trạng thái cuối, không đổi được nữa; UID không bao giờ được cấp lại. Thẻ `LOST` tìm lại được chỉ có thể hủy hoặc mở lại qua Super Admin với lý do. | ✅ |
+| TQ-73 | Thu hồi thẻ: đóng lần gán, gỡ thẻ khỏi quyền và vé tháng; thẻ tốt → `IN_STOCK` tại kho bãi nếu chọn nhập kho ngay, ngược lại `RETURNED` chờ nhập lại; thẻ hỏng → `DAMAGED`; thẻ đã báo mất giữ `LOST`; xử lý tiền cọc (hoàn/giữ). | ✅ |
+| TQ-74 | Hủy thẻ (`DESTROYED`) là trạng thái cuối, không đổi được nữa; UID không bao giờ được cấp lại. Thẻ `LOST` hoặc `DAMAGED` chỉ có thể hủy, hoặc mở lại qua Super Admin với lý do (về `ACTIVE` nếu còn lần gán, ngược lại về kho). | ✅ |
 
 ### 3.9 Phí & đặt cọc
 
@@ -144,8 +144,8 @@ Bốn khối tách bạch (khuyến nghị kiến trúc của chủ dự án):
 | Mã | Quy tắc | Hiện trạng |
 |---|---|---|
 | TQ-90 | Gói đồng bộ theo bãi chỉ chứa thẻ và quyền liên quan bãi đó (quyền có bãi này trong phạm vi): dấu vân tay UID (SHA-256, không gửi UID gốc), trạng thái, hiệu lực, biển số được phép, lịch; kèm danh sách **thu hồi** (thẻ bị khóa/mất/đổi trong kỳ). | ✅ |
-| TQ-91 | Mỗi gói có `version` tăng dần theo bãi, `snapshot_hash`, `valid_until = thời điểm tạo + OFFLINE_GRACE_HOURS`. Hết hạn mà chưa có gói mới → Local Core phải từ chối thẻ (offline có giới hạn). | ✅ (Cloud) / ⚠️ (Local Core vật lý) |
-| TQ-92 | Local Core xác nhận đã nhận gói (`ACKNOWLEDGED`); màn hình hiển thị lần đồng bộ thành công gần nhất, phiên bản, số thẻ và gói đang chờ. Lệnh khóa thẻ **không** được coi là đã tới bãi offline cho tới khi có xác nhận. | ✅ (Cloud) / ⚠️ (Local Core vật lý) |
+| TQ-91 | Mỗi gói có `version` tăng dần theo bãi và `snapshot_hash`; phiên bản chỉ tăng khi nội dung đổi. Local Core tải gói qua `GET /local-core/sync/card-snapshot` (chứng thực cài đặt, chỉ bãi của mình); mỗi lần tải tính lại `valid_until = lúc tải + OFFLINE_GRACE_HOURS`, đã có đúng gói thì chỉ nhận `unchanged`. Hết hạn mà chưa tải được → Local Core phải từ chối thẻ (offline có giới hạn). | ✅ (Cloud) / ⚠️ (Local Core vật lý) |
+| TQ-92 | Local Core xác nhận đã áp dụng gói qua `POST /local-core/sync/card-snapshot/ack` (`ACKNOWLEDGED`, sai mã băm thì `FAILED`); lượt ra vào quyết định offline được đẩy về nhật ký chung với mã `OFFLINE_DECISION`. Màn hình hiển thị lần đồng bộ thành công gần nhất, phiên bản, số thẻ và gói đang chờ. Lệnh khóa thẻ **không** được coi là đã tới bãi offline cho tới khi có xác nhận. | ✅ (Cloud) / ⚠️ (Local Core vật lý) |
 
 ### 3.11 Phân quyền
 
@@ -156,7 +156,7 @@ Bốn khối tách bạch (khuyến nghị kiến trúc của chủ dự án):
 
 ## 4. Tiêu chí chấp nhận
 
-1. Super Admin nhập lô 20 thẻ vào kho nền tảng → kho nền tảng có 20 thẻ `IN_STOCK`; nhập lại cùng dải → 0 thẻ mới, 20 UID bị bỏ qua.
+1. Super Admin nhập lô 20 thẻ vào kho nền tảng → kho nền tảng có 20 thẻ `IN_STOCK`; nhập lại cùng dải → `409 NOTHING_TO_IMPORT`, không tạo lô rỗng, trả danh sách 20 UID bị bỏ qua.
 2. Site Admin bãi A gửi yêu cầu cấp phát 10 thẻ → Đối tác (hoặc Super Admin) duyệt, chọn 10 thẻ → thẻ `RESERVED` ở kho xuất → xuất kho → Site Admin xác nhận nhận 9, 1 thiếu → kho bãi A có 9 thẻ `IN_STOCK`, 1 thẻ `LOST`, phiếu `RECEIVED` có ghi chênh lệch.
 3. Site Admin cấp thẻ cho cư dân (tạo mới hồ sơ, mã căn hộ, xe 51A-123.45), quyền cư dân 12 tháng, cọc 50.000 đ → phiếu `ISS-…`, lần gán `ACTIVE`, quyền `ACTIVE`, thẻ `ACTIVE`, phiếu thu cọc.
 4. Quẹt thẻ đó ở làn vào bãi A, biển số khớp → `GRANTED`; ở bãi B → `DENIED / SITE_NOT_PERMITTED`; biển số khác và chính sách không bắt buộc từ chối → `PENDING_REVIEW / PLATE_MISMATCH`.
@@ -182,3 +182,40 @@ Bốn khối tách bạch (khuyến nghị kiến trúc của chủ dự án):
 | `reader_devices/site/lane assignments/configurations/events` | `card_readers` (bãi, làn, cấu hình JSON, liên kết `devices`) + sự kiện trong `card_access_events.reader_id` | Đầu đọc là một thiết bị của làn; không trùng bảng `devices`. |
 | `device_card_sync_jobs`, `device_sync_logs` | `card_sync_jobs` | Mỗi dòng vừa là gói vừa là nhật ký giao nhận. |
 | `card_assignment_parties` | Chưa làm (giai đoạn sau) | Theo khuyến nghị: bản đầu một chủ thể chính cho mỗi lần gán. |
+
+## 6. Menu theo portal
+
+Chi tiết từng mục và đường dẫn: [06 · Màn hình](06-man-hinh.md).
+
+| Portal | Nhóm menu | Nội dung |
+|---|---|---|
+| Super Admin | 05 · Thẻ và quyền ra vào (Card & Access Management) | 12 mục: tổng quan, danh mục và chính sách, kho, phân bổ, cấp, gán, quyền gửi xe, vòng đời, giám sát ra vào, phí và cọc, báo cáo và nhật ký, đầu đọc. Cấp 3 là tab trong trang. Vé tháng tách sang nhóm 06. |
+| Đối tác | 08 · Card Management | 15 mục: kho đối tác, yêu cầu cấp phát, nhận thẻ, phân bổ cho bãi, kho tại các bãi, giám sát cấp, gán, đổi thẻ, quyền, báo mất, lịch sử, phí, chính sách, báo cáo. |
+| Site Admin | 04 · Thẻ và quyền ra vào (Card Operations, một cấp) | 22 mục, gồm thẻ khách hàng, thẻ theo xe, thẻ doanh nghiệp, thẻ nhân viên, thẻ cư dân, khách vãng lai, đổi thẻ, thu hồi, khóa và mở khóa, ngoại lệ ra vào, đầu đọc. |
+| Nhân viên làn | 05 · Access Operations | Tra cứu thẻ, xác minh tại làn, kiểm tra biển số, lượt vào ra, ngoại lệ, báo mất, lịch sử trong ca. |
+| Kỹ thuật | 03 · Lane & Device Setup, 04 · Cloud Sync & Offline Recovery | Đầu đọc thẻ tại làn; đồng bộ thẻ xuống Local Core. |
+| Khách hàng cá nhân | Thẻ gửi xe | Thẻ của tôi, yêu cầu cấp và đổi thẻ, lịch sử ra vào. |
+| Doanh nghiệp | Thẻ của doanh nghiệp | Theo dõi thẻ, yêu cầu thẻ nhân viên và xe, nhập xuất danh sách, lịch sử ra vào. |
+
+Đường dẫn cũ `/lot/card-pass/cards` và trang kho thẻ cũ `/vehicle-cards` của Super Admin, Đối tác chuyển hướng sang kho thẻ mới.
+
+## 7. Thay đổi ngoài module
+
+| Chỗ sửa | Lý do |
+|---|---|
+| `role-policy.ts`: tài nguyên `cards` và hàm `cardsAccess` | Quyền theo vai trò cho `/api/cards/*` ([04](04-phan-quyen.md)). |
+| `role-policy.ts`: khách hàng cá nhân và doanh nghiệp được đọc `/platform-admin/runtime/features` | Trước đây hai cổng khách hàng báo "Không thể xác minh quyền truy cập" khi mở trang; nay đọc được danh sách trang đang bật như các portal khác. |
+| `DashboardLayout.tsx` | Mục menu có tham số (`?tab=`) được tô sáng đúng; cổng khách hàng bỏ qua các kiểm tra chỉ dành cho nhân sự. |
+| `routes/local-core.ts` | Gói đồng bộ thẻ và xác nhận; nhật ký `OFFLINE_DECISION`; trả `400` thay vì lỗi máy chủ khi mã lượt dọn heartbeat không phải số nguyên. |
+| `parking-sessions.ts` | Xe ra bằng quyền gửi xe có `covers_parking_fee` được miễn phí, phiếu ghi rõ quyền đã dùng (TQ-65). |
+| `api-access.integration.test.mjs` | Sửa lỗi treo của chính bộ kiểm thử: sau `SIGKILL`, `exitCode` vẫn là `null` nên bước dọn dẹp chờ mãi một sự kiện đã xảy ra. |
+
+## 8. Kiểm thử (06/12/2026)
+
+| Bộ | Kết quả |
+|---|---|
+| Kịch bản nghiệp vụ trên DB thật (AC1–AC8, phân bổ, cấp, gán, quyền, vòng đời, cổng, đồng bộ, cổng khách hàng, phân quyền, yêu cầu nháp) | 177/177 đạt |
+| `test:security` (phân quyền theo vai trò) | 21/21 đạt |
+| `test:local-core` | 33/33 đạt |
+| Rà giao diện 7 vai trò (Super Admin, Đối tác, Site Admin, nhân viên làn, kỹ thuật, khách cá nhân, doanh nghiệp) | Mọi trang thẻ mở được, không lỗi API, menu tô sáng đúng |
+| `test:security:http` (40 ca) | 27 đạt, 12 hỏng, 1 bỏ qua. 12 ca hỏng **giống hệt** khi chạy trên nhánh gốc chưa có module thẻ (cùng ca, cùng giá trị sai), thuộc các phần Support/NOC, giao dịch, phiên đăng nhập, thiết bị, dự án lắp đặt; module thẻ không thêm ca hỏng nào. |
