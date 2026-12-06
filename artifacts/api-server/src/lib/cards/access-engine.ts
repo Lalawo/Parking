@@ -173,7 +173,7 @@ async function loadCandidates(ex: Executor, entitlements: ParkingEntitlement[], 
 }
 
 /** Entitlements that apply to a card: explicitly linked ones, plus the holder's entitlements that are not tied to specific cards. */
-async function entitlementsForCard(ex: Executor, card: Card, assignment: CardAssignment | null) {
+export async function entitlementsForCard(ex: Executor, card: Pick<Card, "id">, assignment: CardAssignment | null) {
   const linked = await ex.select({ entitlement: parkingEntitlementsTable }).from(entitlementCardsTable)
     .innerJoin(parkingEntitlementsTable, eq(parkingEntitlementsTable.id, entitlementCardsTable.entitlementId))
     .where(and(eq(entitlementCardsTable.cardId, card.id), eq(entitlementCardsTable.status, "ACTIVE")));

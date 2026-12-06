@@ -32,6 +32,8 @@ import customerPortalRouter from "./customer-portal";
 import cashierShiftsRouter from "./cashier-shifts";
 import auditLogsRouter from "./audit-logs";
 import platformAdminRouter from "./platform-admin";
+import cardsRouter from "./cards";
+import customerCardsRouter from "./cards/customer";
 import { requireAuth, authorizeApi, auditSensitiveApi } from "../lib/auth-middleware";
 import { API_ROUTE_MOUNTS as mounts } from "../lib/api-route-registry";
 
@@ -43,6 +45,8 @@ router.use(mounts.cameraStreams, cameraStreamsRouter);
 router.use(mounts.publicPaymentOrders, publicPaymentRouter);
 router.use("/parking-lots", publicParkingLotRouter);
 router.use(auditSensitiveApi, requireAuth, authorizeApi);
+// Card routes of the customer portal first: the generic portal router has no "/cards" paths.
+router.use(`${mounts.customerPortal}/cards`, customerCardsRouter);
 router.use("/customer-portal", customerPortalRouter);
 router.use(mounts.users, usersRouter);
 router.use(mounts.departments, departmentsRouter);
@@ -63,6 +67,7 @@ router.use(mounts.cameras, camerasRouter);
 router.use(mounts.vehicles, vehiclesRouter);
 router.use(mounts.tickets, lostDamagedTicketsRouter);
 router.use(mounts.tickets, ticketsRouter);
+router.use(mounts.cards, cardsRouter);
 router.use(mounts.iotGateways, iotGatewaysRouter);
 router.use(mounts.subscriptions, subscriptionsRouter);
 router.use(mounts.systemLogs, systemLogsRouter);

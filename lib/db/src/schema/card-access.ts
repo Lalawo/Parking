@@ -710,7 +710,7 @@ export const cardReturnsTable = pgTable("card_returns", {
   uniqueIndex("card_returns_code_unique").on(table.returnCode),
   index("card_returns_card_idx").on(table.cardId),
   check("card_returns_reason_check", inList(table.returnReason, ["END_OF_SERVICE", "CUSTOMER_REQUEST", "EMPLOYEE_LEFT", "POLICY_VIOLATION", "OTHER"])),
-  check("card_returns_condition_check", inList(table.cardCondition, ["GOOD", "DAMAGED"])),
+  check("card_returns_condition_check", inList(table.cardCondition, ["GOOD", "DAMAGED", "LOST"])),
   check("card_returns_deposit_check", inList(table.depositAction, ["REFUND", "FORFEIT", "NONE"])),
 ]);
 

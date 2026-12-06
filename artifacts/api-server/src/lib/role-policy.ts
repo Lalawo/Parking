@@ -1,4 +1,4 @@
-type Resource = "partners" | "parking-lots" | "staff" | "transactions" | "parking-sessions" | "cashier-shifts" | "subscriptions" | "tickets" | "support-tickets" | "support-access" | "pricing" | "devices" | "cameras" | "anpr-events" | "iot-gateways" | "parking-gates" | "zones" | "local-core" | "dashboard" | "users" | "parking-360-export" | "audit-logs";
+type Resource = "partners" | "parking-lots" | "staff" | "transactions" | "parking-sessions" | "cashier-shifts" | "subscriptions" | "tickets" | "support-tickets" | "support-access" | "pricing" | "devices" | "cameras" | "anpr-events" | "iot-gateways" | "parking-gates" | "zones" | "local-core" | "dashboard" | "users" | "parking-360-export" | "audit-logs" | "cards";
 type Action = "read" | "create" | "update" | "delete";
 type Scope = "global" | "partner" | "site" | "installation";
 type PermissionRule = { role: string; resource: Resource | "*"; actions: Action[]; scope: Scope };
@@ -47,6 +47,11 @@ const PERMISSIONS: PermissionRule[] = [
   { role: "staff", resource: "parking-gates", actions: ["read"], scope: "site" },
   // Technical admins need the names of the sites bound to their installations.
   { role: "technical_admin", resource: "parking-lots", actions: ["read"], scope: "installation" },
+  // Card & Access Management (docs/specs/11). The exact paths per role are in cardsAccess() below.
+  { role: "partner_admin", resource: "cards", actions: ["read", "create", "update", "delete"], scope: "partner" },
+  { role: "lot_admin", resource: "cards", actions: ["read", "create", "update", "delete"], scope: "site" },
+  { role: "staff", resource: "cards", actions: ["read", "create"], scope: "site" },
+  { role: "technical_admin", resource: "cards", actions: ["read", "create", "update"], scope: "installation" },
 ];
 
 const ROUTES: Array<{ prefix: string; resource: Resource }> = [
@@ -59,7 +64,34 @@ const ROUTES: Array<{ prefix: string; resource: Resource }> = [
   { prefix: "/dashboard", resource: "dashboard" },
   { prefix: "/parking-360-export", resource: "parking-360-export" },
   { prefix: "/audit-logs", resource: "audit-logs" },
+  { prefix: "/cards", resource: "cards" },
 ];
+
+/**
+ * Card & Access Management (docs/specs/11, TQ-100). Which lot/warehouse a caller may touch is checked in each route;
+ * this decides which role may call which path at all.
+ *  - Partner / Site Admin: the whole module.
+ *  - Lane operator: read (look-up, Card 360, history), verify a card, resolve a refused read, report a card lost.
+ *  - Technical admin: reader configuration and edge synchronisation status only.
+ */
+function cardsAccess(role: string, method: string, path: string): boolean {
+  if (role === "super_admin") return true;
+  if (role === "partner_admin" || role === "lot_admin") return ["GET", "POST", "PATCH", "DELETE"].includes(method);
+  if (role === "staff") {
+    if (method === "GET") return true;
+    return method === "POST" && (
+      path === "/cards/access/verify" ||
+      /^\/cards\/access\/events\/[0-9a-f-]{36}\/resolve$/i.test(path) ||
+      /^\/cards\/\d+\/report-lost$/.test(path)
+    );
+  }
+  if (role === "technical_admin") {
+    if (path === "/cards/readers" || path.startsWith("/cards/readers/")) return ["GET", "POST", "PATCH"].includes(method);
+    return method === "GET" && (path === "/cards/sync" || path.startsWith("/cards/sync/"));
+  }
+  return false;
+}
+const isCardsPath = (path: string) => path === "/cards" || path.startsWith("/cards/");
 
 function resourceForPath(path: string): Resource | undefined {
   return ROUTES.find(({ prefix }) => path === prefix || path.startsWith(`${prefix}/`))?.resource;
@@ -89,6 +121,9 @@ export function roleCanAccessPath(role: string, path: string) {
   if (role === "api_client") return /^\/(parking-lots|parking-sessions|transactions|tickets)(\/\d+)?$/.test(path);
   if (path.startsWith("/customer-portal/admin/")) return role === "super_admin";
   if (path.startsWith("/customer-portal/")) return ["individual_customer", "business_customer_admin"].includes(role);
+  if (isCardsPath(path)) {
+    return role === "technical_admin" ? cardsAccess(role, "GET", path) : ["super_admin", "partner_admin", "lot_admin", "staff"].includes(role);
+  }
   if (path === "/platform-admin/runtime/features") {
     return ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc"].includes(role);
   }
@@ -155,6 +190,12 @@ export function roleCanMutate(role: string, method: string, path: string) {
   if (path.startsWith("/customer-portal/admin/")) return role === "super_admin" && ["GET", "POST", "DELETE"].includes(method);
   if (path.startsWith("/customer-portal/")) {
     if (method === "GET") return ["individual_customer", "business_customer_admin"].includes(role);
+    // Card requests and loss reports of the customer / business portal (spec 11, TQ-32, TQ-71).
+    if (method === "POST" && ["individual_customer", "business_customer_admin"].includes(role) && (
+      path === "/customer-portal/cards/requests" ||
+      /^\/customer-portal\/cards\/requests\/\d+\/cancel$/.test(path) ||
+      /^\/customer-portal\/cards\/\d+\/report-lost$/.test(path)
+    )) return true;
     if (role === "individual_customer") {
       return method === "POST" ? path === "/customer-portal/vehicles"
         : ["PATCH", "DELETE"].includes(method) && /^\/customer-portal\/vehicles\/\d+$/.test(path);
@@ -164,6 +205,7 @@ export function roleCanMutate(role: string, method: string, path: string) {
       ["PATCH", "DELETE"].includes(method) && /^\/customer-portal\/business\/vehicles\/\d+$/.test(path)
     );
   }
+  if (isCardsPath(path)) return cardsAccess(role, method, path);
   if (path === "/platform-admin/runtime/features") {
     return method === "GET" && ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc"].includes(role);
   }

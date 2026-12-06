@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import {
   cardAssignmentsTable, cardsTable, entitlementCardsTable, parkingEntitlementsTable, parkingLotsTable,
   ticketsTable, vehiclesTable, type Card,
@@ -21,9 +21,14 @@ function passCredentials(ticket: Pick<Ticket, "cardNumber" | "rfid">) {
   return [...new Set([ticket.cardNumber, ticket.rfid].map(normalizeUid).filter(Boolean))];
 }
 
+/** Cards behind the credentials typed on a pass: chip UID, printed serial or CRD code. */
 async function cardsFor(ex: Executor, values: string[]) {
   if (!values.length) return [];
-  return ex.select().from(cardsTable).where(inArray(cardsTable.uidFingerprint, values.map((value) => fingerprintOf(value))));
+  return ex.select().from(cardsTable).where(or(
+    inArray(cardsTable.uidFingerprint, values.map((value) => fingerprintOf(value))),
+    inArray(cardsTable.cardSerial, values),
+    inArray(cardsTable.cardCode, values),
+  ));
 }
 
 async function sameHolder(ex: Executor, card: Card, ticket: { customerId: number | null; plateNumber: string }) {
@@ -133,4 +138,32 @@ export async function syncPassCards(ex: Executor, actor: CardActor, ticket: Tick
     }
   }
   return [lot.id];
+}
+
+/**
+ * A pass keeps its card number/RFID as text. When the card behind it is replaced, returned or re-assigned,
+ * the text follows (new card) or is cleared, so saving the pass later does not bring the old card back.
+ */
+export async function repointPassCredentials(ex: Executor, entitlementIds: number[], oldCard: Card, newCard: Card | null) {
+  if (!entitlementIds.length) return 0;
+  const rows = await ex.select({ ticket: ticketsTable }).from(parkingEntitlementsTable)
+    .innerJoin(ticketsTable, eq(ticketsTable.id, parkingEntitlementsTable.ticketId))
+    .where(inArray(parkingEntitlementsTable.id, entitlementIds));
+  const oldSerial = normalizeUid(oldCard.cardSerial);
+  const swap = (value: string | null) => {
+    if (!value) return value;
+    if (fingerprintOf(value) === oldCard.uidFingerprint) return newCard ? newCard.cardUid : null;
+    if (oldSerial && normalizeUid(value) === oldSerial) return newCard ? newCard.cardSerial ?? newCard.cardUid : null;
+    return value;
+  };
+  let changed = 0;
+  for (const { ticket } of rows) {
+    const cardNumber = swap(ticket.cardNumber);
+    const rfid = swap(ticket.rfid);
+    if (cardNumber === ticket.cardNumber && rfid === ticket.rfid) continue;
+    // Two fields pointing at the same new credential would be redundant: keep it once.
+    await ex.update(ticketsTable).set({ cardNumber, rfid: rfid && rfid === cardNumber ? null : rfid }).where(eq(ticketsTable.id, ticket.id));
+    changed += 1;
+  }
+  return changed;
 }

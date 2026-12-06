@@ -21,6 +21,7 @@ export const API_ROUTE_MOUNTS = {
   cameras: "/cameras",
   vehicles: "/vehicles",
   tickets: "/tickets",
+  cards: "/cards",
   iotGateways: "/iot-gateways",
   subscriptions: "/subscriptions",
   systemLogs: "/system-logs",
