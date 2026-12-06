@@ -516,6 +516,11 @@ router.get("/heartbeat-retention/history", async (req, res): Promise<void> => {
     return;
   }
   const { page, pageSize } = query.data;
+  // OpenAPI declares these as integers but the generated schema only coerces to number: 19.5 must not reach SQL.
+  if (![page, pageSize, query.data.runId ?? 1].every(Number.isSafeInteger)) {
+    res.status(400).json({ error: "Số trang, cỡ trang và mã lượt dọn phải là số nguyên." });
+    return;
+  }
   const runFilter = query.data.runId === undefined
     ? undefined
     : eq(localCoreHeartbeatRetentionRunsTable.id, query.data.runId);
