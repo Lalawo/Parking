@@ -87,7 +87,7 @@ function cardsAccess(role: string, method: string, path: string): boolean {
   }
   if (role === "technical_admin") {
     if (path === "/cards/readers" || path.startsWith("/cards/readers/")) return ["GET", "POST", "PATCH"].includes(method);
-    return method === "GET" && (path === "/cards/sync" || path.startsWith("/cards/sync/"));
+    return method === "GET" && (path === "/cards/sites" || path === "/cards/sync" || path.startsWith("/cards/sync/"));
   }
   return false;
 }

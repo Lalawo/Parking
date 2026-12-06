@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { cardAccessDecisionsTable, cardAccessEventsTable, cardsTable, db, parkingEntitlementsTable, parkingLotsTable, usersTable } from "@workspace/db";
+import { cardAccessDecisionsTable, cardAccessEventsTable, cardsTable, db, parkingEntitlementsTable, parkingLotsTable, partnersTable, usersTable } from "@workspace/db";
 import {
   CREDENTIAL_TYPES, describeStored, evaluateAccess, recordAccess, resolveAccessEvent, storedEvaluation, type AccessEvaluation,
 } from "../../lib/cards/access-engine";
@@ -52,6 +52,28 @@ function evaluationView(evaluation: AccessEvaluation, actor: CardActor) {
     holder: holder ? { name: holder.name, phone: isAdmin(actor) ? holder.phone : maskUid(holder.phone) } : null,
   };
 }
+
+/** Sites and lanes inside the caller's scope: the pickers of every card screen (site, lane, direction). */
+router.get("/sites", handle(async (req) => {
+  const actor = actorOf(req);
+  if (![...GATE_ROLES, "technical_admin"].includes(actor.role)) fail(403, "Không có quyền xem danh sách bãi của module thẻ.", "ROLE_DENIED");
+  const rows = await db.select({
+    id: parkingLotsTable.id, name: parkingLotsTable.name, city: parkingLotsTable.city, status: parkingLotsTable.status,
+    partnerId: parkingLotsTable.partnerId, partnerName: partnersTable.companyName,
+    entryLaneCount: parkingLotsTable.entryLaneCount, exitLaneCount: parkingLotsTable.exitLaneCount,
+  }).from(parkingLotsTable).leftJoin(partnersTable, eq(partnersTable.id, parkingLotsTable.partnerId))
+    .where(actor.isSuper ? sql`true` : actor.lotIds.length ? inArray(parkingLotsTable.id, actor.lotIds) : sql`false`)
+    .orderBy(parkingLotsTable.name).limit(2000);
+  return {
+    sites: rows.map((row) => {
+      const lanes = [
+        ...Array.from({ length: row.entryLaneCount }, (_, index) => ({ key: `${row.id}:entry:${index + 1}`, direction: "ENTRY", label: `Làn vào ${index + 1}` })),
+        ...Array.from({ length: row.exitLaneCount }, (_, index) => ({ key: `${row.id}:exit:${index + 1}`, direction: "EXIT", label: `Làn ra ${index + 1}` })),
+      ].filter((lane) => actor.isSuper || actor.lanes.includes(lane.key));
+      return { siteId: row.id, name: row.name, city: row.city, status: row.status, partnerId: row.partnerId, partnerName: row.partnerName, lanes };
+    }),
+  };
+}));
 
 const verifyBody = z.object({
   lotId: z.number().int().positive(),
