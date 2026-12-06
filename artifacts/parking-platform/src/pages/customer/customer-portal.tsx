@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Building2, Car, CircleDollarSign, Clock3, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useAuthStore } from "@/store/auth-store";
+import { Link } from "wouter";
 
 type Row = Record<string, unknown>;
 type CustomerProfile = { id: number; name: string; email?: string | null; phone?: string | null; taxCode?: string | null };
@@ -164,6 +165,7 @@ export default function CustomerPortal() {
       <nav aria-label="Mục trong hồ sơ" className="flex flex-wrap gap-2 rounded-xl border bg-card p-2">
         <a href="#customer-overview" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted">Tổng quan</a>
         <a href="#customer-vehicles" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted">{isBusiness ? "Đội xe & phân công" : "Phương tiện"}</a>
+        <Link href="/customer/cards" className="rounded-lg px-3 py-2 text-sm font-semibold text-primary hover:bg-muted" data-testid="link-customer-cards">{isBusiness ? "Thẻ của doanh nghiệp" : "Thẻ gửi xe"}</Link>
         {!isBusiness && <>
           <a href="#customer-passes" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted">Vé tháng</a>
           <a href="#customer-payments" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-muted">Thanh toán</a>

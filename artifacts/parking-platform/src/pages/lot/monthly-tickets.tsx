@@ -529,7 +529,7 @@ export default function LotMonthlyTickets() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" data-testid="button-import-monthly-passes" onClick={() => setShowImport(true)}>Nhập CSV</Button>
-          <Button variant="outline" asChild><Link href="/lot/card-pass/cards">Kho thẻ của bãi</Link></Button>
+          <Button variant="outline" asChild><Link href="/lot/cards/inventory">Kho thẻ của bãi</Link></Button>
           <Button onClick={() => { setShowCreate(true); void loadPolicies(); }}>Tạo thẻ tháng</Button>
         </div>
       </header>

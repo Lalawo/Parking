@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import { Car, ChevronDown, ChevronRight, LogOut, Menu, Search, Shield } from "lucide-react";
 import { getListParkingLotsQueryKey, useListParkingLots } from "@workspace/api-client-react";
@@ -8,7 +8,7 @@ import type { ParkingLotDeploymentMode, UserRole } from "@workspace/api-client-r
 import { useAuthStore, ROLE_META } from "@/store/auth-store";
 import { canAccessPortalRoute, hasAssignedPortalScope } from "@/store/portal-access";
 import { subscribePortalAccessChanges } from "@/store/portal-access-events";
-import { CARD_PASS_MODULE_PATHS, PORTAL_HOME, PORTAL_NAV_GROUPS } from "@/store/portal-routes";
+import { CARD_PASS_MODULE_PATHS, PORTAL_HOME, PORTAL_NAV_GROUPS, type PortalNavItem } from "@/store/portal-routes";
 import { Button } from "@/components/ui/button";
 import { RefreshButton } from "@/components/layout/RefreshButton";
 
@@ -39,6 +39,8 @@ const DEPLOYMENT_MODE_LABELS: Record<ParkingLotDeploymentMode, string> = {
 };
 
 const CARD_PASS_MODULE_ROUTES = new Set<string>(CARD_PASS_MODULE_PATHS);
+const CUSTOMER_ROLES = new Set<string>(["individual_customer", "business_customer_admin"]);
+const menuItemKey = (item: Pick<PortalNavItem, "path" | "query">) => `${item.path ?? ""}?${item.query ?? ""}`;
 
 function normalizeMenuSearchText(value: string) {
   return value.toLocaleLowerCase("vi-VN")
@@ -49,7 +51,8 @@ function normalizeMenuSearchText(value: string) {
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
-  const routeMatchesMenu = (path: string | null | undefined) => Boolean(path && (
+  const search = useSearch();
+  const pathMatchesMenu = (path: string | null | undefined) => Boolean(path && (
     location === path || (path === "/lot/customers" && ["/lot/vehicles", "/lot/vehicle-history"].includes(location))
   ));
   const { user, logout, token, loginAsTestRole } = useAuthStore();
@@ -92,7 +95,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     let active = true;
     if (role === "super_admin") { setParking360Enabled(true); return; }
     setParking360Enabled(false);
-    if (!token) return () => { active = false; };
+    if (!token || CUSTOMER_ROLES.has(role)) return () => { active = false; };
     let latestRequest = 0;
     const refreshAccess = async () => {
       const requestId = ++latestRequest;
@@ -136,7 +139,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     let active = true;
     if (role === "super_admin") { setVehicleCardsEnabled(true); return; }
     setVehicleCardsEnabled(false);
-    if (!token) return () => { active = false; };
+    // Customer and support portals have no Card & Pass switch: their card pages are always theirs to see.
+    if (!token || CUSTOMER_ROLES.has(role) || role === "support_noc") return () => { active = false; };
     let latestRequest = 0;
     const refreshAccess = async () => {
       const requestId = ++latestRequest;
@@ -200,6 +204,24 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       }))
       .filter((group) => group.items.length > 0)
     : [], [user, role, parking360Enabled, vehicleCardsEnabled, disabledFeatureMenuPaths]);
+  // Several menu entries may open the same page on different tabs (?tab=…). The entry whose query matches the
+  // current URL most specifically is the active one; an entry without a query stands for the page's default tab.
+  const activeMenuKey = useMemo(() => {
+    const current = new URLSearchParams(search);
+    let best: { key: string; score: number } | null = null;
+    for (const item of groups.flatMap((group) => group.items)) {
+      if (!pathMatchesMenu(item.path)) continue;
+      let score = item.path === location ? 1 : 0;
+      let matches = true;
+      for (const [key, value] of new URLSearchParams(item.query ?? "")) {
+        if (current.get(key) !== value) { matches = false; break; }
+        score += 2;
+      }
+      if (matches && (!best || score > best.score)) best = { key: menuItemKey(item), score };
+    }
+    return best?.key ?? null;
+  }, [groups, location, search]);
+  const routeMatchesMenu = (item: PortalNavItem) => Boolean(item.path) && menuItemKey(item) === activeMenuKey;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
@@ -251,10 +273,11 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     : role === "super_admin"
       ? "input-super-admin-menu-search"
       : `input-${menuSearchRoleId}-menu-search`;
-  const pageName = groups.flatMap(group => group.items).find(item => item.path === location)?.name
+  const pageName = groups.flatMap(group => group.items).find(item => routeMatchesMenu(item))?.name
     || ({ "/super-admin/lot-approval": "Phê duyệt bãi xe", "/super-admin/partner-approval": "Phê duyệt đối tác", "/super-admin/approvals": "Duyệt hồ sơ" } as Record<string, string>)[location]
     || "Trang chức năng";
-  const activeNavGroup = groups.find((group) => group.items.some((item) => item.path === location));
+  const activeNavGroup = groups.find((group) => group.items.some((item) => routeMatchesMenu(item)))
+    ?? groups.find((group) => group.items.some((item) => item.path === location));
   const openTestPortal = async (targetRole: (typeof DEV_TEST_PORTALS)[number]["role"]) => {
     setOpeningTestPortal(targetRole);
     setTestPortalError("");
@@ -362,7 +385,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             menuSearchResults.length ? <div className="space-y-1" role="list" aria-label="Kết quả tìm trang">
               {menuSearchResults.map((item) => {
                 const Icon = item.icon;
-                const active = location === item.path;
+                const active = routeMatchesMenu(item);
                 const href = `${item.path!}${item.query ? `?${item.query}` : ""}`;
                 return <Link
                   key={`${item.name}-${item.path}-${item.query ?? ""}`}
@@ -385,7 +408,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             </p>
           ) : groups.map(group => {
             const isCollapsed = collapsed.has(group.label);
-            const isActive = group.items.some(item => routeMatchesMenu(item.path));
+            const isActive = group.items.some(item => routeMatchesMenu(item));
             const groupId = `nav-items-${role}-${groups.indexOf(group)}`;
             return <section key={group.label} className="mb-1.5" data-testid={`nav-group-${role}-${group.label}`}>
               <button type="button" onClick={() => toggleGroup(group.label)} aria-expanded={!isCollapsed} aria-controls={groupId}
@@ -400,7 +423,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                   transition={{ duration: 0.17, ease: "easeOut" }} className="overflow-hidden">
                   <div id={groupId} className="space-y-0.5 pb-1">
                     {group.items.map(item => {
-                      const active = routeMatchesMenu(item.path);
+                      const active = routeMatchesMenu(item);
                       const Icon = item.icon;
                       if (!item.path) return <div key={item.name}
                         aria-disabled="true"

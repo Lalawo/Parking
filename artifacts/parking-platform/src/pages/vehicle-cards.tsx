@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { Link, Redirect } from "wouter";
 import { AlertCircle, ArrowRight, CreditCard, Radio, Search } from "lucide-react";
 import { getLookupMonthlyPassAccessQueryKey, useLookupMonthlyPassAccess } from "@workspace/api-client-react";
 import { useAuthStore } from "@/store/auth-store";
-import CardPassInventoryPage from "@/pages/card-pass-inventory";
 import LotMonthlyTickets from "@/pages/lot/monthly-tickets";
 import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 
@@ -32,10 +31,12 @@ function VehicleCardAccessGate({ children }: { children: React.ReactNode }) {
 
 export default function VehicleCardsPortal() {
   const role = useAuthStore((state) => state.user?.role);
+  // Card stock now lives in the Card & Access module; this old address forwards Super Admin and Partner there.
+  if (role === "super_admin") return <Redirect to="/super-admin/cards/inventory" />;
+  if (role === "partner_admin") return <Redirect to="/partner/cards/inventory" />;
   const page = role === "lot_admin" ? <LotMonthlyTickets />
     : role === "staff" ? <LocalOperatorLookup />
-      : role === "technical_admin" ? <LocalDeviceSetup />
-        : <CardPassInventoryPage />;
+      : <LocalDeviceSetup />;
   return <VehicleCardAccessGate>{page}</VehicleCardAccessGate>;
 }
 

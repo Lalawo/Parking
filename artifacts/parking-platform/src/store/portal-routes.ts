@@ -1,9 +1,10 @@
 import type { UserRole } from "@workspace/api-client-react";
 import {
-  Activity, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, BarChart3, Building2, CalendarDays, Camera, Clock3,
-  Car, CheckCircle2, CircleDollarSign, ClipboardCheck, Cpu, Crown, FileText,
-  FolderKanban, KeyRound, Layers, LayoutDashboard, Map, MonitorCheck,
-  Radio, RefreshCw, ScrollText, Search, Settings, Shield, ShieldAlert, ShieldCheck, Ticket, UserCheck, Users, Wrench,
+  Activity, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, BadgeCheck, BarChart3, Building2, CalendarDays, Camera, Clock3,
+  Car, CheckCircle2, CircleDollarSign, ClipboardCheck, Cpu, CreditCard, Crown, DoorOpen, FilePlus2, FileText,
+  FolderKanban, History, House, KeyRound, Layers, LayoutDashboard, Lock, Map, MonitorCheck, Package, PackageCheck,
+  Radio, RefreshCw, Repeat2, RotateCcw, ScanLine, ScrollText, Search, Settings, Shield, ShieldAlert, ShieldCheck, Ticket, Truck, Undo2,
+  UserCheck, UserRound, Users, Wallet, Warehouse, Wrench,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -69,6 +70,51 @@ export const PORTAL_ROUTE_ACCESS = {
   "/super-admin/card-pass/fees": ["super_admin"],
   "/super-admin/card-pass/catalog": ["super_admin"],
   "/super-admin/card-pass/policies": ["super_admin"],
+  // Card & Access Management (docs/specs/11-the-va-quyen-ra-vao): one module, one page set per portal.
+  "/super-admin/cards/dashboard": ["super_admin"],
+  "/super-admin/cards/catalog": ["super_admin"],
+  "/super-admin/cards/inventory": ["super_admin"],
+  "/super-admin/cards/distribution": ["super_admin"],
+  "/super-admin/cards/issuance": ["super_admin"],
+  "/super-admin/cards/assignments": ["super_admin"],
+  "/super-admin/cards/entitlements": ["super_admin"],
+  "/super-admin/cards/lifecycle": ["super_admin"],
+  "/super-admin/cards/access": ["super_admin"],
+  "/super-admin/cards/finance": ["super_admin"],
+  "/super-admin/cards/audit": ["super_admin"],
+  "/super-admin/cards/readers": ["super_admin"],
+  "/super-admin/cards/detail": ["super_admin"],
+  "/partner/cards/dashboard": ["partner_admin"],
+  "/partner/cards/catalog": ["partner_admin"],
+  "/partner/cards/inventory": ["partner_admin"],
+  "/partner/cards/distribution": ["partner_admin"],
+  "/partner/cards/issuance": ["partner_admin"],
+  "/partner/cards/assignments": ["partner_admin"],
+  "/partner/cards/entitlements": ["partner_admin"],
+  "/partner/cards/lifecycle": ["partner_admin"],
+  "/partner/cards/access": ["partner_admin"],
+  "/partner/cards/finance": ["partner_admin"],
+  "/partner/cards/audit": ["partner_admin"],
+  "/partner/cards/detail": ["partner_admin"],
+  "/lot/cards/dashboard": ["lot_admin"],
+  "/lot/cards/catalog": ["lot_admin"],
+  "/lot/cards/inventory": ["lot_admin"],
+  "/lot/cards/distribution": ["lot_admin"],
+  "/lot/cards/issuance": ["lot_admin"],
+  "/lot/cards/assignments": ["lot_admin"],
+  "/lot/cards/entitlements": ["lot_admin"],
+  "/lot/cards/lifecycle": ["lot_admin"],
+  "/lot/cards/access": ["lot_admin"],
+  "/lot/cards/finance": ["lot_admin"],
+  "/lot/cards/audit": ["lot_admin"],
+  "/lot/cards/readers": ["lot_admin"],
+  "/lot/cards/detail": ["lot_admin"],
+  "/staff/cards/verify": ["staff"],
+  "/staff/cards/events": ["staff"],
+  "/staff/cards/detail": ["staff"],
+  "/tech/cards/readers": ["technical_admin"],
+  "/tech/cards/sync": ["technical_admin"],
+  "/customer/cards": ["individual_customer", "business_customer_admin"],
   "/super-admin/subscriptions": ["super_admin"],
   "/super-admin/system-logs": ["super_admin"],
   "/super-admin/vehicles": ["super_admin"],
@@ -161,11 +207,21 @@ export const PORTAL_ROUTE_ACCESS = {
 
 export type PortalRoutePath = keyof typeof PORTAL_ROUTE_ACCESS;
 
+/**
+ * Pages behind the per-portal Card & Pass switch (Super Admin is never switched off). Lane verification and
+ * the operator's own lane events stay outside it: a gate must keep working when the management screens are off.
+ */
 export const CARD_PASS_MODULE_PATHS = [
   "/vehicle-cards", "/lot/monthly-tickets", "/lot/card-pass/requests", "/lot/card-pass/cards",
   "/lot/card-pass/catalog", "/lot/card-pass/access-history", "/lot/pricing/monthly",
   "/partner/card-pass/requests", "/partner/card-pass/overview", "/staff/card-pass/access-history",
   "/tech/offline-policies", "/tech/sync-status",
+  "/partner/cards/dashboard", "/partner/cards/catalog", "/partner/cards/inventory", "/partner/cards/distribution", "/partner/cards/issuance",
+  "/partner/cards/assignments", "/partner/cards/entitlements", "/partner/cards/lifecycle", "/partner/cards/access", "/partner/cards/finance",
+  "/partner/cards/audit", "/partner/cards/detail", "/lot/cards/dashboard", "/lot/cards/catalog", "/lot/cards/inventory",
+  "/lot/cards/distribution", "/lot/cards/issuance", "/lot/cards/assignments", "/lot/cards/entitlements", "/lot/cards/lifecycle",
+  "/lot/cards/access", "/lot/cards/finance", "/lot/cards/audit", "/lot/cards/readers", "/lot/cards/detail",
+  "/staff/cards/detail", "/tech/cards/readers", "/tech/cards/sync",
 ] as const satisfies readonly PortalRoutePath[];
 
 export const SITE_ADMIN_WORKSPACE_PATHS = [
@@ -265,20 +321,30 @@ const SUPER_ADMIN_PROMPT_NAV: PortalNavGroup[] = [
     { name: "Vehicle Registry & 360", path: "/super-admin/vehicles", icon: Car },
     ...["Customer List", "Customer 360", "Business Customer", "Business Customer 360", "License Plate Management", "Customer-Vehicle Relationships", "Registered Vehicles"].map((name) => planned(name, Users)),
   ] },
-  { label: "10 · Card & Pass Management", items: [
-    { name: "Card & Pass Overview", path: "/super-admin/card-pass/dashboard", icon: Ticket },
-    { name: "Card Inventory & Allocation", path: "/vehicle-cards", icon: KeyRound },
-    { name: "Card & Pass Catalog", path: "/super-admin/card-pass/catalog", icon: Layers },
-    { name: "Card Requests & Replacement", path: "/super-admin/card-pass/requests", icon: ClipboardCheck },
-    { name: "Card Access History", path: "/super-admin/card-pass/access-history", icon: ScrollText },
-    { name: "Issuance Policies", path: "/super-admin/card-pass/policies", icon: Shield },
-    { name: "Partner & Site Eligibility", path: "/super-admin/card-pass/partners-sites", icon: Building2 },
-    { name: "Card & Pass Fees", path: "/super-admin/card-pass/fees", icon: CircleDollarSign },
-    ...["RFID Cards", "QR Passes", "Card Activation", "Card Blocking"].map((name) => planned(name, Ticket)),
+  { label: "10 · Card & Access Management", items: [
+    { name: "Card & Access Dashboard", path: "/super-admin/cards/dashboard", icon: LayoutDashboard },
+    { name: "Card Master Data & Policies", path: "/super-admin/cards/catalog", icon: Layers },
+    { name: "Card Inventory", path: "/super-admin/cards/inventory", icon: Package },
+    { name: "Card Distribution", path: "/super-admin/cards/distribution", icon: Truck },
+    { name: "Card Issuance", path: "/super-admin/cards/issuance", icon: FilePlus2 },
+    { name: "Card Assignment", path: "/super-admin/cards/assignments", icon: UserCheck },
+    { name: "Access Entitlements", path: "/super-admin/cards/entitlements", icon: BadgeCheck },
+    { name: "Card Lifecycle", path: "/super-admin/cards/lifecycle", icon: RotateCcw },
+    { name: "Access Monitoring", path: "/super-admin/cards/access", icon: Activity },
+    { name: "Fees & Deposits", path: "/super-admin/cards/finance", icon: Wallet },
+    { name: "Reports & Audit Logs", path: "/super-admin/cards/audit", icon: ScrollText },
+    { name: "Card Readers", path: "/super-admin/cards/readers", icon: ScanLine },
   ] },
   { label: "11 · Ticket & Subscription Management", items: [
     { name: "Ticket & Credential Registry", path: "/super-admin/tickets", icon: Ticket },
-    ...["Ticket Types", "Ticket Inventory", "Hourly Ticket", "Daily Ticket", "Monthly Pass", "Quarterly Pass", "Annual Pass", "Subscription Plans", "Subscription Management", "Renewal Management"].map((name) => planned(name, Ticket)),
+    { name: "Monthly Pass Overview", path: "/super-admin/card-pass/dashboard", icon: Ticket },
+    { name: "Monthly Pass Types", path: "/super-admin/card-pass/catalog", icon: Layers },
+    { name: "Monthly Pass Policies", path: "/super-admin/card-pass/policies", icon: Shield },
+    { name: "Monthly Pass Registration Requests", path: "/super-admin/card-pass/requests", icon: ClipboardCheck },
+    { name: "Partner & Site Eligibility", path: "/super-admin/card-pass/partners-sites", icon: Building2 },
+    { name: "Monthly Pass Fees", path: "/super-admin/card-pass/fees", icon: CircleDollarSign },
+    { name: "Local Core Access Log", path: "/super-admin/card-pass/access-history", icon: ScrollText },
+    ...["Ticket Types", "Hourly Ticket", "Daily Ticket", "Quarterly Pass", "Annual Pass", "Subscription Plans", "Renewal Management"].map((name) => planned(name, Ticket)),
   ] },
   { label: "12 · Pricing & Fee Management", items: [
     { name: "Pricing Profiles & Rules", path: "/super-admin/pricing", icon: CircleDollarSign },
@@ -385,51 +451,64 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     superAdminLink("Danh mục phương tiện", "/super-admin/vehicles", Car),
     superAdminLink("Biểu giá, quy tắc & ưu đãi", "/super-admin/pricing", CircleDollarSign),
   ] },
-  { label: "05 · Card & Pass, vé và thuê bao", items: [
-    superAdminLink("Tổng quan Card & Pass", "/super-admin/card-pass/dashboard", Ticket),
-    superAdminLink("Danh mục Card & Pass", "/super-admin/card-pass/catalog", Ticket),
-    superAdminLink("Chính sách phát hành", "/super-admin/card-pass/policies", Shield),
-    superAdminLink("Yêu cầu cấp và thay thế", "/super-admin/card-pass/requests", ClipboardCheck),
-    superAdminLink("Lịch sử truy cập thẻ", "/super-admin/card-pass/access-history", ScrollText),
-    superAdminLink("Điều kiện theo partner và bãi", "/super-admin/card-pass/partners-sites", Building2),
-    superAdminLink("Phí Card & Pass", "/super-admin/card-pass/fees", CircleDollarSign),
-    superAdminLink("Kho thẻ & phân bổ", "/vehicle-cards", KeyRound),
+  { label: "05 · Thẻ và quyền ra vào", items: [
+    superAdminLink("Tổng quan thẻ", "/super-admin/cards/dashboard"),
+    superAdminLink("Danh mục và chính sách thẻ", "/super-admin/cards/catalog"),
+    superAdminLink("Kho thẻ", "/super-admin/cards/inventory"),
+    superAdminLink("Phân bổ thẻ", "/super-admin/cards/distribution"),
+    superAdminLink("Cấp thẻ", "/super-admin/cards/issuance"),
+    superAdminLink("Gán thẻ", "/super-admin/cards/assignments"),
+    superAdminLink("Quyền gửi xe và ra vào", "/super-admin/cards/entitlements"),
+    superAdminLink("Vòng đời thẻ", "/super-admin/cards/lifecycle"),
+    superAdminLink("Giám sát ra vào", "/super-admin/cards/access"),
+    superAdminLink("Phí và tiền cọc", "/super-admin/cards/finance"),
+    superAdminLink("Báo cáo và nhật ký", "/super-admin/cards/audit"),
+    superAdminLink("Đầu đọc thẻ tại làn", "/super-admin/cards/readers"),
+  ] },
+  { label: "06 · Vé tháng, vé lượt và thuê bao", items: [
+    superAdminLink("Tổng quan vé tháng", "/super-admin/card-pass/dashboard", Ticket),
+    superAdminLink("Loại vé tháng", "/super-admin/card-pass/catalog", Layers),
+    superAdminLink("Chính sách vé tháng", "/super-admin/card-pass/policies", Shield),
+    superAdminLink("Yêu cầu đăng ký vé tháng", "/super-admin/card-pass/requests", ClipboardCheck),
+    superAdminLink("Đối tác và bãi có vé tháng", "/super-admin/card-pass/partners-sites", Building2),
+    superAdminLink("Phí vé tháng", "/super-admin/card-pass/fees", CircleDollarSign),
+    superAdminLink("Nhật ký ra vào từ Local Core", "/super-admin/card-pass/access-history", ScrollText),
     superAdminLink("Vé và chứng từ gửi xe", "/super-admin/tickets", Ticket),
   ] },
-  { label: "06 · Giao dịch & trạng thái thanh toán", items: [
+  { label: "07 · Giao dịch & trạng thái thanh toán", items: [
     superAdminLink("Giao dịch & trạng thái thanh toán", "/super-admin/transactions", CircleDollarSign),
     superAdminLink("Cổng thanh toán", "/super-admin/payment-providers", ShieldCheck),
     superAdminLink("Báo cáo tài chính", "/super-admin/financial", FileText),
     superAdminLink("Điều chỉnh giao dịch", "/super-admin/financial/adjustments", FileText),
   ] },
-  { label: "07 · Thiết bị, ANPR & phần cứng", items: [
+  { label: "08 · Thiết bị, ANPR & phần cứng", items: [
     superAdminLink("Thiết bị và cấu hình", "/super-admin/devices", Cpu),
     superAdminLink("Cấu hình camera & ANPR", "/super-admin/camera-config", Camera),
     superAdminLink("Hồ sơ model, kết nối và protocol", "/super-admin/device-catalog", Wrench),
     superAdminLink("Giám sát camera & thiết bị", "/super-admin/cameras-live", MonitorCheck),
     superAdminLink("Gateway IoT", "/super-admin/iot-gateways", Radio),
   ] },
-  { label: "08 · Local nodes, đồng bộ & firmware", items: [
+  { label: "09 · Local nodes, đồng bộ & firmware", items: [
     superAdminLink("Local nodes, đồng bộ & firmware", "/super-admin/local-installations", Cpu),
     superAdminLink("Chính sách đồng bộ ngoại tuyến", "/super-admin/system-config/offline-sync", RefreshCw),
     superAdminLink("Quản lý phát hành", "/super-admin/system-config/releases", ClipboardCheck),
   ] },
-  { label: "09 · Giám sát toàn mạng lưới", items: [
+  { label: "10 · Giám sát toàn mạng lưới", items: [
     superAdminLink("Giám sát toàn mạng lưới", "/super-admin/operations-center", MonitorCheck),
   ] },
-  { label: "10 · Sự cố & cảnh báo hệ thống", items: [
+  { label: "11 · Sự cố & cảnh báo hệ thống", items: [
     superAdminLink("Sự cố & cảnh báo hệ thống", "/super-admin/monitoring", AlertTriangle),
     superAdminLink("Ticket hỗ trợ", "/super-admin/support-tickets", Ticket),
     superAdminLink("Support/NOC & quyền truy cập tạm thời", "/support/operations-center", Shield),
   ] },
-  { label: "11 · Người dùng, vai trò & phân quyền", items: [
+  { label: "12 · Người dùng, vai trò & phân quyền", items: [
     superAdminLink("Quản lý tài khoản", "/super-admin/accounts", Users),
     superAdminLink("Hồ sơ nhân sự", "/super-admin/staff", Users),
     superAdminLink("Bộ phận", "/super-admin/departments", Building2),
     superAdminLink("Vai trò & quyền portal", "/super-admin/roles", Shield),
     superAdminLink("Tổ chức, bãi & phạm vi truy cập", "/super-admin/organization-site-roles", Building2),
   ] },
-  { label: "12 · Cấu hình, tích hợp & nhật ký", items: [
+  { label: "13 · Cấu hình, tích hợp & nhật ký", items: [
     superAdminLink("Feature flags", "/super-admin/system-config/feature-flags", Settings),
     superAdminLink("Quyền module portal", "/super-admin/system-config/portal-modules", ShieldCheck),
     superAdminLink("Mẫu thông báo", "/super-admin/system-config/notifications", Activity),
@@ -449,7 +528,7 @@ export const SUPER_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey:
   { label: "02 · Organizations & Tenants", configKey: "portal.super_admin.02-organizations-tenants", paths: ["/super-admin/partners", "/super-admin/subscriptions", "/super-admin/organization-site-roles"] },
   { label: "03 · Parking Network", configKey: "portal.super_admin.03-parking-network", paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/lot-templates", "/super-admin/site-configuration", "/super-admin/portfolio-map"] },
   { label: "04 · Global Business Catalog", configKey: "portal.super_admin.04-global-business-catalog", paths: ["/super-admin/vehicles", "/super-admin/pricing"] },
-  { label: "05 · Card & Pass — Quản trị toàn mạng lưới", configKey: "portal.super_admin.05-card-pass-quan-tri-toan-mang-luoi", paths: ["/super-admin/card-pass/dashboard", "/super-admin/tickets", "/super-admin/card-pass/catalog", "/super-admin/card-pass/policies", "/super-admin/card-pass/requests", "/super-admin/card-pass/access-history", "/super-admin/card-pass/partners-sites", "/super-admin/card-pass/fees", "/vehicle-cards"] },
+  { label: "05 · Card & Pass — Quản trị toàn mạng lưới", configKey: "portal.super_admin.05-card-pass-quan-tri-toan-mang-luoi", paths: ["/super-admin/card-pass/dashboard", "/super-admin/tickets", "/super-admin/card-pass/catalog", "/super-admin/card-pass/policies", "/super-admin/card-pass/requests", "/super-admin/card-pass/access-history", "/super-admin/card-pass/partners-sites", "/super-admin/card-pass/fees", "/vehicle-cards", "/super-admin/cards/dashboard", "/super-admin/cards/catalog", "/super-admin/cards/inventory", "/super-admin/cards/distribution", "/super-admin/cards/issuance", "/super-admin/cards/assignments", "/super-admin/cards/entitlements", "/super-admin/cards/lifecycle", "/super-admin/cards/access", "/super-admin/cards/finance", "/super-admin/cards/audit", "/super-admin/cards/readers", "/super-admin/cards/detail"] },
   { label: "06 · Payment & Financial Governance", configKey: "portal.super_admin.06-payment-financial-governance", paths: ["/super-admin/transactions", "/super-admin/payment-providers", "/super-admin/financial", "/super-admin/financial/adjustments"] },
   { label: "07 · Device & Edge Fleet", configKey: "portal.super_admin.07-device-edge-fleet", paths: ["/super-admin/devices", "/super-admin/iot-gateways", "/super-admin/cameras-live", "/super-admin/camera-config", "/super-admin/local-installations", "/super-admin/device-catalog"] },
   { label: "08 · Security & Identity", configKey: "portal.super_admin.08-security-identity", paths: ["/super-admin/accounts", "/super-admin/roles", "/super-admin/staff", "/super-admin/departments"] },
@@ -464,7 +543,7 @@ export const LOT_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; displayLabel
   { label: "01 · Site Dashboard", displayLabel: "Tổng quan", configKey: "portal.lot_admin.01-site-dashboard", parentSection: "Tổng quan & báo cáo", paths: ["/lot/dashboard"] },
   { label: "02 · Vận hành xe & xử lý ngoại lệ", displayLabel: "Vận hành xe & vé lượt", configKey: "portal.lot_admin.02-van-hanh-xe-xu-ly-ngoai-le", paths: ["/lot/entry", "/lot/exit", "/lot/live-parking", "/lot/operations-center", "/lot/tickets", "/lot/tickets/lost-damaged", "/lot/operations/manual"] },
   { label: "03 · Customers & Vehicles", displayLabel: "Khách hàng & phương tiện", configKey: "portal.lot_admin.03-customers-vehicles", paths: ["/lot/customers", "/lot/vehicles", "/lot/vehicle-history", "/lot/membership", "/lot/vehicles/registered", "/lot/blacklist"] },
-  { label: "04 · Card & Pass Management", displayLabel: "Card & Pass", configKey: "portal.lot_admin.04-card-pass-management", paths: ["/lot/card-pass/requests", "/lot/monthly-tickets", "/lot/card-pass/cards", "/lot/card-pass/catalog", "/lot/card-pass/access-history"] },
+  { label: "04 · Card & Pass Management", displayLabel: "Card & Pass", configKey: "portal.lot_admin.04-card-pass-management", paths: ["/lot/card-pass/requests", "/lot/monthly-tickets", "/lot/card-pass/cards", "/lot/card-pass/catalog", "/lot/card-pass/access-history", "/lot/cards/dashboard", "/lot/cards/catalog", "/lot/cards/inventory", "/lot/cards/distribution", "/lot/cards/issuance", "/lot/cards/assignments", "/lot/cards/entitlements", "/lot/cards/lifecycle", "/lot/cards/access", "/lot/cards/finance", "/lot/cards/audit", "/lot/cards/readers", "/lot/cards/detail"] },
   { label: "05 · Payments & Cashier", displayLabel: "Thanh toán & đối soát", configKey: "portal.lot_admin.05-payments-cashier", paths: ["/lot/transactions", "/lot/cashier-shifts", "/lot/refunds", "/lot/discounts", "/lot/reconciliation"] },
   { label: "06 · Pricing & Rules", displayLabel: "Biểu giá & quy tắc", configKey: "portal.lot_admin.06-pricing-rules", paths: ["/lot/rate-plans", "/lot/vehicle-categories", "/lot/pricing/hourly-daily", "/lot/pricing/monthly", "/lot/pricing/grace-period", "/lot/pricing/holidays"] },
   { label: "07 · Bãi xe, làn & thiết bị", displayLabel: "Cấu hình bãi & thiết bị", configKey: "portal.lot_admin.07-bai-xe-lan-thiet-bi", paths: ["/lot/site-configuration", "/lot/site-information", "/lot/zones", "/lot/lane-topology", "/lot/parking-map", "/lot/operating-hours", "/lot/local/nodes", "/lot/local/node-assignments", "/lot/local/devices", "/lot/local/device-connections", "/lot/local/lane-mapping"] },
@@ -480,22 +559,22 @@ export const PARTNER_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; configKe
   { label: "04 · Commercial & Contracts", configKey: "portal.partner_admin.04-commercial-contracts", paths: ["/partner/contracts"] },
   { label: "05 · Revenue & Reports", configKey: "portal.partner_admin.05-revenue-reports", paths: ["/reports", "/parking-360-export", "/partner/audit-logs", "/partner/transactions"] },
   { label: "06 · Organization Users", configKey: "portal.partner_admin.06-organization-users", paths: ["/partner/staff"] },
-  { label: "07 · Site Services & Card & Pass", configKey: "portal.partner_admin.07-site-services-card-pass", paths: ["/partner/vehicle-list", "/partner/card-pass/overview", "/vehicle-cards", "/partner/card-pass/requests"] },
+  { label: "07 · Site Services & Card & Pass", configKey: "portal.partner_admin.07-site-services-card-pass", paths: ["/partner/vehicle-list", "/partner/card-pass/overview", "/vehicle-cards", "/partner/card-pass/requests", "/partner/cards/dashboard", "/partner/cards/catalog", "/partner/cards/inventory", "/partner/cards/distribution", "/partner/cards/issuance", "/partner/cards/assignments", "/partner/cards/entitlements", "/partner/cards/lifecycle", "/partner/cards/access", "/partner/cards/finance", "/partner/cards/audit", "/partner/cards/detail"] },
   { label: "08 · Support & Settings", configKey: "portal.partner_admin.08-support-settings", paths: ["/support/requests", "/partner/organization"] },
 ];
 
 export const STAFF_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey: string; paths: PortalRoutePath[] }> = [
   { label: "01 · Bắt đầu ca", configKey: "portal.staff.01-bat-dau-ca", paths: ["/staff/dashboard", "/staff/operations-center"] },
   { label: "02 · Xe vào và xe ra", configKey: "portal.staff.02-xe-vao-va-xe-ra", paths: ["/staff/entry", "/staff/exit"] },
-  { label: "03 · Tra cứu và xác thực", configKey: "portal.staff.03-tra-cuu-va-xac-thuc", paths: ["/vehicle-cards", "/staff/card-pass/access-history", "/staff/lookup"] },
+  { label: "03 · Tra cứu và xác thực", configKey: "portal.staff.03-tra-cuu-va-xac-thuc", paths: ["/vehicle-cards", "/staff/card-pass/access-history", "/staff/lookup", "/staff/cards/verify", "/staff/cards/events", "/staff/cards/detail"] },
   { label: "04 · Tiền và bàn giao ca", configKey: "portal.staff.04-tien-va-ban-giao-ca", paths: ["/staff/shifts", "/support/requests"] },
 ];
 
 export const TECHNICAL_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey: string; paths: PortalRoutePath[] }> = [
   { label: "01 · Node Registration & Site Binding", configKey: "portal.technical_admin.01-node-registration-site-binding", paths: ["/tech/dashboard", "/tech/installations"] },
   { label: "02 · Network & Service Health", configKey: "portal.technical_admin.02-network-service-health", paths: ["/tech/operations-center", "/tech/monitoring", "/tech/network-checks"] },
-  { label: "03 · Lane & Device Setup", configKey: "portal.technical_admin.03-lane-device-setup", paths: ["/tech/devices", "/tech/lot-setup", "/tech/partners"] },
-  { label: "04 · Cloud Sync & Offline Recovery", configKey: "portal.technical_admin.04-cloud-sync-offline-recovery", paths: ["/tech/credential-sync", "/tech/sync-status", "/tech/offline-policies"] },
+  { label: "03 · Lane & Device Setup", configKey: "portal.technical_admin.03-lane-device-setup", paths: ["/tech/devices", "/tech/lot-setup", "/tech/partners", "/tech/cards/readers"] },
+  { label: "04 · Cloud Sync & Offline Recovery", configKey: "portal.technical_admin.04-cloud-sync-offline-recovery", paths: ["/tech/credential-sync", "/tech/sync-status", "/tech/offline-policies", "/tech/cards/sync"] },
   { label: "05 · Software Maintenance", configKey: "portal.technical_admin.05-software-maintenance", paths: ["/tech/upgrades", "/tech/maintenance"] },
   { label: "06 · Diagnostics & Logs", configKey: "portal.technical_admin.06-diagnostics-logs", paths: ["/tech/diagnostics", "/tech/logs", "/support/requests"] },
 ];
@@ -526,13 +605,29 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     { label: "06 · Organization Users", items: [
       { name: "Partner Staff", path: "/partner/staff", icon: Users },
     ] },
-    { label: "07 · Site Services & Card & Pass", items: [
+    { label: "07 · Site Services & Monthly Pass", items: [
       { name: "Customer & Vehicle List", path: "/partner/vehicle-list", icon: Car },
-      { name: "Card & Pass Overview", path: "/partner/card-pass/overview", icon: Ticket },
-      { name: "Card Inventory", path: "/vehicle-cards", icon: KeyRound },
-      { name: "Card Requests", path: "/partner/card-pass/requests", icon: ClipboardCheck },
+      { name: "Tổng quan vé tháng", path: "/partner/card-pass/overview", icon: Ticket },
+      { name: "Yêu cầu đăng ký vé tháng", path: "/partner/card-pass/requests", icon: ClipboardCheck },
     ] },
-    { label: "08 · Support & Settings", items: [
+    { label: "08 · Card Management", items: [
+      { name: "Tổng quan thẻ", path: "/partner/cards/dashboard", icon: LayoutDashboard },
+      { name: "Kho thẻ", path: "/partner/cards/inventory", icon: Package },
+      { name: "Yêu cầu cấp phát thẻ", path: "/partner/cards/distribution", icon: ClipboardCheck },
+      { name: "Nhận thẻ về kho", path: "/partner/cards/distribution", query: "status=IN_TRANSIT", icon: PackageCheck },
+      { name: "Phân bổ thẻ cho bãi", path: "/partner/cards/distribution", query: "tab=out", icon: Truck },
+      { name: "Kho thẻ tại các bãi", path: "/partner/cards/inventory", query: "tab=warehouses", icon: Warehouse },
+      { name: "Giám sát cấp thẻ", path: "/partner/cards/issuance", query: "tab=issued", icon: FilePlus2 },
+      { name: "Giám sát gán thẻ", path: "/partner/cards/assignments", icon: UserCheck },
+      { name: "Quyền gửi xe và ra vào", path: "/partner/cards/entitlements", icon: BadgeCheck },
+      { name: "Báo mất, báo hỏng", path: "/partner/cards/lifecycle", icon: AlertTriangle },
+      { name: "Giám sát đổi thẻ", path: "/partner/cards/lifecycle", query: "tab=replacements", icon: Repeat2 },
+      { name: "Lịch sử ra vào", path: "/partner/cards/access", icon: History },
+      { name: "Phí và tiền cọc", path: "/partner/cards/finance", icon: Wallet },
+      { name: "Chính sách và biểu phí thẻ", path: "/partner/cards/catalog", icon: Shield },
+      { name: "Báo cáo thẻ", path: "/partner/cards/audit", icon: BarChart3 },
+    ] },
+    { label: "09 · Support & Settings", items: [
       { name: "Support Requests", path: "/support/requests", icon: AlertTriangle },
       { name: "Organization Profile", path: "/partner/organization", icon: Building2 },
     ] },
@@ -555,14 +650,37 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Registered Vehicles", path: "/lot/vehicles/registered", icon: Car },
       { name: "Blacklist & VIP List", path: "/lot/blacklist", icon: ShieldAlert },
     ] },
-    { label: "04 · Card & Pass", items: [
-      { name: "Card Requests & Registration", path: "/lot/card-pass/requests", icon: ClipboardCheck },
-      { name: "Card & Pass Catalog", path: "/lot/card-pass/catalog", icon: Layers },
-      { name: "Card Access History", path: "/lot/card-pass/access-history", icon: ScrollText },
-      { name: "Monthly Pass Lifecycle", path: "/lot/monthly-tickets", icon: Ticket },
-      { name: "Kho thẻ của bãi", path: "/lot/card-pass/cards", icon: KeyRound },
+    { label: "04 · Thẻ và quyền ra vào", items: [
+      { name: "Tổng quan thẻ", path: "/lot/cards/dashboard", icon: LayoutDashboard },
+      { name: "Kho thẻ của bãi", path: "/lot/cards/inventory", icon: Package },
+      { name: "Nhận và yêu cầu thẻ", path: "/lot/cards/distribution", icon: PackageCheck },
+      { name: "Cấp thẻ", path: "/lot/cards/issuance", icon: FilePlus2 },
+      { name: "Gán thẻ", path: "/lot/cards/assignments", icon: UserCheck },
+      { name: "Thẻ khách hàng", path: "/lot/cards/assignments", query: "tab=CUSTOMER", icon: UserRound },
+      { name: "Thẻ theo xe", path: "/lot/cards/assignments", query: "tab=VEHICLE", icon: Car },
+      { name: "Thẻ doanh nghiệp", path: "/lot/cards/assignments", query: "tab=BUSINESS", icon: Building2 },
+      { name: "Thẻ nhân viên", path: "/lot/cards/assignments", query: "tab=EMPLOYEE", icon: Users },
+      { name: "Thẻ cư dân", path: "/lot/cards/assignments", query: "tab=RESIDENT", icon: House },
+      { name: "Khách vãng lai", path: "/lot/cards/assignments", query: "tab=VISITOR", icon: DoorOpen },
+      { name: "Quyền gửi xe", path: "/lot/cards/entitlements", icon: BadgeCheck },
+      { name: "Báo mất, báo hỏng", path: "/lot/cards/lifecycle", icon: AlertTriangle },
+      { name: "Đổi thẻ", path: "/lot/cards/lifecycle", query: "tab=replacements", icon: Repeat2 },
+      { name: "Thu hồi thẻ", path: "/lot/cards/lifecycle", query: "tab=returns", icon: Undo2 },
+      { name: "Khóa, mở khóa thẻ", path: "/lot/cards/lifecycle", query: "tab=locks", icon: Lock },
+      { name: "Lịch sử ra vào", path: "/lot/cards/access", icon: History },
+      { name: "Ngoại lệ ra vào", path: "/lot/cards/access", query: "tab=review", icon: ShieldAlert },
+      { name: "Phí và tiền cọc", path: "/lot/cards/finance", icon: Wallet },
+      { name: "Đầu đọc thẻ tại làn", path: "/lot/cards/readers", icon: ScanLine },
+      { name: "Chính sách và hồ sơ quyền", path: "/lot/cards/catalog", icon: Shield },
+      { name: "Báo cáo thẻ", path: "/lot/cards/audit", icon: BarChart3 },
     ] },
-    { label: "05 · Thanh toán & đối soát", items: [
+    { label: "05 · Vé tháng và thuê bao", items: [
+      { name: "Vòng đời vé tháng", path: "/lot/monthly-tickets", icon: Ticket },
+      { name: "Yêu cầu đăng ký vé tháng", path: "/lot/card-pass/requests", icon: ClipboardCheck },
+      { name: "Chính sách vé tháng tại bãi", path: "/lot/card-pass/catalog", icon: Layers },
+      { name: "Nhật ký ra vào từ Local Core", path: "/lot/card-pass/access-history", icon: ScrollText },
+    ] },
+    { label: "06 · Thanh toán & đối soát", items: [
       { name: "Payment Transactions", path: "/lot/transactions", icon: CircleDollarSign },
       { name: "Refund Requests", path: "/lot/refunds", icon: CircleDollarSign },
       { name: "Payment Reconciliation", path: "/lot/reconciliation", icon: ClipboardCheck },
@@ -570,7 +688,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Cash Confirmation Audit", path: "/lot/audit-logs", icon: ScrollText },
       { name: "Discounts & Free Parking", path: "/lot/discounts", icon: Ticket },
     ] },
-    { label: "06 · Biểu giá & quy tắc", items: [
+    { label: "07 · Biểu giá & quy tắc", items: [
       { name: "Biểu giá của bãi", path: "/lot/rate-plans", icon: CircleDollarSign },
       { name: "Giá theo giờ & theo ngày", path: "/lot/pricing/hourly-daily", icon: Clock3 },
       { name: "Giá vé tháng", path: "/lot/pricing/monthly", icon: Ticket },
@@ -578,7 +696,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Thời gian miễn phí", path: "/lot/pricing/grace-period", icon: Clock3 },
       { name: "Giá ngày lễ", path: "/lot/pricing/holidays", icon: CalendarDays },
     ] },
-    { label: "07 · Bãi xe, làn & thiết bị", items: [
+    { label: "08 · Bãi xe, làn & thiết bị", items: [
       { name: "Cấu hình bãi (chọn nhanh)", path: "/lot/site-configuration", icon: Settings },
       { name: "Hồ sơ bãi", path: "/lot/site-information", icon: Building2 },
       { name: "Giờ hoạt động & ngày nghỉ", path: "/lot/operating-hours", icon: Clock3 },
@@ -589,16 +707,16 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Kết nối thiết bị", path: "/lot/local/device-connections", icon: Wrench },
       { name: "Gán thiết bị vào làn", path: "/lot/local/lane-mapping", icon: Map },
     ] },
-    { label: "08 · Nhân sự & quyền", items: [
+    { label: "09 · Nhân sự & quyền", items: [
       { name: "Staff & Accounts", path: "/lot/staff", icon: Users },
       { name: "Shift Schedule", path: "/lot/shifts", icon: Clock3 },
       { name: "Role Assignment", path: "/lot/permissions", icon: Shield },
     ] },
-    { label: "09 · Báo cáo & xuất dữ liệu", items: [
+    { label: "10 · Báo cáo & xuất dữ liệu", items: [
       { name: "Site Reports", path: "/reports", icon: BarChart3 },
       { name: "Data Export", path: "/parking-360-export", icon: ArrowDownToLine },
     ] },
-    { label: "10 · Hệ thống, đồng bộ & hỗ trợ", items: [
+    { label: "11 · Hệ thống, đồng bộ & hỗ trợ", items: [
       { name: "Máy Local Core tại bãi", path: "/lot/local/nodes", icon: Cpu },
       { name: "Phân công máy cho bãi", path: "/lot/local/node-assignments", icon: Layers },
       { name: "Chế độ tại bãi & đồng bộ Cloud", path: "/lot/local-mode", icon: Settings },
@@ -622,9 +740,16 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     { label: "04 · Customer & Parking Lookup", items: [
       { name: "Customer, Vehicle & Session Search", path: "/staff/lookup", icon: Search },
     ] },
-    { label: "05 · Card & Pass", items: [
-      { name: "Card & Pass Lookup", path: "/vehicle-cards", icon: Ticket },
-      { name: "Card Access History", path: "/staff/card-pass/access-history", icon: ScrollText },
+    { label: "05 · Access Operations", items: [
+      { name: "Tra cứu thẻ", path: "/staff/cards/verify", query: "tab=lookup", icon: Search },
+      { name: "Xác minh thẻ tại làn", path: "/staff/cards/verify", icon: ScanLine },
+      { name: "Kiểm tra xe và biển số", path: "/staff/cards/verify", query: "tab=plate", icon: Car },
+      { name: "Lượt vào, ra", path: "/staff/cards/events", icon: Activity },
+      { name: "Ngoại lệ ra vào", path: "/staff/cards/events", query: "tab=exceptions", icon: ShieldAlert },
+      { name: "Báo mất thẻ", path: "/staff/cards/verify", query: "tab=lost", icon: AlertTriangle },
+      { name: "Lịch sử ra vào trong ca", path: "/staff/cards/events", query: "tab=shift", icon: History },
+      { name: "Tra cứu vé tháng", path: "/vehicle-cards", icon: Ticket },
+      { name: "Nhật ký ra vào từ Local Core", path: "/staff/card-pass/access-history", icon: ScrollText },
     ] },
     { label: "06 · Operations & Exceptions", items: [
       { name: "Operations & Exceptions", path: "/staff/operations-center", icon: AlertTriangle },
@@ -645,6 +770,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     ] },
     { label: "03 · Device Configuration", items: [
       { name: "Site & Device Setup", path: "/tech/lot-setup", icon: Settings },
+      { name: "Đầu đọc thẻ tại làn", path: "/tech/cards/readers", icon: ScanLine },
     ] },
     { label: "04 · Technical Assignment", items: [
       { name: "Assigned Partners & Sites", path: "/tech/partners", icon: Building2 },
@@ -656,6 +782,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Credential Synchronization", path: "/tech/credential-sync", icon: RefreshCw },
       { name: "Sync Status & Conflicts", path: "/tech/sync-status", icon: Activity },
       { name: "Offline Access Policies", path: "/tech/offline-policies", icon: Shield },
+      { name: "Đồng bộ thẻ xuống Local Core", path: "/tech/cards/sync", icon: CreditCard },
     ] },
     { label: "07 · Network Management", items: [
       { name: "Network & Heartbeat Checks", path: "/tech/network-checks", icon: Radio },
@@ -686,10 +813,21 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     { label: "Customer Portal", items: [
       { name: "My Profile, Vehicles & Parking", path: "/customer/portal", icon: LayoutDashboard },
     ] },
+    { label: "Thẻ gửi xe", items: [
+      { name: "Thẻ của tôi", path: "/customer/cards", icon: CreditCard },
+      { name: "Yêu cầu cấp, đổi thẻ", path: "/customer/cards", query: "tab=requests", icon: ClipboardCheck },
+      { name: "Lịch sử ra vào", path: "/customer/cards", query: "tab=history", icon: History },
+    ] },
   ],
   business_customer_admin: [
     { label: "Business Customer Portal", items: [
       { name: "Company Profile, Staff & Fleet", path: "/customer/portal", icon: Building2 },
+    ] },
+    { label: "Thẻ của doanh nghiệp", items: [
+      { name: "Theo dõi thẻ", path: "/customer/cards", icon: CreditCard },
+      { name: "Yêu cầu thẻ nhân viên, xe", path: "/customer/cards", query: "tab=requests", icon: ClipboardCheck },
+      { name: "Nhập, xuất danh sách", path: "/customer/cards", query: "tab=bulk", icon: ArrowDownToLine },
+      { name: "Lịch sử ra vào", path: "/customer/cards", query: "tab=history", icon: History },
     ] },
   ],
 };
