@@ -50,6 +50,7 @@ export * from "./monthly-pass-imports";
 export * from "./card-pass-registration-requests";
 export * from "./card-pass-notification-preferences";
 export * from "./card-pass-cards";
+export * from "./card-access";
 export * from "./departments";
 export * from "./transaction-adjustments";
 export * from "./device-model-catalog";
