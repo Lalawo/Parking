@@ -1,4 +1,4 @@
-import { blacklistBlockReason } from "../lib/entry-guards";
+import { blacklistBlockReason, entryBlockReason } from "../lib/entry-guards";
 import { Router, type Request, type Response } from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, notLike, or, sql } from "drizzle-orm";
@@ -2282,8 +2282,44 @@ router.get("/sessions", async (req, res): Promise<void> => {
     res.status(403).json({ error: "Lane assignment violation." });
     return;
   }
+  const entryLaneFilter = laneKey && !/:exit:\d+$/.test(laneKey) ? laneKey : undefined;
+  if (!cloudBase) {
+    // Embedded mode: PostgreSQL is the source of truth for vehicles inside the lot. The local SQLite
+    // file lives in the container and is wiped on every redeploy, so it must not decide the exit queue.
+    const active = await db.select({
+      id: parkingSessionsTable.id, lotId: parkingSessionsTable.lotId, plateNumber: parkingSessionsTable.plateNumber,
+      vehicleType: parkingSessionsTable.vehicleType, zone: parkingSessionsTable.zone, entryTime: parkingSessionsTable.entryTime,
+    }).from(parkingSessionsTable)
+      .where(and(eq(parkingSessionsTable.lotId, lotId), eq(parkingSessionsTable.status, "active")))
+      .orderBy(asc(parkingSessionsTable.entryTime)).limit(1000);
+    const receipts = active.length ? await db.select({
+      localSessionId: localSyncReceiptsTable.localSessionId,
+      cloudSessionId: localSyncReceiptsTable.cloudSessionId,
+    }).from(localSyncReceiptsTable).where(and(
+      eq(localSyncReceiptsTable.lotId, lotId),
+      eq(localSyncReceiptsTable.eventType, "vehicle_entry"),
+      eq(localSyncReceiptsTable.status, "accepted"),
+      inArray(localSyncReceiptsTable.cloudSessionId, active.map((session) => session.id)),
+    )) : [];
+    const localIdByCloud = new Map(receipts.map((receipt) => [receipt.cloudSessionId, receipt.localSessionId]));
+    const onEntryLane = entryLaneFilter
+      ? new Set((localCoreStore.activeSessions(lotId, entryLaneFilter) as Array<{ localSessionId: string }>).map((session) => session.localSessionId))
+      : null;
+    res.json(active
+      .map((session) => ({
+        localSessionId: localIdByCloud.get(session.id) ?? `cloud-${session.id}`,
+        lotId: session.lotId,
+        plateNumber: session.plateNumber,
+        vehicleType: session.vehicleType,
+        zone: session.zone,
+        entryTime: session.entryTime.toISOString(),
+        cloudSessionId: session.id,
+      }))
+      .filter((session) => !onEntryLane || onEntryLane.has(session.localSessionId)));
+    return;
+  }
   // Exit lanes serve every vehicle in the lot, whichever entry lane it used.
-  const sessions = localCoreStore.activeSessions(lotId, laneKey && !/:exit:\d+$/.test(laneKey) ? laneKey : undefined) as Array<{
+  const sessions = localCoreStore.activeSessions(lotId, entryLaneFilter) as Array<{
     localSessionId: string;
     lotId: number;
     plateNumber: string;
@@ -2310,9 +2346,13 @@ router.get("/sessions", async (req, res): Promise<void> => {
     ? (await db.select({ id: parkingSessionsTable.id }).from(parkingSessionsTable)
       .where(and(inArray(parkingSessionsTable.id, cloudSessionIds), sql`${parkingSessionsTable.status} <> 'active'`))).map((row) => row.id)
     : []);
-  // A vehicle whose Cloud session is already settled/closed has left the lot: hide it from the exit queue.
+  // A vehicle whose Cloud session is already settled/closed has left the lot: close it locally
+  // (so the plate can enter again) and hide it from the exit queue.
+  const left = sessions.filter((session) => { const id = cloudIds.get(session.localSessionId); return typeof id === "number" && closedCloudIds.has(id); });
+  localCoreStore.closeSessions(left.map((session) => session.localSessionId));
+  const leftIds = new Set(left.map((session) => session.localSessionId));
   res.json(sessions
-    .filter((session) => { const id = cloudIds.get(session.localSessionId); return !(typeof id === "number" && closedCloudIds.has(id)); })
+    .filter((session) => !leftIds.has(session.localSessionId))
     .map((session) => ({
       ...session,
       cloudSessionId: cloudIds.get(session.localSessionId) ?? null,
@@ -2343,13 +2383,33 @@ router.post("/events/entry", async (req, res): Promise<void> => {
     return;
   }
   try {
-    const blocked = await blacklistBlockReason(lotId, plateNumber).catch(() => null);
-    if (blocked) { res.status(blocked.status).json({ error: blocked.error, code: blocked.code }); return; }
-    const result = localCoreStore.recordEntry({ eventId, lotId, laneKey, plateNumber: plateNumber.trim().toUpperCase(), vehicleType, zone, operatorId, occurredAt });
-    if (!cloudBase) await ingestEmbedded(eventId); // embedded mode: create the Cloud session before answering
-    const synced = cloudBase ? null : localCoreStore.getEvent(eventId);
-    res.status(201).json(synced ? { ...result, syncState: synced.syncState, error: synced.error } : result);
-    if (cloudBase) void syncPending();
+    const plate = plateNumber.trim().toUpperCase();
+    const retry = Boolean(localCoreStore.getEvent(eventId));
+    if (!retry) {
+      // Embedded mode: PostgreSQL decides whether the vehicle is already inside (spec XV-04).
+      const blocked = cloudBase
+        ? await blacklistBlockReason(lotId, plateNumber).catch(() => null)
+        : await entryBlockReason(lotId, plate);
+      if (blocked) { res.status(blocked.status).json({ error: blocked.error, code: blocked.code }); return; }
+      // The vehicle is not inside on the Cloud: any local session still open for this plate is stale
+      // (the vehicle already left), so close it and let the vehicle enter again.
+      if (!cloudBase) localCoreStore.closeSessions(localCoreStore.activeSessionIdsForPlate(lotId, plate));
+    }
+    const result = localCoreStore.recordEntry({ eventId, lotId, laneKey, plateNumber: plate, vehicleType, zone, operatorId, occurredAt });
+    if (cloudBase) {
+      res.status(201).json(result);
+      void syncPending();
+      return;
+    }
+    const ack = await ingestEmbedded(eventId); // embedded mode: create the Cloud session before answering
+    const synced = localCoreStore.getEvent(eventId);
+    if (!ack || ack.status === "conflict") {
+      // Spec XV-05: a vehicle the Cloud did not accept must not linger in the exit queue.
+      localCoreStore.closeSessions([result.localSessionId], "rejected");
+      res.status(409).json({ error: ack?.reason ?? synced?.error ?? "Không tạo được lượt gửi xe trên hệ thống. Vui lòng thử lại.", eventId });
+      return;
+    }
+    res.status(201).json({ ...result, syncState: synced?.syncState ?? result.syncState, error: synced?.error ?? null });
   } catch (error) {
     res.status(409).json({ error: error instanceof Error ? error.message : "Không thể ghi xe vào." });
   }
