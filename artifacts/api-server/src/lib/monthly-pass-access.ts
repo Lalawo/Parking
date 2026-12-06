@@ -1,5 +1,6 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import { db, cardPassCardsTable, cardPassPoliciesTable, ticketsTable } from "@workspace/db";
+import { db, cardPassPoliciesTable, cardsTable, ticketsTable } from "@workspace/db";
+import { CARD_STATUS_LABELS, fingerprintOf, normalizeUid } from "./cards/common";
 
 type Executor = Pick<typeof db, "select">;
 
@@ -11,17 +12,20 @@ export function vietnamToday(date = new Date()): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
-/** Card statuses that make a physical card unusable at the gate. */
-export const BLOCKED_CARD_STATUSES = ["locked", "lost", "damaged", "retired"] as const;
-export const CARD_STATUS_LABELS: Record<string, string> = {
-  in_stock: "Trong kho",
-  allocated: "Đã phân bổ về bãi",
-  assigned: "Đang gán cho vé",
-  locked: "Tạm khóa",
-  lost: "Báo mất",
-  damaged: "Hỏng",
-  retired: "Đã thu hồi",
-};
+/**
+ * The physical card behind a scanned credential, when it is registered in Card & Access Management
+ * (docs/specs/11). Only an ACTIVE card may be used; a card that is locked, lost, damaged, returned, replaced,
+ * destroyed or still in stock is refused even when a pass carries its number.
+ */
+async function registeredCard(executor: Executor, credential: string) {
+  const value = normalizeUid(credential);
+  const [card] = await executor.select({ cardCode: cardsTable.cardCode, status: cardsTable.status }).from(cardsTable).where(or(
+    eq(cardsTable.uidFingerprint, fingerprintOf(value)), eq(cardsTable.cardSerial, value), eq(cardsTable.cardCode, value),
+  )).limit(1);
+  return card ?? null;
+}
+const cardBlockMessage = (card: { cardCode: string; status: string }) =>
+  `Thẻ ${card.cardCode} đang ở trạng thái "${CARD_STATUS_LABELS[card.status] ?? card.status}", không dùng được.`;
 
 export type MonthlyPassCheck = {
   found: boolean;
@@ -86,13 +90,8 @@ export async function checkMonthlyPass(
   )).orderBy(desc(ticketsTable.createdAt)).limit(20);
   if (!candidates.length) {
     if (credential) {
-      const [card] = await executor.select().from(cardPassCardsTable).where(or(
-        sql`upper(${cardPassCardsTable.cardNumber}) = ${credential}`,
-        sql`upper(coalesce(${cardPassCardsTable.rfid}, '')) = ${credential}`,
-      )).limit(1);
-      if (card && (BLOCKED_CARD_STATUSES as readonly string[]).includes(card.status)) {
-        return { ...notFound, code: "card_blocked", message: `Thẻ ${card.cardNumber} đang ở trạng thái "${CARD_STATUS_LABELS[card.status]}", không dùng được.` };
-      }
+      const card = await registeredCard(executor, credential);
+      if (card && card.status !== "ACTIVE") return { ...notFound, code: "card_blocked", message: cardBlockMessage(card) };
     }
     return notFound;
   }
@@ -102,14 +101,7 @@ export async function checkMonthlyPass(
     ? await executor.select().from(cardPassPoliciesTable).where(sql`${cardPassPoliciesTable.id} in (${sql.join(policyIds.map((id) => sql`${id}`), sql`, `)})`)
     : [];
   const policyById = new Map(policies.map((policy) => [policy.id, policy]));
-  const cardNumbers = candidates.flatMap((pass) => [pass.cardNumber, pass.rfid]).filter((value): value is string => Boolean(value?.trim()))
-    .map((value) => value.trim().toUpperCase());
-  const cards = cardNumbers.length
-    ? await executor.select().from(cardPassCardsTable).where(or(
-      sql`upper(${cardPassCardsTable.cardNumber}) in (${sql.join(cardNumbers.map((value) => sql`${value}`), sql`, `)})`,
-      sql`upper(coalesce(${cardPassCardsTable.rfid}, '')) in (${sql.join(cardNumbers.map((value) => sql`${value}`), sql`, `)})`,
-    ))
-    : [];
+  const scannedCard = credential ? await registeredCard(executor, credential) : null;
 
   const evaluated = candidates.map((pass) => {
     const policy = pass.cardPassPolicyId ? policyById.get(pass.cardPassPolicyId) : undefined;
@@ -130,11 +122,8 @@ export async function checkMonthlyPass(
       || (policy.allowedZones.length > 0 && pass.zone && !policy.allowedZones.includes(pass.zone)))) {
       code = "scope_denied"; message = policy.enabled ? "Chính sách vé không cho phép bãi/khu vực này." : "Loại vé đã bị Super Admin tạm ngưng.";
     }
-    if (code === "valid" && credential) {
-      const card = cards.find((item) => item.cardNumber.toUpperCase() === credential || item.rfid?.toUpperCase() === credential);
-      if (card && (BLOCKED_CARD_STATUSES as readonly string[]).includes(card.status)) {
-        code = "card_blocked"; message = `Thẻ ${card.cardNumber} đang ở trạng thái "${CARD_STATUS_LABELS[card.status]}", không dùng được.`;
-      }
+    if (code === "valid" && scannedCard && scannedCard.status !== "ACTIVE") {
+      code = "card_blocked"; message = cardBlockMessage(scannedCard);
     }
     return { pass, policy, code, message };
   }).sort((left, right) => statusRank[left.code] - statusRank[right.code]);

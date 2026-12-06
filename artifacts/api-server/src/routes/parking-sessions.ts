@@ -18,6 +18,7 @@ import { createDriverPaymentToken, hashDriverPaymentToken } from "../lib/driver-
 import type { CashConfirmationDenialReasonCode } from "../lib/cash-confirmation-denial-reasons";
 import { calculateDiscount, calculateParkingFee, selectTransientRule, createPricingSnapshot, hasPromotionCapacity, isPromotionApplicable } from "../lib/pricing-calculator";
 import { checkMonthlyPass } from "../lib/monthly-pass-access";
+import { entitlementFeeCoverage } from "../lib/cards/access-engine";
 
 const router = Router();
 
@@ -335,9 +336,11 @@ router.post("/:id/quote", async (req, res): Promise<void> => {
   const now = new Date();
   const duration = session.duration ?? Math.max(0, Math.floor((now.getTime() - session.entryTime.getTime()) / 60000));
   const monthlyPass = await checkMonthlyPass(db, session.lotId, { plate: session.plateNumber });
-  if (monthlyPass.allowed && session.fee === null) {
+  // A valid parking entitlement that covers the fee (resident, employee, VIP, contract…) parks free like a monthly pass (TQ-65).
+  const entitlement = monthlyPass.allowed ? null : await entitlementFeeCoverage(db, session.lotId, session.plateNumber);
+  if ((monthlyPass.allowed || entitlement) && session.fee === null) {
     res.setHeader("Cache-Control", "no-store");
-    res.json({ sessionId, ...createPricingSnapshot({ baseAmount: 0, discountAmount: 0 }), currency: "VND", monthlyPass });
+    res.json({ sessionId, ...createPricingSnapshot({ baseAmount: 0, discountAmount: 0 }), currency: "VND", monthlyPass: monthlyPass.found ? monthlyPass : null, entitlement });
     return;
   }
   const baseAmount = await lotParkingFee(db, session.lotId, session.vehicleType, duration);
@@ -361,7 +364,7 @@ router.post("/:id/quote", async (req, res): Promise<void> => {
     promotion: promotion ? { id: promotion.id, code: promotion.code, version: promotion.version, name: promotion.name, approvedBy: promotion.approvedBy } : null,
   });
   res.setHeader("Cache-Control", "no-store");
-  res.json({ sessionId, ...pricing, currency: "VND", monthlyPass: monthlyPass.found ? monthlyPass : null });
+  res.json({ sessionId, ...pricing, currency: "VND", monthlyPass: monthlyPass.found ? monthlyPass : null, entitlement: null });
 });
 
 router.post("/:id/exit", async (req, res): Promise<void> => {
@@ -443,14 +446,24 @@ router.post("/:id/exit", async (req, res): Promise<void> => {
       const exitTime = session.exitTime ?? new Date();
       const durationMinutes = session.duration
         ?? Math.max(0, Math.floor((exitTime.getTime() - session.entryTime.getTime()) / 60000));
-      let pricingSnapshot: ReturnType<typeof createPricingSnapshot> & { monthlyPassId?: number; monthlyPassNumber?: string };
+      let pricingSnapshot: ReturnType<typeof createPricingSnapshot> & { monthlyPassId?: number; monthlyPassNumber?: string; entitlementId?: number; entitlementCode?: string; entitlementType?: string };
       let fee: number;
       const monthlyPass = session.fee === null ? await checkMonthlyPass(tx, session.lotId, { plate: session.plateNumber }) : null;
+      const entitlement = session.fee === null && !monthlyPass?.allowed ? await entitlementFeeCoverage(tx, session.lotId, session.plateNumber) : null;
       if (monthlyPass?.allowed && monthlyPass.pass) {
         pricingSnapshot = {
           ...createPricingSnapshot({ baseAmount: 0, discountAmount: 0 }),
           monthlyPassId: monthlyPass.pass.id,
           monthlyPassNumber: monthlyPass.pass.ticketNumber,
+        };
+        fee = 0;
+      } else if (entitlement) {
+        // TQ-65: the vehicle leaves on a parking entitlement that covers the fee; the snapshot keeps which one.
+        pricingSnapshot = {
+          ...createPricingSnapshot({ baseAmount: 0, discountAmount: 0 }),
+          entitlementId: entitlement.entitlementId,
+          entitlementCode: entitlement.entitlementCode,
+          entitlementType: entitlement.entitlementType,
         };
         fee = 0;
       } else if (session.fee === null) {
@@ -532,8 +545,8 @@ router.post("/:id/exit", async (req, res): Promise<void> => {
         amount: feeAmount,
         paymentMethod: parsed.data.paymentMethod,
         status: fee === 0 ? "succeeded" : "pending",
-        providerStatus: fee === 0 ? pricingSnapshot.monthlyPassId ? "monthly_pass" : pricingSnapshot.promotionId !== null ? "promotion_free" : "zero_balance" : null,
-        providerPayload: fee === 0 ? { source: pricingSnapshot.monthlyPassId ? "monthly_pass" : pricingSnapshot.promotionId !== null ? "approved_promotion" : "zero_balance_pricing", pricingSnapshot } : null,
+        providerStatus: fee === 0 ? pricingSnapshot.monthlyPassId ? "monthly_pass" : pricingSnapshot.entitlementId ? "parking_entitlement" : pricingSnapshot.promotionId !== null ? "promotion_free" : "zero_balance" : null,
+        providerPayload: fee === 0 ? { source: pricingSnapshot.monthlyPassId ? "monthly_pass" : pricingSnapshot.entitlementId ? "parking_entitlement" : pricingSnapshot.promotionId !== null ? "approved_promotion" : "zero_balance_pricing", pricingSnapshot } : null,
         idempotencyKey,
       }).returning();
       if (pricingSnapshot.promotionId !== null) {

@@ -133,7 +133,8 @@ export async function generateSyncJob(lotId: number, options: { actorUserId?: nu
     const snapshot = await buildSiteSnapshot(tx, lotId);
     if (!snapshot) return null;
     const [latest] = await tx.select().from(cardSyncJobsTable).where(eq(cardSyncJobsTable.lotId, lotId)).orderBy(desc(cardSyncJobsTable.version)).limit(1);
-    if (latest && latest.snapshotHash === snapshot.hash && !options.force && latest.status !== "FAILED" && latest.validUntil > new Date()) {
+    // Same content keeps its version; the offline window (valid_until) is restarted when the site pulls the package.
+    if (latest && latest.snapshotHash === snapshot.hash && !options.force && latest.status !== "FAILED") {
       return { job: latest, snapshot, changed: false };
     }
     await tx.update(cardSyncJobsTable).set({ status: "SUPERSEDED" })

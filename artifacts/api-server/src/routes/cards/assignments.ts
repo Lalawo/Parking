@@ -16,6 +16,7 @@ import {
 } from "../../lib/cards/entitlements";
 import { actorOf, assertLotManageable, assertLotVisible, cardScope, loadLot, requireAdmin, type CardActor } from "../../lib/cards/scope";
 import { holderNames, resolveSubject, subjectInputSchema } from "../../lib/cards/subjects";
+import { repointPassCredentials } from "../../lib/cards/pass-link";
 import { scheduleSiteSync } from "../../lib/cards/sync";
 
 const router = Router();
@@ -324,11 +325,16 @@ router.delete("/entitlements/:id/cards/:cardId", handle(async (req) => {
   const cardId = positiveInt(req.params.cardId);
   if (!id || !cardId) fail(400, "Dữ liệu không hợp lệ.");
   const entitlement = await entitlementInScope(actor, id, true);
-  const [removed] = await db.update(entitlementCardsTable).set({ status: "REMOVED", unlinkedAt: new Date() })
-    .where(and(eq(entitlementCardsTable.entitlementId, id), eq(entitlementCardsTable.cardId, cardId), eq(entitlementCardsTable.status, "ACTIVE"))).returning();
-  if (!removed) fail(404, "Thẻ không liên kết với quyền này.");
-  await writeEntitlementHistory(db, actor, id, "CARD_UNLINKED", { details: { cardId } });
-  await writeAudit(db, actor, { entityType: "parking_entitlement", entityId: id, cardId, lotId: entitlement.lotId, action: "UNLINK_CARD" });
+  await db.transaction(async (tx) => {
+    const [removed] = await tx.update(entitlementCardsTable).set({ status: "REMOVED", unlinkedAt: new Date() })
+      .where(and(eq(entitlementCardsTable.entitlementId, id), eq(entitlementCardsTable.cardId, cardId), eq(entitlementCardsTable.status, "ACTIVE"))).returning();
+    if (!removed) fail(404, "Thẻ không liên kết với quyền này.");
+    // A monthly pass keeps the card number as text: clear it so saving the pass later does not link the card again.
+    const [card] = await tx.select().from(cardsTable).where(eq(cardsTable.id, cardId)).limit(1);
+    if (card) await repointPassCredentials(tx, [id], card, null);
+    await writeEntitlementHistory(tx, actor, id, "CARD_UNLINKED", { details: { cardId } });
+    await writeAudit(tx, actor, { entityType: "parking_entitlement", entityId: id, cardId, lotId: entitlement.lotId, action: "UNLINK_CARD" });
+  });
   scheduleSiteSync(await entitlementLotIds(db, [id]));
   return { ok: true };
 }));

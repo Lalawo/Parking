@@ -167,3 +167,13 @@ export async function repointPassCredentials(ex: Executor, entitlementIds: numbe
   }
   return changed;
 }
+
+/** Finds, for a set of passes, the registered card that blocks each one (locked, lost, damaged, returned, replaced, destroyed). */
+export async function blockedPassCards(ex: Executor, passes: Array<Pick<Ticket, "cardNumber" | "rfid">>) {
+  const values = [...new Set(passes.flatMap((pass) => passCredentials(pass)))];
+  const cards = (await cardsFor(ex, values)).filter((card) => (UNUSABLE_CARD_STATUSES as readonly string[]).includes(card.status));
+  return (pass: Pick<Ticket, "cardNumber" | "rfid">) => {
+    const mine = passCredentials(pass);
+    return cards.find((card) => mine.some((value) => fingerprintOf(value) === card.uidFingerprint || value === card.cardSerial || value === card.cardCode)) ?? null;
+  };
+}

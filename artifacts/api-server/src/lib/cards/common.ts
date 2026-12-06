@@ -202,6 +202,7 @@ export const REASON_LABELS: Record<string, string> = {
   CONCURRENCY_LIMIT: "Vượt số xe được gửi cùng lúc",
   USAGE_LIMIT: "Đã dùng hết số lượt",
   LEGACY_PASS_CREDENTIAL: "Thẻ ghi trên vé tháng cũ, chưa đăng ký kho thẻ",
+  OFFLINE_DECISION: "Quyết định tại bãi khi mất kết nối (theo gói đồng bộ)",
 };
 
 export const BLOCKED_CARD_REASON: Record<string, string> = {
