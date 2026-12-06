@@ -2,12 +2,12 @@ import { Router } from "express";
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
-  cardAssignmentsTable, cardBatchesTable, cardFormatsTable, cardProductsTable, cardProvidersTable, cardTechnologiesTable, cardTypesTable,
-  cardWarehousesTable, cardsTable, customersTable, db, parkingLotsTable, vehiclesTable, CARD_STATUSES,
+  cardAssignmentsTable, cardBatchesTable, cardFormatsTable, cardProductsTable, cardProvidersTable, cardStockTransactionsTable, cardTechnologiesTable, cardTypesTable,
+  cardWarehousesTable, cardsTable, customersTable, db, parkingLotsTable, usersTable, vehiclesTable, CARD_STATUSES,
 } from "@workspace/db";
 import { writeAudit, writeStockMoves } from "../../lib/cards/audit";
 import {
-  CARD_STATUS_LABELS, TARGET_TYPE_LABELS, compactPlate, documentCode, fail, fingerprintOf, handle, isIsoDate, maskUid, normalizeUid,
+  CARD_STATUS_LABELS, STOCK_TYPE_LABELS, TARGET_TYPE_LABELS, compactPlate, documentCode, fail, fingerprintOf, handle, isIsoDate, maskUid, normalizeUid,
   pageParams, positiveInt, reserveIds, text, vnDate,
 } from "../../lib/cards/common";
 import { actorOf, canManageWarehouse, cardScope, isAdmin, warehouseScope, type CardActor } from "../../lib/cards/scope";
@@ -137,6 +137,38 @@ router.get("/stock", handle(async (req) => {
     .where(and(sql`${cardsTable.currentWarehouseId} in (select ${cardWarehousesTable.id} from ${cardWarehousesTable} where ${warehouseScope(actor)})`, warehouseId ? eq(cardsTable.currentWarehouseId, warehouseId) : sql`true`))
     .groupBy(cardsTable.currentWarehouseId, cardsTable.productId, cardProductsTable.name, cardTypesTable.name, cardsTable.status);
   return { items: rows.map((row) => ({ ...row, total: Number(row.total), statusLabel: CARD_STATUS_LABELS[row.status] })) };
+}));
+
+/** Stock ledger: every movement of a card between warehouses, into use and out of use (TQ-13). */
+router.get("/stock-transactions", handle(async (req) => {
+  const actor = actorOf(req);
+  if (!isAdmin(actor)) fail(403, "Không có quyền xem sổ kho thẻ.", "ROLE_DENIED");
+  const { page, pageSize, offset } = pageParams(req.query as Record<string, unknown>);
+  const moves = cardStockTransactionsTable;
+  const inScope = sql`(select ${cardWarehousesTable.id} from ${cardWarehousesTable} where ${warehouseScope(actor)})`;
+  const conditions: SQL[] = [actor.isSuper ? sql`true` : or(sql`${moves.fromWarehouseId} in ${inScope}`, sql`${moves.toWarehouseId} in ${inScope}`)!];
+  const warehouseId = positiveInt(req.query.warehouseId);
+  if (warehouseId) conditions.push(or(eq(moves.fromWarehouseId, warehouseId), eq(moves.toWarehouseId, warehouseId))!);
+  const type = text(req.query.type, 30);
+  if (type && STOCK_TYPE_LABELS[type]) conditions.push(eq(moves.transactionType, type));
+  const q = text(req.query.q, 80);
+  if (q) conditions.push(or(ilike(moves.referenceCode, `%${q}%`), sql`${moves.cardId} in (select id from cards where card_code ilike ${`%${q}%`})`)!);
+  const where = and(...conditions)!;
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(moves).where(where);
+  const rows = await db.select({
+    move: moves, cardCode: cardsTable.cardCode, actorName: usersTable.name,
+    fromName: sql<string | null>`(select name from card_warehouses where id = ${moves.fromWarehouseId})`,
+    toName: sql<string | null>`(select name from card_warehouses where id = ${moves.toWarehouseId})`,
+  }).from(moves).innerJoin(cardsTable, eq(cardsTable.id, moves.cardId)).leftJoin(usersTable, eq(usersTable.id, moves.createdBy))
+    .where(where).orderBy(desc(moves.id)).limit(pageSize).offset(offset);
+  return {
+    items: rows.map((row) => ({
+      id: row.move.id, cardId: row.move.cardId, cardCode: row.cardCode, transactionType: row.move.transactionType,
+      typeLabel: STOCK_TYPE_LABELS[row.move.transactionType] ?? row.move.transactionType, fromName: row.fromName, toName: row.toName,
+      referenceType: row.move.referenceType, referenceCode: row.move.referenceCode, note: row.move.note, actorName: row.actorName ?? "Hệ thống", createdAt: row.move.createdAt,
+    })),
+    total: Number(total), page, pageSize, typeLabels: STOCK_TYPE_LABELS,
+  };
 }));
 
 // ───────────── Batch import (TQ-15) ─────────────

@@ -14,7 +14,7 @@ import {
 import {
   addEntitlementPlates, createEntitlement, entitlementInputSchema, entitlementLotIds, linkCardToEntitlement, writeEntitlementHistory,
 } from "../../lib/cards/entitlements";
-import { actorOf, assertLotManageable, assertLotVisible, cardScope, loadLot, requireAdmin, type CardActor } from "../../lib/cards/scope";
+import { actorOf, assertLotManageable, assertLotVisible, cardScope, isAdmin, loadLot, requireAdmin, type CardActor } from "../../lib/cards/scope";
 import { holderNames, resolveSubject, subjectInputSchema } from "../../lib/cards/subjects";
 import { repointPassCredentials } from "../../lib/cards/pass-link";
 import { scheduleSiteSync } from "../../lib/cards/sync";
@@ -137,19 +137,29 @@ router.get("/entitlements", handle(async (req) => {
     .leftJoin(ticketsTable, eq(ticketsTable.id, parkingEntitlementsTable.ticketId))
     .where(where).orderBy(desc(parkingEntitlementsTable.id)).limit(pageSize).offset(offset);
   const ids = rows.map((row) => row.entitlement.id);
-  const [plates, cards] = ids.length ? await Promise.all([
+  const [plates, cards, extraSites] = ids.length ? await Promise.all([
     db.select().from(entitlementVehiclesTable).where(and(inArray(entitlementVehiclesTable.entitlementId, ids), eq(entitlementVehiclesTable.status, "ACTIVE"))),
     db.select({ entitlementId: entitlementCardsTable.entitlementId, cardCode: cardsTable.cardCode }).from(entitlementCardsTable).innerJoin(cardsTable, eq(cardsTable.id, entitlementCardsTable.cardId))
       .where(and(inArray(entitlementCardsTable.entitlementId, ids), eq(entitlementCardsTable.status, "ACTIVE"))),
-  ]) : [[], []];
+    db.select({ entitlementId: entitlementSitesTable.entitlementId, siteName: parkingLotsTable.name }).from(entitlementSitesTable)
+      .innerJoin(parkingLotsTable, eq(parkingLotsTable.id, entitlementSitesTable.lotId)).where(inArray(entitlementSitesTable.entitlementId, ids)),
+  ]) : [[], [], []];
   const names = await holderNames(db, rows.map((row) => row.entitlement));
   return {
-    items: rows.map((row) => ({
-      ...row.entitlement, lotName: row.lotName, ticketNumber: row.ticketNumber, typeLabel: ENTITLEMENT_TYPE_LABELS[row.entitlement.entitlementType],
-      statusLabel: ENTITLEMENT_STATUS_LABELS[row.entitlement.status], holderDisplay: row.entitlement.holderName ?? names(row.entitlement).name,
-      plates: plates.filter((plate) => plate.entitlementId === row.entitlement.id).map((plate) => plate.plateNumber),
-      cardCodes: cards.filter((card) => card.entitlementId === row.entitlement.id).map((card) => card.cardCode),
-    })),
+    // The granting site is returned as siteId: a right that also applies at the caller's site stays visible (read-only)
+    // even when it was granted by another site of the same partner.
+    items: rows.map((row) => {
+      const { lotId: homeLotId, ...entitlement } = row.entitlement;
+      return {
+        ...entitlement, siteId: homeLotId, viewable: actor.isSuper || actor.lotIds.includes(homeLotId),
+        manageable: isAdmin(actor) && (actor.isSuper || actor.lotIds.includes(homeLotId)),
+        lotName: row.lotName, ticketNumber: row.ticketNumber, typeLabel: ENTITLEMENT_TYPE_LABELS[entitlement.entitlementType],
+        statusLabel: ENTITLEMENT_STATUS_LABELS[entitlement.status], holderDisplay: entitlement.holderName ?? names(row.entitlement).name,
+        plates: plates.filter((plate) => plate.entitlementId === entitlement.id).map((plate) => plate.plateNumber),
+        cardCodes: cards.filter((card) => card.entitlementId === entitlement.id).map((card) => card.cardCode),
+        extraSiteNames: extraSites.filter((site) => site.entitlementId === entitlement.id).map((site) => site.siteName),
+      };
+    }),
     total: Number(total), page, pageSize, typeLabels: ENTITLEMENT_TYPE_LABELS, statusLabels: ENTITLEMENT_STATUS_LABELS,
   };
 }));

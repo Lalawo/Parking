@@ -413,7 +413,14 @@ router.get("/warehouses", handle(async (req) => {
   // Warehouses appear on demand for every lot/partner in scope.
   // A Site Admin requests stock from its partner's warehouse, so that warehouse must exist too.
   if (["partner_admin", "lot_admin"].includes(actor.role) && actor.partnerId) await ensurePartnerWarehouse(db, actor.partnerId);
-  const lotIds = actor.isSuper ? (await db.select({ id: parkingLotsTable.id }).from(parkingLotsTable)).map((lot) => lot.id) : actor.lotIds;
+  const lots = actor.isSuper ? await db.select({ id: parkingLotsTable.id, partnerId: parkingLotsTable.partnerId }).from(parkingLotsTable) : [];
+  const lotIds = actor.isSuper ? lots.map((lot) => lot.id) : actor.lotIds;
+  if (actor.isSuper) {
+    // Super Admin distributes to any partner, so every partner that owns a lot gets its warehouse.
+    const partnerRows = await db.select({ partnerId: cardWarehousesTable.partnerId }).from(cardWarehousesTable).where(eq(cardWarehousesTable.locationType, "PARTNER"));
+    const missing = [...new Set(lots.map((lot) => lot.partnerId).filter((id): id is number => Boolean(id)))].filter((id) => !partnerRows.some((row) => row.partnerId === id));
+    for (const partnerId of missing) await ensurePartnerWarehouse(db, partnerId);
+  }
   const existing = await db.select({ lotId: cardWarehousesTable.lotId }).from(cardWarehousesTable).where(eq(cardWarehousesTable.locationType, "SITE"));
   for (const lotId of lotIds.filter((id) => !existing.some((row) => row.lotId === id))) await ensureSiteWarehouse(db, lotId);
   const warehouses = await db.select().from(cardWarehousesTable).where(warehouseScope(actor)).orderBy(asc(cardWarehousesTable.locationType), asc(cardWarehousesTable.id));

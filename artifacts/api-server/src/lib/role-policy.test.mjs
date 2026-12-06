@@ -18,7 +18,7 @@ test("partner admins are restricted to their own organization", () => {
 
 test("all authenticated portal roles can read effective feature access but cannot mutate it", () => {
   const path = "/platform-admin/runtime/features";
-  for (const role of ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc"]) {
+  for (const role of ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc", "individual_customer", "business_customer_admin"]) {
     assert.equal(roleCanAccessPath(role, path), true, `${role} can read its own effective feature access`);
     assert.equal(roleCanMutate(role, "GET", path), true);
     assert.equal(roleCanMutate(role, "POST", path), false, `${role} cannot mutate runtime policy through the read endpoint`);

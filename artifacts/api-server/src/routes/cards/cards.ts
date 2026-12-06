@@ -10,7 +10,7 @@ import {
 import { entitlementsForCard } from "../../lib/cards/access-engine";
 import { changeCardStatus, writeAudit, writeStockMoves } from "../../lib/cards/audit";
 import {
-  CARD_STATUS_LABELS, DECISION_LABELS, ENTITLEMENT_TYPE_LABELS, REASON_LABELS, TARGET_TYPE_LABELS, documentCode, fail, handle, maskUid,
+  CARD_STATUS_LABELS, DECISION_LABELS, ENTITLEMENT_TYPE_LABELS, REASON_LABELS, STOCK_TYPE_LABELS, TARGET_TYPE_LABELS, documentCode, fail, handle, maskUid,
   money, moneyText, pageParams, positiveInt, requireReason, reserveIds, text, type Tx,
 } from "../../lib/cards/common";
 import {
@@ -44,10 +44,6 @@ const RETURN_REASON_LABELS: Record<string, string> = {
 };
 const CONDITION_LABELS: Record<string, string> = { GOOD: "Còn tốt", DAMAGED: "Hỏng", LOST: "Không thu lại được" };
 const DEPOSIT_STATUS_LABELS: Record<string, string> = { HELD: "Đang giữ", REFUNDED: "Đã hoàn", FORFEITED: "Giữ lại", TRANSFERRED: "Chuyển sang thẻ mới" };
-const STOCK_TYPE_LABELS: Record<string, string> = {
-  RECEIVE: "Nhập kho", TRANSFER_OUT: "Xuất chuyển kho", TRANSFER_IN: "Nhận chuyển kho", RESERVE: "Giữ chỗ", RELEASE: "Bỏ giữ chỗ", ISSUE: "Cấp cho người dùng",
-  RETURN: "Thu hồi về kho", ADJUST: "Điều chỉnh", WRITE_OFF: "Ghi giảm", DESTROY: "Hủy thẻ", STOCKTAKE: "Kiểm kê", MIGRATION: "Chuyển dữ liệu",
-};
 const ASSIGNMENT_STATUS_LABELS: Record<string, string> = { PENDING: "Chờ hiệu lực", ACTIVE: "Đang hiệu lực", EXPIRED: "Hết hạn", REVOKED: "Đã thu hồi" };
 const ASSIGNMENT_TYPE_LABELS: Record<string, string> = { PRIMARY: "Chính", SECONDARY: "Phụ", TEMPORARY: "Tạm thời" };
 const ENTITLEMENT_STATUS_LABELS: Record<string, string> = { PENDING: "Chờ hiệu lực", ACTIVE: "Đang hiệu lực", SUSPENDED: "Tạm ngưng", EXPIRED: "Hết hạn", REVOKED: "Đã thu hồi" };
@@ -305,7 +301,7 @@ router.get("/:id", numericId, handle(async (req) => {
     const status = expired ? "EXPIRED" : ent.status;
     return {
       id: ent.id, entitlementCode: ent.entitlementCode, entitlementType: ent.entitlementType, typeLabel: ENTITLEMENT_TYPE_LABELS[ent.entitlementType] ?? ent.entitlementType,
-      status, statusLabel: ENTITLEMENT_STATUS_LABELS[status], validFrom: ent.validFrom, validTo: ent.validTo, lotId: ent.lotId,
+      status, statusLabel: ENTITLEMENT_STATUS_LABELS[status], validFrom: ent.validFrom, validTo: ent.validTo, siteId: ent.lotId,
       lotName: entLots.find((lot) => lot.id === ent.lotId)?.name ?? null, ticketId: ent.ticketId, coversParkingFee: ent.coversParkingFee,
       maxConcurrent: ent.maxConcurrent, maxUses: ent.maxUses, usedCount: ent.usedCount, holderName: ent.holderName,
       link, linkLabel: link === "CARD" ? "Gắn trực tiếp với thẻ" : link === "HOLDER" ? "Theo người/xe đang giữ thẻ" : "Đã gỡ khỏi thẻ", unlinkedAt,

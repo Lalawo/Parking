@@ -117,6 +117,10 @@ export function requiredRoleScope(role: string): Scope | null {
   return role === "super_admin" ? "global" : null;
 }
 
+const RUNTIME_FEATURE_READERS = [
+  "super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc", "individual_customer", "business_customer_admin",
+];
+
 export function roleCanAccessPath(role: string, path: string) {
   if (role === "api_client") return /^\/(parking-lots|parking-sessions|transactions|tickets)(\/\d+)?$/.test(path);
   if (path.startsWith("/customer-portal/admin/")) return role === "super_admin";
@@ -125,7 +129,8 @@ export function roleCanAccessPath(role: string, path: string) {
     return role === "technical_admin" ? cardsAccess(role, "GET", path) : ["super_admin", "partner_admin", "lot_admin", "staff"].includes(role);
   }
   if (path === "/platform-admin/runtime/features") {
-    return ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc"].includes(role);
+    // Every portal, the customer and business portals included, reads which of its pages are switched on.
+    return RUNTIME_FEATURE_READERS.includes(role);
   }
   if (path === "/vehicles/customer-ledger") return role === "lot_admin";
   if (path === "/vehicles/blacklist" || /^\/vehicles\/blacklist\/\d+$/.test(path)) return ["super_admin", "lot_admin", "staff"].includes(role);
@@ -207,7 +212,7 @@ export function roleCanMutate(role: string, method: string, path: string) {
   }
   if (isCardsPath(path)) return cardsAccess(role, method, path);
   if (path === "/platform-admin/runtime/features") {
-    return method === "GET" && ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc"].includes(role);
+    return method === "GET" && RUNTIME_FEATURE_READERS.includes(role);
   }
   if (path === "/vehicles/customer-ledger") return role === "lot_admin" && method === "GET";
   if (path === "/vehicles/blacklist" || /^\/vehicles\/blacklist\/\d+$/.test(path)) {

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { and, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { cardAccessDecisionsTable, cardAccessEventsTable, cardsTable, db, parkingEntitlementsTable, parkingLotsTable, partnersTable, usersTable } from "@workspace/db";
+import { cardAccessDecisionsTable, cardAccessEventsTable, cardsTable, cashierShiftsTable, db, parkingEntitlementsTable, parkingLotsTable, partnersTable, usersTable } from "@workspace/db";
 import {
   CREDENTIAL_TYPES, describeStored, evaluateAccess, recordAccess, resolveAccessEvent, storedEvaluation, type AccessEvaluation,
 } from "../../lib/cards/access-engine";
@@ -59,7 +59,7 @@ router.get("/sites", handle(async (req) => {
   if (![...GATE_ROLES, "technical_admin"].includes(actor.role)) fail(403, "Không có quyền xem danh sách bãi của module thẻ.", "ROLE_DENIED");
   const rows = await db.select({
     id: parkingLotsTable.id, name: parkingLotsTable.name, city: parkingLotsTable.city, status: parkingLotsTable.status,
-    partnerId: parkingLotsTable.partnerId, partnerName: partnersTable.companyName,
+    partnerId: parkingLotsTable.partnerId, partnerName: partnersTable.companyName, siteType: parkingLotsTable.siteType,
     entryLaneCount: parkingLotsTable.entryLaneCount, exitLaneCount: parkingLotsTable.exitLaneCount,
   }).from(parkingLotsTable).leftJoin(partnersTable, eq(partnersTable.id, parkingLotsTable.partnerId))
     .where(actor.isSuper ? sql`true` : actor.lotIds.length ? inArray(parkingLotsTable.id, actor.lotIds) : sql`false`)
@@ -70,7 +70,7 @@ router.get("/sites", handle(async (req) => {
         ...Array.from({ length: row.entryLaneCount }, (_, index) => ({ key: `${row.id}:entry:${index + 1}`, direction: "ENTRY", label: `Làn vào ${index + 1}` })),
         ...Array.from({ length: row.exitLaneCount }, (_, index) => ({ key: `${row.id}:exit:${index + 1}`, direction: "EXIT", label: `Làn ra ${index + 1}` })),
       ].filter((lane) => actor.isSuper || actor.lanes.includes(lane.key));
-      return { siteId: row.id, name: row.name, city: row.city, status: row.status, partnerId: row.partnerId, partnerName: row.partnerName, lanes };
+      return { siteId: row.id, name: row.name, city: row.city, status: row.status, siteType: row.siteType, partnerId: row.partnerId, partnerName: row.partnerName, lanes };
     }),
   };
 }));
@@ -135,8 +135,10 @@ router.get("/access/plate-check", handle(async (req) => {
   return { recorded: false, ...evaluationView(evaluation, actor) };
 }));
 
-function eventFilters(actor: CardActor, query: Record<string, unknown>, options: { skipDecision?: boolean } = {}) {
+function eventFilters(actor: CardActor, query: Record<string, unknown>, options: { skipDecision?: boolean; shiftSince?: Date | null } = {}) {
   const conditions: SQL[] = [lotScope(actor), laneScope(actor)];
+  // Shift history of a lane operator: the reads this account handled since its shift was opened.
+  if (options.shiftSince) conditions.push(eq(cardAccessEventsTable.operatorUserId, actor.userId), sql`${cardAccessEventsTable.occurredAt} >= ${options.shiftSince}`);
   const lotId = positiveInt(query.lotId);
   if (lotId) conditions.push(eq(cardAccessEventsTable.lotId, lotId));
   const decision = typeof query.decision === "string" ? query.decision : "";
@@ -171,10 +173,17 @@ router.get("/access/events", handle(async (req) => {
   const actor = gateActor(req);
   const query = req.query as Record<string, unknown>;
   const { page, pageSize, offset } = pageParams(query);
-  const where = eventFilters(actor, query);
+  // scope=MY_SHIFT: since the caller's open cashier shift; without an open shift, since the start of today.
+  let shift: { openedAt: Date; open: boolean } | null = null;
+  if (query.scope === "MY_SHIFT") {
+    const [open] = await db.select({ openedAt: cashierShiftsTable.openedAt }).from(cashierShiftsTable)
+      .where(and(eq(cashierShiftsTable.operatorUserId, actor.userId), eq(cashierShiftsTable.status, "open"))).limit(1);
+    shift = open ? { openedAt: open.openedAt, open: true } : { openedAt: vnDayStart(vnDate()), open: false };
+  }
+  const where = eventFilters(actor, query, { shiftSince: shift?.openedAt });
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(cardAccessEventsTable).where(where);
   const counts = await db.select({ decision: cardAccessEventsTable.finalDecision, total: sql<number>`count(*)::int` }).from(cardAccessEventsTable)
-    .where(eventFilters(actor, query, { skipDecision: true })).groupBy(cardAccessEventsTable.finalDecision);
+    .where(eventFilters(actor, query, { skipDecision: true, shiftSince: shift?.openedAt })).groupBy(cardAccessEventsTable.finalDecision);
   const rows = await db.select({ event: cardAccessEventsTable, cardCode: cardsTable.cardCode, lotName: parkingLotsTable.name, operatorName: usersTable.name })
     .from(cardAccessEventsTable).innerJoin(parkingLotsTable, eq(parkingLotsTable.id, cardAccessEventsTable.lotId))
     .leftJoin(cardsTable, eq(cardsTable.id, cardAccessEventsTable.cardId))
@@ -191,7 +200,7 @@ router.get("/access/events", handle(async (req) => {
       reasonCode: event.finalReasonCode, reasonLabel: REASON_LABELS[event.finalReasonCode] ?? event.finalReasonCode,
       operatorName, reviewable: ["DENIED", "PENDING_REVIEW"].includes(event.finalDecision),
     })),
-    total: Number(total), page, pageSize,
+    total: Number(total), page, pageSize, shift,
     byDecision: Object.fromEntries(counts.map((row) => [row.decision, Number(row.total)])),
     labels: { decisions: DECISION_LABELS, reasons: REASON_LABELS, directions: DIRECTION_LABELS, sources: SOURCE_LABELS },
   };

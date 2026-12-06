@@ -125,7 +125,7 @@ router.get("/requests", handle(async (req) => {
   const { page, pageSize, offset } = pageParams(req.query as Record<string, unknown>);
   const conditions: SQL[] = [lotScopeSql(actor, cardIssuanceRequestsTable.lotId)];
   const status = typeof req.query.status === "string" ? req.query.status : "";
-  if (status === "OPEN") conditions.push(inArray(cardIssuanceRequestsTable.status, ["SUBMITTED", "APPROVED"]));
+  if (status === "OPEN") conditions.push(inArray(cardIssuanceRequestsTable.status, ["DRAFT", "SUBMITTED", "APPROVED"]));
   else if (REQUEST_STATUS_LABELS[status]) conditions.push(eq(cardIssuanceRequestsTable.status, status));
   const lotId = positiveInt(req.query.lotId);
   if (lotId) conditions.push(eq(cardIssuanceRequestsTable.lotId, lotId));
@@ -189,6 +189,22 @@ async function decideRequest(actor: CardActor, id: number, decision: "APPROVED" 
   });
 }
 
+/** A draft saved through the API (`submit: false`) goes to the approval queue (05-trang-thai.md §3). */
+router.post("/requests/:id/submit", handle(async (req) => {
+  const actor = actorOf(req);
+  requireAdmin(actor);
+  const id = positiveInt(req.params.id);
+  if (!id) fail(400, "Mã yêu cầu không hợp lệ.");
+  return db.transaction(async (tx) => {
+    const [request] = await tx.select().from(cardIssuanceRequestsTable).where(eq(cardIssuanceRequestsTable.id, id)).for("update");
+    if (!request) fail(404, "Không tìm thấy yêu cầu cấp thẻ.");
+    assertLotManageable(actor, request.lotId);
+    if (request.status !== "DRAFT") fail(409, "Chỉ gửi được yêu cầu nháp.", "REQUEST_STATE");
+    const [row] = await tx.update(cardIssuanceRequestsTable).set({ status: "SUBMITTED", updatedAt: new Date() }).where(eq(cardIssuanceRequestsTable.id, id)).returning();
+    await writeAudit(tx, actor, { entityType: "card_issuance_request", entityId: id, lotId: request.lotId, action: "SUBMIT", before: { status: request.status }, after: { status: row.status }, requestRef: request.requestCode });
+    return row;
+  });
+}));
 router.post("/requests/:id/approve", handle(async (req) => {
   const actor = actorOf(req);
   requireAdmin(actor);

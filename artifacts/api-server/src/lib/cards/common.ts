@@ -223,3 +223,8 @@ export function sqlList(values: readonly (string | number)[]) {
 export async function when<T>(condition: boolean, query: () => PromiseLike<T[]>): Promise<T[]> {
   return condition ? query() : [];
 }
+
+export const STOCK_TYPE_LABELS: Record<string, string> = {
+  RECEIVE: "Nhập kho", TRANSFER_OUT: "Xuất chuyển kho", TRANSFER_IN: "Nhận chuyển kho", RESERVE: "Giữ chỗ", RELEASE: "Bỏ giữ chỗ", ISSUE: "Cấp cho người dùng",
+  RETURN: "Thu hồi về kho", ADJUST: "Điều chỉnh", WRITE_OFF: "Ghi giảm", DESTROY: "Hủy thẻ", STOCKTAKE: "Kiểm kê", MIGRATION: "Chuyển dữ liệu",
+};
