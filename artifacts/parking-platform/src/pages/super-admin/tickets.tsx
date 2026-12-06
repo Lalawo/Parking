@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Ticket, Car, Search, RefreshCw, X, History, UserRound, MapPin, CalendarDays } from "lucide-react";
 import { useAuthStore } from "@/store/auth-store";
+import { IssueMonthlyPassForm, MonthlyPassActions } from "@/components/card-pass/PassManagement";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 function useToken() { const { token } = useAuthStore(); return token; }
@@ -449,6 +450,7 @@ export default function TicketsPage() {
   const [historyRows, setHistoryRows] = useState<Array<{ id: number; action: string; actorUserId: number | null; createdAt: string; details: Record<string, unknown> }>>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
 
@@ -554,7 +556,7 @@ export default function TicketsPage() {
     expiringSoon: 0,
   };
   const pageIntro = role === "super_admin"
-    ? { eyebrow: "CARD & PASS · QUẢN TRỊ TOÀN MẠNG LƯỚI", title: "Danh sách vé tháng", detail: "Tra cứu trạng thái vé và thông tin định danh thẻ. Dữ liệu được lọc theo quyền Super Admin." }
+    ? { eyebrow: "CARD & PASS · QUẢN TRỊ TOÀN MẠNG LƯỚI", title: "Vé tháng & thuê bao", detail: "Cấp mới, gia hạn, tạm khóa, hủy vé tháng, ghi nhận thanh toán và đổi thẻ cho xe tại mọi bãi. Bấm vào một vé để mở hồ sơ và thao tác." }
     : { eyebrow: "CARD & PASS · PHẠM VI ĐỐI TÁC", title: "Vé tháng tại các bãi được giao", detail: "Chỉ xem hồ sơ vé tháng thuộc đối tác và các bãi đã được phân quyền." };
 
   if (loading) return <div className="flex items-center justify-center h-64"><div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" /></div>;
@@ -572,13 +574,8 @@ export default function TicketsPage() {
         </button>
       </div>
 
-      {role === "super_admin" && <>
-        <VehicleCardPortalSettings token={token} />
-        <SensitiveDataAccessSettings token={token} onSaved={(permissions) => {
-          setSensitiveAccess(permissions);
-          if (!permissions.paymentData) setFilterPaymentStatus("all");
-        }} />
-      </>}
+      {role === "super_admin" && token && <IssueMonthlyPassForm token={token} onIssued={(message) => { setNotice(message); void load(true); }} />}
+      {notice && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900"><span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Ẩn thông báo"><X className="h-4 w-4" /></button></div>}
       {loadError && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{loadError}</div>}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" data-testid="card-pass-network-summary">
         {[
@@ -690,7 +687,7 @@ export default function TicketsPage() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">{role === "super_admin" ? "Hồ sơ Card & Pass · Quản trị toàn mạng lưới" : "Hồ sơ Card & Pass · Phạm vi đối tác"}</p>
             <h2 className="mt-1 text-lg font-bold">{selectedTicket.ticketNumber} · {selectedTicket.plateNumber}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">{role === "super_admin" ? "Super Admin quản lý chính sách mạng lưới; thay đổi thông tin và trạng thái thẻ được thực hiện tại Site Admin." : "Chỉ hiển thị hồ sơ và lịch sử thuộc các bãi xe trong phạm vi đối tác được cấp quyền."}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{role === "super_admin" ? "Super Admin có thể gia hạn, khóa, hủy vé, ghi nhận thanh toán và đổi thẻ; mọi thao tác được ghi vào lịch sử." : "Chỉ hiển thị hồ sơ và lịch sử thuộc các bãi xe trong phạm vi đối tác được cấp quyền."}</p>
           </div>
           <button type="button" onClick={() => setSelectedTicket(null)} aria-label="Đóng hồ sơ" className="rounded-lg border p-2 text-muted-foreground hover:bg-background"><X className="h-4 w-4" /></button>
         </header>
@@ -701,7 +698,7 @@ export default function TicketsPage() {
               <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                 <div><dt className="text-xs text-muted-foreground">Chủ xe</dt><dd className="mt-1 font-medium">{role === "super_admin" && !sensitiveAccess.ownerData ? "Không được cấp quyền xem" : selectedTicket.ownerName || "Chưa có thông tin"}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Điện thoại</dt><dd className="mt-1 font-medium">{role === "super_admin" && !sensitiveAccess.ownerData ? "Không được cấp quyền xem" : selectedTicket.ownerPhone || "—"}</dd></div>
-                <div><dt className="text-xs text-muted-foreground">Loại xe</dt><dd className="mt-1 font-medium">{selectedTicket.vehicleType || "—"}</dd></div>
+                <div><dt className="text-xs text-muted-foreground">Loại xe</dt><dd className="mt-1 font-medium">{({ car: "Ô tô", motorbike: "Xe máy", truck: "Xe tải" } as Record<string, string>)[selectedTicket.vehicleType] ?? selectedTicket.vehicleType ?? "—"}</dd></div>
                 <div><dt className="text-xs text-muted-foreground">Khu vực</dt><dd className="mt-1 font-medium">{selectedTicket.zone || "—"}</dd></div>
               </dl>
             </div>
@@ -720,10 +717,15 @@ export default function TicketsPage() {
               <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
                 <div><dt className="text-muted-foreground">Mã thẻ</dt><dd className="mt-1 font-mono">{selectedTicket.cardNumber || "—"}</dd></div>
                 <div><dt className="text-muted-foreground">RFID</dt><dd className="mt-1 font-mono">{selectedTicket.rfid || "—"}</dd></div>
-                <div><dt className="text-muted-foreground">Trạng thái vé</dt><dd className="mt-1 font-semibold">{selectedTicket.membershipStatus || "—"}</dd></div>
-                <div><dt className="text-muted-foreground">Thanh toán</dt><dd className="mt-1 font-semibold">{role === "super_admin" && !sensitiveAccess.paymentData ? "Không được cấp quyền xem" : selectedTicket.paymentStatus || "—"}</dd></div>
+                <div><dt className="text-muted-foreground">Trạng thái vé</dt><dd className="mt-1 font-semibold">{({ active: "Đang hoạt động", suspended: "Tạm khóa", cancelled: "Đã hủy" } as Record<string, string>)[selectedTicket.membershipStatus] ?? selectedTicket.membershipStatus ?? "—"}</dd></div>
+                <div><dt className="text-muted-foreground">Thanh toán</dt><dd className="mt-1 font-semibold">{role === "super_admin" && !sensitiveAccess.paymentData ? "Không được cấp quyền xem" : ({ paid: "Đã thanh toán", pending: "Chờ thanh toán", failed: "Thanh toán lỗi", refunded: "Đã hoàn tiền" } as Record<string, string>)[selectedTicket.paymentStatus] ?? selectedTicket.paymentStatus ?? "—"}</dd></div>
               </dl>
             </div>
+            {role === "super_admin" && token && <div className="rounded-xl border p-4 sm:col-span-2">
+              <p className="mb-3 text-sm font-semibold">Thao tác vé tháng</p>
+              <MonthlyPassActions token={token} pass={selectedTicket} canSeePayment={sensitiveAccess.paymentData} cardStockPath="/vehicle-cards"
+                onChanged={(message) => { setNotice(message); void load(true); }} />
+            </div>}
           </div>
           <div className="rounded-xl border p-4">
             <div className="flex items-center gap-2 text-sm font-semibold"><History className="h-4 w-4 text-primary" />Lịch sử thay đổi</div>
@@ -738,6 +740,9 @@ export default function TicketsPage() {
                           details_changed: "Sửa thông tin",
                           renewed: "Gia hạn",
                           status_changed: "Đổi trạng thái",
+                          card_assigned: "Gán thẻ",
+                          card_unassigned: "Gỡ thẻ",
+                          payment_recorded: "Ghi nhận thanh toán",
                           owner_data_viewed: "Xem dữ liệu chủ xe",
                           payment_data_viewed: "Xem thông tin thanh toán",
                         } as Record<string, string>)[entry.action] ?? entry.action}</p>
@@ -750,6 +755,17 @@ export default function TicketsPage() {
           </div>
         </div>
       </section>}
+      {role === "super_admin" && <details className="rounded-2xl border bg-card p-5" data-testid="card-pass-settings">
+        <summary className="cursor-pointer font-bold">Cài đặt module Card & Pass và quyền xem dữ liệu nhạy cảm</summary>
+        <p className="mt-1 text-xs text-muted-foreground">Bật/tắt module cho từng portal và cấp quyền xem tên, điện thoại chủ xe, phí và thanh toán cho từng tài khoản Super Admin.</p>
+        <div className="mt-4 space-y-4">
+          <VehicleCardPortalSettings token={token} />
+          <SensitiveDataAccessSettings token={token} onSaved={(permissions) => {
+            setSensitiveAccess(permissions);
+            if (!permissions.paymentData) setFilterPaymentStatus("all");
+          }} />
+        </div>
+      </details>}
     </div>
   );
 }

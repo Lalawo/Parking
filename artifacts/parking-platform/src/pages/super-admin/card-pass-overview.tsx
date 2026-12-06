@@ -30,6 +30,16 @@ export default function SuperAdminCardPassOverview() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [stock, setStock] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (mode !== "dashboard" || !token) return;
+    let current = true;
+    void fetch(`${API}/api/tickets/card-pass/cards?page=1`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((body) => { if (current) setStock(body?.summary ?? null); })
+      .catch(() => { if (current) setStock(null); });
+    return () => { current = false; };
+  }, [token, mode, reload]);
 
   useEffect(() => {
     let current = true;
@@ -95,6 +105,14 @@ export default function SuperAdminCardPassOverview() {
         </article>
       </section>
     </>}
+    {!loading && !error && mode === "dashboard" && stock && <section className="rounded-xl border bg-card p-5" data-testid="card-stock-overview">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-bold"><CreditCard className="h-4 w-4 text-primary" />Kho thẻ vật lý</h2>
+        <Link href="/vehicle-cards" className="inline-flex items-center gap-2 text-sm font-semibold text-primary">Mở kho thẻ <ArrowRight className="h-4 w-4" /></Link></div>
+      <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+        {[["Tổng thẻ", stock.total], ["Trong kho tổng", stock.in_stock], ["Đã phân bổ, chưa gán", stock.allocated], ["Đang gán cho vé", stock.assigned], ["Khóa / mất / hỏng", (stock.locked ?? 0) + (stock.lost ?? 0) + (stock.damaged ?? 0)]].map(([label, value]) =>
+          <div key={String(label)} className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold">{value ?? 0}</p></div>)}
+      </div>
+    </section>}
     {!loading && !error && data && mode === "partners" && <>
       <section className="grid gap-3 sm:grid-cols-2"><article className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Building2 className="h-4 w-4" />Đối tác có vé tháng</p><p className="mt-1 text-2xl font-black">{data.partners.length}</p></article><article className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Activity className="h-4 w-4" />Bãi có vé tháng</p><p className="mt-1 text-2xl font-black">{data.lots.length}</p></article></section>
       <section className="grid gap-4 lg:grid-cols-2">

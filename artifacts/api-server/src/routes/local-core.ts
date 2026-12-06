@@ -34,6 +34,7 @@ import {
   usersTable,
   userLocalInstallationsTable,
   ticketsTable,
+  cardPassCardsTable,
 } from "@workspace/db";
 import {
   CreateLocalInstallationProjectBody,
@@ -2386,9 +2387,19 @@ async function recordVerifiedAccessDecision(req: any, res: any) {
   const localDate = `${parts.year}-${parts.month}-${parts.day}`;
   const matchingFingerprint = pass && [pass.cardNumber, pass.rfid].filter(Boolean)
     .some((value) => createHash("sha256").update(String(value).trim().toUpperCase()).digest("hex") === credentialFingerprint.toLowerCase());
-  const allowed = Boolean(matchingFingerprint && pass?.startsAt && pass.startsAt <= localDate && pass.expiresAt && pass.expiresAt >= localDate);
+  const fingerprintOf = (value: string) => createHash("sha256").update(value.trim().toUpperCase()).digest("hex");
+  const blockedCard = pass ? (await db.select().from(cardPassCardsTable).where(and(
+    inArray(cardPassCardsTable.status, ["locked", "lost", "damaged", "retired"]),
+    or(
+      inArray(sql`upper(${cardPassCardsTable.cardNumber})`, [pass.cardNumber, pass.rfid].filter((value): value is string => Boolean(value)).map((value) => value.trim().toUpperCase()).concat("#NONE#")),
+      inArray(sql`upper(coalesce(${cardPassCardsTable.rfid}, ''))`, [pass.cardNumber, pass.rfid].filter((value): value is string => Boolean(value)).map((value) => value.trim().toUpperCase()).concat("#NONE#")),
+    ),
+  ))).find((card) => [card.cardNumber, card.rfid].some((value) => value && fingerprintOf(value) === credentialFingerprint.toLowerCase())) : undefined;
+  const allowed = !blockedCard && Boolean(matchingFingerprint && pass?.startsAt && pass.startsAt <= localDate && pass.expiresAt && pass.expiresAt >= localDate);
   const decision = allowed ? "allow" : "deny";
-  const decisionReason = allowed ? "Pass đang hiệu lực và credential khớp." : "Không có credential hợp lệ đang hiệu lực tại bãi này.";
+  const decisionReason = allowed ? "Pass đang hiệu lực và credential khớp."
+    : blockedCard ? `Thẻ ${blockedCard.cardNumber} đang bị khóa, báo mất, hỏng hoặc đã thu hồi.`
+      : "Không có credential hợp lệ đang hiệu lực tại bãi này.";
   const result = localCoreStore.recordAccessDecision({
     eventId, lotId, laneKey, credentialFingerprint, ...(allowed ? { passId } : {}),
     decision, decisionReason, occurredAt,
