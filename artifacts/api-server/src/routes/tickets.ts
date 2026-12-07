@@ -2,6 +2,10 @@ import { Router } from "express";
 import { entryBlockReason } from "../lib/entry-guards";
 import { randomUUID } from "node:crypto";
 import { db, ticketsTable, parkingLotsTable, partnersTable, vehicleCardPortalAccessTable, vehicleCardSensitiveAccessTable, apiAuditLogsTable, notificationsTable, cardPassPoliciesTable, cardPassRegistrationRequestsTable, cardPassNotificationPreferencesTable, localAccessEventsTable, usersTable, monthlyPassImportBatchesTable, monthlyPassImportRowsTable } from "@workspace/db";
+import { CARD_STATUS_LABELS, CardError } from "../lib/cards/common";
+import { blockedPassCards, passCardProblem, syncPassCards } from "../lib/cards/pass-link";
+import { actorOf as cardActorOf } from "../lib/cards/scope";
+import { scheduleSiteSync } from "../lib/cards/sync";
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import {
   CreateMonthlyPassBody,
@@ -37,6 +41,16 @@ function vietnamDate(date = new Date()): string {
   }).formatToParts(date);
   return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
 }
+
+/** Site Admin manages passes of the own site; Super Admin manages every site. */
+function canManagePasses(req: any): boolean {
+  return req.auth?.role === "super_admin" || (req.auth?.role === "lot_admin" && Boolean(req.auth.parkingLotId));
+}
+function passInManageScope(req: any, lotId: number): boolean {
+  return req.auth?.role === "super_admin" || (req.auth?.role === "lot_admin" && req.auth.parkingLotId === lotId);
+}
+const MANAGE_DENIED = "Chỉ Quản trị bãi (của bãi đó) hoặc Super Admin mới thao tác được vé tháng.";
+const OUT_OF_SCOPE = "Vé tháng này thuộc bãi khác, ngoài phạm vi được cấp.";
 
 function activeMonthlyPassOn(date: string) {
   return and(
@@ -98,7 +112,7 @@ const cardPassFeatureRoutes = [
   /^\/registration-requests(?:\/|$)/,
   /^\/card-pass(?:\/|$)/,
   /^\/monthly(?:\/|$)/,
-  /^\/\d+\/monthly-(?:history|details|renewals|status)(?:\/|$)/,
+  /^\/\d+\/monthly-(?:history|details|renewals|status|payment)(?:\/|$)/,
   /^\/access-(?:lookup|history)(?:\/|$)/,
 ];
 
@@ -1082,6 +1096,10 @@ router.post("/registration-requests/:id/issue", async (req, res): Promise<void> 
         notes: `Issued from registration request ${request.requestCode}`,
         operatorId: req.auth!.userId,
       } as typeof ticketsTable.$inferInsert;
+      const cardProblem = await passCardProblem(tx, {
+        lotId: request.lotId, cardNumber: request.cardNumber, rfid: request.rfid, plateNumber: request.plateNumber, actorRole: req.auth!.role,
+      });
+      if (cardProblem) return { status: 409 as const, error: cardProblem };
       const [ticket] = await tx.insert(ticketsTable).values(ticketValues).returning();
       const [updated] = await tx.update(cardPassRegistrationRequestsTable).set({
         status: "issued",
@@ -1097,6 +1115,8 @@ router.post("/registration-requests/:id/issue", async (req, res): Promise<void> 
         await tx.delete(ticketsTable).where(eq(ticketsTable.id, ticket.id));
         return { status: 409 as const, error: "This request has already been issued." };
       }
+      // Card stock: a registered card typed on the request is issued to the pass holder and linked to the pass.
+      const cardSyncLots = await syncPassCards(tx, cardActorOf(req), ticket);
       await tx.insert(apiAuditLogsTable).values({
         actorUserId: req.auth!.userId,
         action: "card_pass.registration_issued",
@@ -1105,11 +1125,13 @@ router.post("/registration-requests/:id/issue", async (req, res): Promise<void> 
         outcome: JSON.stringify({ requestCode: request.requestCode, ticketId: ticket.id, ticketNumber: ticket.ticketNumber }),
         ipAddress: req.ip ?? null,
       });
-      return { status: 201 as const, request: updated, ticket, alreadyIssued: false };
+      return { status: 201 as const, request: updated, ticket, alreadyIssued: false, cardSyncLots };
     });
     if ("error" in result) { res.status(result.status).json({ error: result.error }); return; }
+    if ("cardSyncLots" in result && result.cardSyncLots) scheduleSiteSync(result.cardSyncLots);
     res.status(result.status).json({ request: result.request, ticket: result.ticket, alreadyIssued: result.alreadyIssued });
   } catch (error) {
+    if (sendCardError(res, error)) return;
     req.log.error({ error, requestId: id }, "Card & Pass registration request issuance failed");
     res.status(500).json({ error: "Could not issue a ticket from this registration request." });
   }
@@ -1192,6 +1214,44 @@ router.patch("/card-pass/policies/:id", async (req, res): Promise<void> => {
   if (!policy) { res.status(404).json({ error: "Policy not found." }); return; }
   await db.insert(apiAuditLogsTable).values({ actorUserId: req.auth.userId, action: "card_pass.policy_updated", resource: "card_pass_policy", resourceId: String(policy.id), outcome: JSON.stringify(parsed.data), ipAddress: req.ip ?? null });
   res.json(policy);
+});
+
+// ---------------------------------------------------------------------------
+// Physical card stock lives in Card & Access Management (routes/cards, docs/specs/11-the-va-quyen-ra-vao).
+// A pass keeps its card number / RFID as text; lib/cards/pass-link keeps the two modules in step:
+// passCardProblem() refuses unusable cards, syncPassCards() issues/links the card and mirrors the pass validity.
+// ---------------------------------------------------------------------------
+/** Card module errors carry their own HTTP status and Vietnamese message. */
+function sendCardError(res: any, error: unknown): boolean {
+  if (!(error instanceof CardError)) return false;
+  res.status(error.status).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
+  return true;
+}
+
+router.post("/:id/monthly-payment", async (req, res): Promise<void> => {
+  if (!canManagePasses(req)) { res.status(403).json({ error: MANAGE_DENIED }); return; }
+  const id = Number(req.params.id);
+  const parsed = z.object({
+    method: z.enum(["cash", "transfer", "card", "qr"]),
+    amount: z.number().min(0).max(1_000_000_000).optional(),
+    reference: z.string().trim().max(80).optional(),
+  }).safeParse(req.body);
+  if (!Number.isSafeInteger(id) || id < 1 || !parsed.success) { res.status(400).json({ error: "Chọn hình thức thanh toán hợp lệ." }); return; }
+  const [ticket] = await db.select().from(ticketsTable).where(eq(ticketsTable.id, id)).limit(1);
+  if (!ticket || ticket.ticketType !== "monthly" || ticket.membershipStatus === null) { res.status(404).json({ error: "Không tìm thấy vé tháng." }); return; }
+  if (!passInManageScope(req, ticket.lotId)) { res.status(403).json({ error: OUT_OF_SCOPE }); return; }
+  if (ticket.membershipStatus === "cancelled") { res.status(409).json({ error: "Vé đã hủy, không ghi nhận thanh toán." }); return; }
+  if (ticket.paymentStatus === "paid") { res.status(409).json({ error: "Kỳ phí hiện tại đã được ghi nhận thanh toán." }); return; }
+  const amount = parsed.data.amount ?? Number(ticket.feeAmount ?? ticket.monthlyFee ?? 0);
+  const [updated] = await db.update(ticketsTable).set({
+    paymentStatus: "paid", paymentMethod: parsed.data.method, feeAmount: amount.toFixed(2),
+  }).where(and(eq(ticketsTable.id, ticket.id), sql`${ticketsTable.paymentStatus} <> 'paid'`)).returning();
+  if (!updated) { res.status(409).json({ error: "Kỳ phí hiện tại vừa được ghi nhận bởi người khác." }); return; }
+  await auditCardPass(req, "payment_recorded", updated, {
+    paymentStatus: "paid", previousPaymentStatus: ticket.paymentStatus, method: parsed.data.method, amount,
+    ...(parsed.data.reference ? { reference: parsed.data.reference } : {}),
+  });
+  res.json(monthlyPassResponse(updated));
 });
 
 async function auditCardPass(req: any, action: string, pass: typeof ticketsTable.$inferSelect, details: Record<string, unknown>) {
@@ -2157,6 +2217,15 @@ router.post("/monthly/import", async (req, res): Promise<void> => {
             : selectedPolicy?.id ?? null,
         }))).returning()
         : [];
+      // Imported passes that carry a registered card: issue/link it when the card can be used; otherwise the pass is
+      // still imported and the gate refuses that card by its status.
+      const cardSyncLots: number[] = [];
+      for (const pass of inserted) {
+        if (!pass.cardNumber && !pass.rfid) continue;
+        const problem = await passCardProblem(tx, { lotId: pass.lotId, cardNumber: pass.cardNumber, rfid: pass.rfid, ticketId: pass.id, plateNumber: pass.plateNumber, actorRole: req.auth!.role });
+        if (problem) { req.log.warn({ ticketNumber: pass.ticketNumber, problem }, "imported pass card not linked"); continue; }
+        cardSyncLots.push(...await syncPassCards(tx, cardActorOf(req), pass));
+      }
       const rejectedRows = evaluated.filter(({ errors }) => errors.length > 0)
         .map(({ value, errors }) => ({
           rowNumber: value.rowNumber,
@@ -2183,8 +2252,10 @@ router.post("/monthly/import", async (req, res): Promise<void> => {
         importedCount: inserted.length,
         importedPasses: inserted.map(monthlyPassResponse),
         rejectedRows,
+        cardSyncLots,
       };
     });
+    if ("cardSyncLots" in result && result.cardSyncLots) scheduleSiteSync(result.cardSyncLots);
     if (result.missingLot) {
       res.status(404).json({ error: "Assigned parking lot not found." });
       return;
@@ -2195,6 +2266,7 @@ router.post("/monthly/import", async (req, res): Promise<void> => {
     }
     res.json(ImportMonthlyPassesResponse.parse(result));
   } catch (err) {
+    if (sendCardError(res, err)) return;
     req.log.error({ err }, "importMonthlyPasses error");
     res.status(500).json({ error: "Could not import monthly passes." });
   }
@@ -2272,11 +2344,16 @@ router.get("/monthly/import-history/:id", async (req, res): Promise<void> => {
 });
 
 router.post("/monthly", async (req, res): Promise<void> => {
-  if (req.auth?.role !== "lot_admin" || !req.auth.parkingLotId) {
-    res.status(403).json({ error: "Only the assigned site administrator can issue monthly passes." });
+  if (!canManagePasses(req)) {
+    res.status(403).json({ error: MANAGE_DENIED });
     return;
   }
-  const parsed = CreateMonthlyPassBody.extend({ policyId: z.number().int().positive().optional() }).safeParse(req.body);
+  const targetLotId = req.auth!.role === "super_admin" ? Number(req.body?.lotId) : req.auth!.parkingLotId!;
+  if (!Number.isSafeInteger(targetLotId) || targetLotId < 1) {
+    res.status(400).json({ error: "Chọn bãi xe để cấp vé tháng." });
+    return;
+  }
+  const parsed = CreateMonthlyPassBody.extend({ policyId: z.number().int().positive().optional(), lotId: z.number().int().positive().optional() }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
@@ -2287,9 +2364,9 @@ router.post("/monthly", async (req, res): Promise<void> => {
   }
   try {
     const [lot] = await db.select({ id: parkingLotsTable.id, partnerId: parkingLotsTable.partnerId })
-      .from(parkingLotsTable).where(eq(parkingLotsTable.id, req.auth.parkingLotId)).limit(1);
+      .from(parkingLotsTable).where(eq(parkingLotsTable.id, targetLotId)).limit(1);
     if (!lot) {
-      res.status(404).json({ error: "Assigned parking lot not found." });
+      res.status(404).json({ error: "Không tìm thấy bãi xe." });
       return;
     }
     const applicablePolicies = (await db.select().from(cardPassPoliciesTable)
@@ -2297,11 +2374,11 @@ router.post("/monthly", async (req, res): Promise<void> => {
       .filter((policy) => policy.allowedLotIds.length === 0 || policy.allowedLotIds.includes(lot.id));
     let selectedPolicy: typeof applicablePolicies[number] | undefined;
     if (applicablePolicies.length > 0 && !parsed.data.policyId) {
-      res.status(400).json({ error: "Select an active card-pass policy before issuing this pass." }); return;
+      res.status(400).json({ error: "Chọn loại vé (chính sách) đang áp dụng trước khi cấp vé." }); return;
     }
     if (parsed.data.policyId) {
       selectedPolicy = applicablePolicies.find((policy) => policy.id === parsed.data.policyId);
-      if (!selectedPolicy) { res.status(400).json({ error: "Selected policy is disabled or not available at this parking lot." }); return; }
+      if (!selectedPolicy) { res.status(400).json({ error: "Loại vé đã chọn đang tắt, khác loại xe hoặc không áp dụng cho bãi này." }); return; }
     }
     const plate = parsed.data.plateNumber.trim().toUpperCase();
     const cardNumber = parsed.data.cardNumber?.trim() || null;
@@ -2335,7 +2412,9 @@ router.post("/monthly", async (req, res): Promise<void> => {
           (!!cardNumber && ticket.cardNumber?.trim().toLocaleUpperCase("en-US") === cardNumber.toLocaleUpperCase("en-US")) ||
           (!!rfid && ticket.rfid?.trim().toLocaleUpperCase("en-US") === rfid.toLocaleUpperCase("en-US"))),
       );
-      if (duplicate) return { error: "An active monthly pass already uses this plate, card, or RFID.", status: 409 as const };
+      if (duplicate) return { error: "Biển số, số thẻ hoặc RFID này đang thuộc một vé tháng còn hiệu lực tại bãi.", status: 409 as const };
+      const cardProblem = await passCardProblem(tx, { lotId: lot.id, cardNumber, rfid, plateNumber: plate, actorRole: req.auth!.role });
+      if (cardProblem) return { error: cardProblem, status: 409 as const };
       const expiresAt = addMonths(startsAt, effectivePolicy?.termMonths ?? parsed.data.months);
       const [ticket] = await tx.insert(ticketsTable).values({
         ticketNumber: generateTicketNumber(),
@@ -2358,9 +2437,11 @@ router.post("/monthly", async (req, res): Promise<void> => {
         membershipStatus: "active",
         cardPassPolicyId: effectivePolicy?.id ?? null,
       }).returning();
-      return { ticket };
+      const cardSyncLots = await syncPassCards(tx, cardActorOf(req), ticket);
+      return { ticket, cardSyncLots };
     });
     if ("error" in issue) { res.status(issue.status ?? 409).json({ error: issue.error }); return; }
+    scheduleSiteSync(issue.cardSyncLots);
     const ticket = issue.ticket;
     await auditCardPass(req, "issued", ticket, {
       fields: ["plateNumber", "cardNumber", "rfid", "startsAt", "expiresAt"],
@@ -2368,14 +2449,15 @@ router.post("/monthly", async (req, res): Promise<void> => {
     });
     res.status(201).json(ListMonthlyPassesResponseItem.parse(monthlyPassResponse(ticket)));
   } catch (err) {
+    if (sendCardError(res, err)) return;
     req.log.error({ err }, "createMonthlyPass error");
-    res.status(500).json({ error: "Could not issue monthly pass." });
+    res.status(500).json({ error: "Không cấp được vé tháng." });
   }
 });
 
 router.patch("/:id/monthly-details", async (req, res): Promise<void> => {
-  if (req.auth?.role !== "lot_admin" || !req.auth.parkingLotId) {
-    res.status(403).json({ error: "Only the assigned site administrator can edit monthly pass details." });
+  if (!canManagePasses(req)) {
+    res.status(403).json({ error: MANAGE_DENIED });
     return;
   }
   const params = UpdateMonthlyPassDetailsParams.safeParse(req.params);
@@ -2395,8 +2477,8 @@ router.patch("/:id/monthly-details", async (req, res): Promise<void> => {
       res.status(404).json({ error: "Monthly pass not found." });
       return;
     }
-    if (ticket.lotId !== req.auth.parkingLotId) {
-      res.status(403).json({ error: "This monthly pass belongs to another parking site." });
+    if (!passInManageScope(req, ticket.lotId)) {
+      res.status(403).json({ error: OUT_OF_SCOPE });
       return;
     }
     if (ticket.ticketType !== "monthly" || ticket.membershipStatus === null) {
@@ -2440,9 +2522,14 @@ router.patch("/:id/monthly-details", async (req, res): Promise<void> => {
     };
     const lotPasses = await db.select().from(ticketsTable).where(eq(ticketsTable.lotId, ticket.lotId));
     if (lotPasses.some((candidate) => matchesActivePassIdentity(candidate, ticket, identity))) {
-      res.status(409).json({ error: "Another active monthly pass at this site already uses this plate, card, or RFID." });
+      res.status(409).json({ error: "Biển số, số thẻ hoặc RFID này đang thuộc một vé tháng khác còn hiệu lực tại bãi." });
       return;
     }
+    const cardProblem = await passCardProblem(db, {
+      lotId: ticket.lotId, cardNumber: identity.cardNumber, rfid: identity.rfid, ticketId: ticket.id, customerId: ticket.customerId,
+      plateNumber: identity.plateNumber, actorRole: req.auth!.role,
+    });
+    if (cardProblem) { res.status(409).json({ error: cardProblem }); return; }
     const expiresAt = relationshipValidUntil && ticket.expiresAt && relationshipValidUntil < ticket.expiresAt
       ? relationshipValidUntil
       : ticket.expiresAt;
@@ -2495,9 +2582,11 @@ router.patch("/:id/monthly-details", async (req, res): Promise<void> => {
       }
       const [updated] = await tx.update(ticketsTable).set(detailsUpdate)
         .where(eq(ticketsTable.id, ticket.id)).returning();
-      return { updated };
+      const cardSyncLots = await syncPassCards(tx, cardActorOf(req), updated);
+      return { updated, cardSyncLots };
     });
     if ("error" in updateResult) { res.status(409).json({ error: updateResult.error }); return; }
+    scheduleSiteSync(updateResult.cardSyncLots);
     const updated = updateResult.updated;
     const auditedFields = [
       "plateNumber", "vehicleType", "ownerName", "ownerPhone", "cardNumber", "rfid", "zone",
@@ -2510,14 +2599,15 @@ router.patch("/:id/monthly-details", async (req, res): Promise<void> => {
     await auditCardPass(req, "details_changed", updated, { changedFields, before, after });
     res.json(UpdateMonthlyPassDetailsResponse.parse(monthlyPassResponse(updated)));
   } catch (err) {
+    if (sendCardError(res, err)) return;
     req.log.error({ err }, "updateMonthlyPassDetails error");
     res.status(500).json({ error: "Could not update monthly pass details." });
   }
 });
 
 router.post("/:id/monthly-renewals", async (req, res): Promise<void> => {
-  if (req.auth?.role !== "lot_admin" || !req.auth.parkingLotId) {
-    res.status(403).json({ error: "Only the assigned site administrator can renew monthly passes." });
+  if (!canManagePasses(req)) {
+    res.status(403).json({ error: MANAGE_DENIED });
     return;
   }
   const params = RenewMonthlyPassParams.safeParse(req.params);
@@ -2540,8 +2630,8 @@ router.post("/:id/monthly-renewals", async (req, res): Promise<void> => {
       res.status(404).json({ error: "Monthly pass not found." });
       return;
     }
-    if (ticket.lotId !== req.auth.parkingLotId) {
-      res.status(403).json({ error: "This monthly pass belongs to another parking site." });
+    if (!passInManageScope(req, ticket.lotId)) {
+      res.status(403).json({ error: OUT_OF_SCOPE });
       return;
     }
     if (ticket.ticketType !== "monthly" || ticket.membershipStatus === null) {
@@ -2549,54 +2639,61 @@ router.post("/:id/monthly-renewals", async (req, res): Promise<void> => {
       return;
     }
     if (ticket.membershipStatus !== "active") {
-      res.status(409).json({ error: "Suspended or cancelled passes cannot be renewed." });
+      res.status(409).json({ error: "Vé đang tạm khóa hoặc đã hủy thì không gia hạn được. Mở khóa vé trước." });
       return;
     }
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
     if (ticket.relationshipValidUntil && ticket.relationshipValidUntil < today) {
-      res.status(409).json({ error: "Employment or residency validity has ended; update the registration before renewing." });
+      res.status(409).json({ error: "Quan hệ nhân viên/cư dân đã hết hiệu lực; cập nhật hồ sơ trước khi gia hạn." });
       return;
     }
     const policy = ticket.cardPassPolicyId
       ? (await db.select().from(cardPassPoliciesTable).where(eq(cardPassPoliciesTable.id, ticket.cardPassPolicyId)).limit(1))[0]
       : undefined;
     if (policy && !policy.enabled) {
-      res.status(409).json({ error: "This pass policy is disabled; contact Super Admin before renewing." }); return;
+      res.status(409).json({ error: "Loại vé của vé này đang bị tắt; liên hệ Super Admin trước khi gia hạn." }); return;
     }
     const renewalBase = ticket.expiresAt && ticket.expiresAt > today ? ticket.expiresAt : today;
     if (policy && ticket.expiresAt && ticket.expiresAt > today) {
       const daysRemaining = Math.ceil((Date.parse(`${ticket.expiresAt}T00:00:00+07:00`) - Date.parse(`${today}T00:00:00+07:00`)) / 86400000);
       if (daysRemaining > policy.renewalWindowDays) {
-        res.status(409).json({ error: `Renewal opens ${policy.renewalWindowDays} days before expiry.` }); return;
+        res.status(409).json({ error: `Chỉ gia hạn được trong vòng ${policy.renewalWindowDays} ngày trước khi hết hạn.` }); return;
       }
     }
     const renewalMonths = policy?.termMonths ?? parsed.data.months;
-    const renewalFee = policy ? Number(policy.monthlyFee) : parsed.data.monthlyFee;
+    // keepFee: renew at the pass's current monthly fee (used by screens that may not show the fee).
+    const renewalFee = policy ? Number(policy.monthlyFee) : req.body?.keepFee === true ? Number(ticket.monthlyFee ?? 0) : parsed.data.monthlyFee;
     const renewedExpiresAt = addMonths(renewalBase, renewalMonths);
     if (ticket.relationshipValidUntil && renewedExpiresAt > ticket.relationshipValidUntil) {
-      res.status(409).json({ error: "Renewal would outlast employment or residency validity; update the relationship first." });
+      res.status(409).json({ error: "Thời hạn mới vượt quá ngày hết hiệu lực nhân viên/cư dân; cập nhật hồ sơ trước." });
       return;
     }
-    const [updated] = await db.update(ticketsTable).set({
-      expiresAt: renewedExpiresAt,
-      monthlyFee: String(renewalFee),
-      feeAmount: String(renewalFee),
-      paymentStatus: "pending",
-    }).where(eq(ticketsTable.id, ticket.id)).returning();
+    const { updated, cardSyncLots } = await db.transaction(async (tx) => {
+      const [row] = await tx.update(ticketsTable).set({
+        expiresAt: renewedExpiresAt,
+        monthlyFee: String(renewalFee),
+        feeAmount: String(renewalFee),
+        paymentStatus: "pending",
+      }).where(eq(ticketsTable.id, ticket.id)).returning();
+      // The linked parking entitlement (and the site's offline snapshot) follows the new expiry.
+      return { updated: row, cardSyncLots: await syncPassCards(tx, cardActorOf(req), row) };
+    });
+    scheduleSiteSync(cardSyncLots);
     await auditCardPass(req, "renewed", updated, {
       previousExpiresAt: ticket.expiresAt, expiresAt: updated.expiresAt,
       paymentStatus: updated.paymentStatus,
     });
     res.json(RenewMonthlyPassResponse.parse(monthlyPassResponse(updated)));
   } catch (err) {
+    if (sendCardError(res, err)) return;
     req.log.error({ err }, "renewMonthlyPass error");
     res.status(500).json({ error: "Could not renew monthly pass." });
   }
 });
 
 router.patch("/:id/monthly-status", async (req, res): Promise<void> => {
-  if (req.auth?.role !== "lot_admin" || !req.auth.parkingLotId) {
-    res.status(403).json({ error: "Only the assigned site administrator can change monthly pass status." });
+  if (!canManagePasses(req)) {
+    res.status(403).json({ error: MANAGE_DENIED });
     return;
   }
   const params = UpdateMonthlyPassStatusParams.safeParse(req.params);
@@ -2615,8 +2712,8 @@ router.patch("/:id/monthly-status", async (req, res): Promise<void> => {
       res.status(404).json({ error: "Monthly pass not found." });
       return;
     }
-    if (ticket.lotId !== req.auth.parkingLotId) {
-      res.status(403).json({ error: "This monthly pass belongs to another parking site." });
+    if (!passInManageScope(req, ticket.lotId)) {
+      res.status(403).json({ error: OUT_OF_SCOPE });
       return;
     }
     if (ticket.ticketType !== "monthly" || ticket.membershipStatus === null) {
@@ -2626,7 +2723,7 @@ router.patch("/:id/monthly-status", async (req, res): Promise<void> => {
     if (parsed.data.membershipStatus === "active" && ticket.membershipStatus !== "active") {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
       if (ticket.relationshipValidUntil && ticket.relationshipValidUntil < today) {
-        res.status(409).json({ error: "Employment or residency validity has ended; update the registration before reactivating." });
+        res.status(409).json({ error: "Quan hệ nhân viên/cư dân đã hết hiệu lực; cập nhật hồ sơ trước khi mở khóa." });
         return;
       }
       const lotPasses = await db.select().from(ticketsTable).where(eq(ticketsTable.lotId, ticket.lotId));
@@ -2635,19 +2732,31 @@ router.patch("/:id/monthly-status", async (req, res): Promise<void> => {
         cardNumber: ticket.cardNumber,
         rfid: ticket.rfid,
       }))) {
-        res.status(409).json({ error: "Another active monthly pass at this site already uses this plate, card, or RFID." });
+        res.status(409).json({ error: "Biển số, số thẻ hoặc RFID này đang thuộc một vé tháng khác còn hiệu lực tại bãi." });
         return;
       }
     }
-    const [updated] = await db.update(ticketsTable).set({
-      membershipStatus: parsed.data.membershipStatus,
-      status: parsed.data.membershipStatus === "cancelled" ? "cancelled" : "active",
-    }).where(eq(ticketsTable.id, ticket.id)).returning();
+    if (ticket.membershipStatus === "cancelled" && parsed.data.membershipStatus !== "cancelled") {
+      res.status(409).json({ error: "Vé đã hủy không mở lại được; hãy cấp vé mới." });
+      return;
+    }
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
+    const { updated, cardSyncLots } = await db.transaction(async (tx) => {
+      const [row] = await tx.update(ticketsTable).set({
+        membershipStatus: parsed.data.membershipStatus,
+        status: parsed.data.membershipStatus === "cancelled" ? "cancelled" : "active",
+      }).where(eq(ticketsTable.id, ticket.id)).returning();
+      // The linked entitlement follows the pass (suspended / active / revoked). The physical card stays with its
+      // holder until it is returned in Card & Access Management; without a valid entitlement the gate refuses it.
+      return { updated: row, cardSyncLots: await syncPassCards(tx, cardActorOf(req), row) };
+    });
+    scheduleSiteSync(cardSyncLots);
     await auditCardPass(req, "status_changed", updated, {
-      previousStatus: ticket.membershipStatus, status: updated.membershipStatus,
+      previousStatus: ticket.membershipStatus, status: updated.membershipStatus, ...(reason ? { reason } : {}),
     });
     res.json(UpdateMonthlyPassStatusResponse.parse(monthlyPassResponse(updated)));
   } catch (err) {
+    if (sendCardError(res, err)) return;
     req.log.error({ err }, "updateMonthlyPassStatus error");
     res.status(500).json({ error: "Could not update monthly pass status." });
   }
@@ -2693,6 +2802,7 @@ router.get("/access-lookup", async (req, res): Promise<void> => {
     const lot = await db.select({ name: parkingLotsTable.name }).from(parkingLotsTable)
       .where(eq(parkingLotsTable.id, req.auth.parkingLotId)).limit(1);
     const today = vietnamDate();
+    const blockedCardFor = await blockedPassCards(db, passes);
     const results = passes.filter((pass) => pass.ticketType === "monthly" && pass.membershipStatus !== null
       && [pass.plateNumber, pass.ticketNumber, pass.cardNumber, pass.rfid]
         .some((value) => value?.trim().toLocaleUpperCase("en-US").includes(query)))
@@ -2706,6 +2816,9 @@ router.get("/access-lookup", async (req, res): Promise<void> => {
         const scopeAllowed = !policy ||
           (policy.allowedLotIds.length === 0 || policy.allowedLotIds.includes(req.auth!.parkingLotId!)) &&
           (policy.allowedZones.length === 0 || !pass.zone || policy.allowedZones.includes(pass.zone));
+        const blockedCard = blockedCardFor(pass);
+        const cardMatchedQuery = blockedCard && [pass.cardNumber, pass.rfid].some((value) => value?.trim().toLocaleUpperCase("en-US").includes(query));
+        if (effectiveStatus === "active" && blockedCard && cardMatchedQuery) effectiveStatus = "card_blocked";
         const allowed = effectiveStatus === "active" && scopeAllowed;
         return {
           id: pass.id,
@@ -2719,7 +2832,7 @@ router.get("/access-lookup", async (req, res): Promise<void> => {
           lotName: lot[0]?.name ?? "Bãi được phân công",
           effectiveStatus,
           allowed,
-          decisionReason: allowed ? "Pass is valid at this site." : !scopeAllowed ? "Pass policy does not allow this site or zone." : effectiveStatus,
+          decisionReason: allowed ? "Vé hợp lệ tại bãi này." : effectiveStatus === "card_blocked" && blockedCard ? `Thẻ ${blockedCard.cardCode} đang "${CARD_STATUS_LABELS[blockedCard.status] ?? blockedCard.status}".` : !scopeAllowed ? "Chính sách vé không cho phép bãi/khu vực này." : effectiveStatus,
         };
       });
     res.setHeader("Cache-Control", "no-store");

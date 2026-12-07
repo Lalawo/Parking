@@ -13,6 +13,7 @@ import { LocalCoreSyncStatus } from "./LocalCoreSyncStatus";
 import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 import { LaneWorkflowDemo } from "@/components/staff/LaneWorkflowDemo";
 import { LaneOperationPanel } from "@/components/lane-operation-panel";
+import { MonthlyPassResult, type MonthlyPassCheck } from "@/components/card-pass/MonthlyPassGateCard";
 import { useAuthStore } from "@/store/auth-store";
 import { QRCodeSVG } from "qrcode.react";
 import { configuredLaneLabel, getAssignedLaneGates, type ConfiguredLaneGate } from "@/store/portal-access";
@@ -50,7 +51,7 @@ type SessionPaymentStatus = {
   amount: number | null;
   updatedAt: string | null;
 };
-type PricingQuote = { sessionId:number; baseAmount:number; discountAmount:number; totalAmount:number; promotionCode:string|null; promotionVersion:number|null; promotionReason:string|null; approvedById:number|null; currency:"VND" };
+type PricingQuote = { sessionId:number; baseAmount:number; discountAmount:number; totalAmount:number; promotionCode:string|null; promotionVersion:number|null; promotionReason:string|null; approvedById:number|null; currency:"VND"; monthlyPass?: MonthlyPassCheck | null };
 type ExitGate = { id: number; name: string; laneKey: string; gateType: "exit" | "both"; deviceId: number };
 type ExitAuthorization = {
   id: number; sessionId: number; laneKey: string; gateId: number; controllerDeviceId: number;
@@ -192,7 +193,9 @@ export default function LotExit() {
         setFee(order.amount);
         if (order.status === "succeeded" && lastPaymentStatus !== "succeeded") {
           setPaymentNotice(order.amount === 0
-            ? pricingQuote?.promotionCode
+            ? pricingQuote?.monthlyPass?.allowed
+              ? `Xe có vé tháng hợp lệ (${pricingQuote.monthlyPass.pass?.ticketNumber ?? ""}); miễn phí, không thu tiền.`
+              : pricingQuote?.promotionCode
               ? `Số dư bằng 0 theo mã ${pricingQuote.promotionCode}; không phát sinh khoản thu.`
               : "Số dư bằng 0 đã được ghi nhận; không phát sinh khoản thu."
             : order.paymentMethod === "cash"
@@ -457,7 +460,9 @@ export default function LotExit() {
       const order = await orderResponse.json() as PaymentOrderView & { error?: string };
       if (!orderResponse.ok || order.status !== "succeeded") throw new Error(order.error ?? "Số dư bằng 0 chưa được ghi nhận.");
       setPaymentOrder(order); setFee(order.amount); setPayMethod(method);
-      setPaymentNotice(pricingQuote?.promotionCode
+      setPaymentNotice(pricingQuote?.monthlyPass?.allowed
+        ? `Đã xác nhận xe vé tháng (${pricingQuote.monthlyPass.pass?.ticketNumber ?? ""}); miễn phí, không thu tiền.`
+        : pricingQuote?.promotionCode
         ? `Đã xác nhận số dư bằng 0 theo mã ${pricingQuote.promotionCode}; không phát sinh khoản thu.`
         : "Đã xác nhận số dư bằng 0; không phát sinh khoản thu.");
     } catch (error) {
@@ -724,6 +729,7 @@ export default function LotExit() {
                       );
                     })}
                   </div>
+                  {pricingQuote?.monthlyPass && <div className="mb-3"><MonthlyPassResult check={pricingQuote.monthlyPass} dark /></div>}
                   <div className="mb-3 rounded-xl border border-white/10 bg-white/5 p-3">
                     <label htmlFor="exit-promotion-code" className="text-xs font-semibold text-white/80">Mã ưu đãi / miễn phí</label>
                     <div className="mt-2 flex gap-2">
@@ -803,7 +809,7 @@ export default function LotExit() {
                       <Button size="sm" disabled className="flex-1">Đang chờ cấu hình thanh toán</Button>
                     ) : pricingQuote?.totalAmount === 0 && paymentOrder?.status !== "succeeded" ? (
                       <Button size="sm" onClick={recordZeroBalance} disabled={paymentBusy || !cloudSessionId} className="flex-1 bg-emerald-700 text-white">
-                        {paymentBusy ? "Đang ghi nhận…" : "Xác nhận không thu tiền"}
+                        {paymentBusy ? "Đang ghi nhận…" : pricingQuote?.monthlyPass?.allowed ? "Xác nhận xe vé tháng (không thu tiền)" : "Xác nhận không thu tiền"}
                       </Button>
                     ) : !pricingQuote || pricingQuote.sessionId !== cloudSessionId ? (
                       <Button size="sm" disabled className="flex-1">{quoteBusy ? "Đang tính phí…" : "Chờ báo giá máy chủ"}</Button>

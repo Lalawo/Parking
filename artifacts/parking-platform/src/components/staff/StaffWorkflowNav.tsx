@@ -1,4 +1,4 @@
-import { Activity, ArrowDownToLine, ArrowUpFromLine, Car, Clock3, LayoutDashboard, ScrollText, Ticket } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowUpFromLine, Car, Clock3, LayoutDashboard, ScanLine, ScrollText, Ticket } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { useAuthStore } from "@/store/auth-store";
@@ -10,6 +10,7 @@ const workflow = [
   { href: "/staff/entry", label: "Xe vào", icon: ArrowDownToLine },
   { href: "/staff/exit", label: "Xe ra", icon: ArrowUpFromLine },
   { href: "/staff/lookup", label: "Tra cứu xe", icon: Car },
+  { href: "/staff/cards/verify", label: "Xác minh thẻ", icon: ScanLine },
   { href: "/vehicle-cards", label: "Thẻ / pass", icon: Ticket },
   { href: "/staff/card-pass/access-history", label: "Lịch sử xác thực", icon: ScrollText },
   { href: "/staff/shifts", label: "Ca & tiền", icon: Clock3 },

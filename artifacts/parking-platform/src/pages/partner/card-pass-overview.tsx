@@ -14,9 +14,9 @@ type Overview = {
 };
 
 const links = [
-  { label: "Tổng quan", href: "/partner/card-pass/overview" },
-  { label: "Danh sách & phân bổ", href: "/vehicle-cards" },
-  { label: "Yêu cầu & phê duyệt", href: "/partner/card-pass/requests" },
+  { label: "Tổng quan vé tháng", href: "/partner/card-pass/overview" },
+  { label: "Kho thẻ và phân bổ", href: "/partner/cards/inventory" },
+  { label: "Yêu cầu đăng ký vé tháng", href: "/partner/card-pass/requests" },
 ];
 
 export default function PartnerCardPassOverview() {
@@ -33,7 +33,8 @@ export default function PartnerCardPassOverview() {
     setError("");
     const params = new URLSearchParams({
       page: "1", pageSize: "100", q: "", status: "all",
-      lotId: "all", partnerId: "all", vehicleType: "all", paymentStatus: "all",
+      // No partnerId: the API scopes a partner to its own sites, and any partnerId other than its own is refused.
+      lotId: "all", vehicleType: "all", paymentStatus: "all",
     });
     void fetch(`${API}/api/tickets/monthly/network?${params}`, {
       headers: { Authorization: `Bearer ${token ?? ""}` }, cache: "no-store",
@@ -54,7 +55,7 @@ export default function PartnerCardPassOverview() {
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[.15em] text-primary">Partner Admin · Card & Pass</p>
-        <h1 className="mt-1 text-2xl font-black">Thẻ & pass tại các bãi được giao</h1>
+        <h1 className="mt-1 text-2xl font-black">Vé tháng tại các bãi được giao</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">Theo dõi số lượng và hạn dùng theo phạm vi đối tác. Thông tin khách hàng, mã credential và thanh toán không hiển thị tại màn hình tổng quan.</p>
       </div>
       <button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-50" data-testid="button-refresh-partner-card-pass">
@@ -84,7 +85,7 @@ export default function PartnerCardPassOverview() {
         <article className="rounded-xl border bg-card p-5">
           <h2 className="font-bold">Theo dõi hạn dùng</h2>
           <p className="mt-2 text-sm text-muted-foreground">{summary?.expiringSoon ?? 0} pass sắp hết hạn trong 7 ngày; {summary?.expired ?? 0} pass đã hết hạn; {summary?.suspended ?? 0} pass tạm ngưng.</p>
-          <Link href="/vehicle-cards" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">Mở danh sách pass <ArrowRight className="h-4 w-4" /></Link>
+          <Link href="/partner/cards/entitlements" className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">Mở quyền gửi xe gắn thẻ <ArrowRight className="h-4 w-4" /></Link>
         </article>
         <article className="rounded-xl border bg-card p-5">
           <h2 className="font-bold">Yêu cầu cần xử lý</h2>

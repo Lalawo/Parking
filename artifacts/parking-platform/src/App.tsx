@@ -134,6 +134,33 @@ const TechnicalWorkspace = lazyPage(() => import("@/pages/tech/technical-workspa
 const TechnicalOfflinePolicies = lazyPage(() => import("@/pages/tech/offline-policies-live"));
 const TechnicalSyncStatus = lazyPage(() => import("@/pages/tech/sync-status-live"));
 const CustomerPortal = lazyPage(() => import("@/pages/customer/customer-portal"));
+const CustomerCardsPage = lazyPage(() => import("@/pages/customer/customer-cards"));
+
+// Card & Access Management: one page per screen, shared by every portal; the API scopes the data.
+const CardDashboardPage = lazyPage(() => import("@/pages/cards/dashboard"));
+const CardCatalogPage = lazyPage(() => import("@/pages/cards/catalog"));
+const CardInventoryPage = lazyPage(() => import("@/pages/cards/inventory"));
+const CardDistributionPage = lazyPage(() => import("@/pages/cards/distribution"));
+const CardIssuancePage = lazyPage(() => import("@/pages/cards/issuance"));
+const CardAssignmentsPage = lazyPage(() => import("@/pages/cards/assignments"));
+const CardEntitlementsPage = lazyPage(() => import("@/pages/cards/entitlements"));
+const CardLifecyclePage = lazyPage(() => import("@/pages/cards/lifecycle"));
+const CardAccessPage = lazyPage(() => import("@/pages/cards/access"));
+const CardFinancePage = lazyPage(() => import("@/pages/cards/finance"));
+const CardAuditPage = lazyPage(() => import("@/pages/cards/audit"));
+const CardReadersPage = lazyPage(() => import("@/pages/cards/readers"));
+const Card360Page = lazyPage(() => import("@/pages/cards/card-360"));
+const CardVerifyPage = lazyPage(() => import("@/pages/cards/verify"));
+const StaffCardEventsPage = lazyPage(() => import("@/pages/cards/staff-events"));
+const CardSyncPage = lazyPage(() => import("@/pages/cards/sync"));
+const CARD_ADMIN_PAGES = {
+  dashboard: CardDashboardPage, catalog: CardCatalogPage, inventory: CardInventoryPage, distribution: CardDistributionPage,
+  issuance: CardIssuancePage, assignments: CardAssignmentsPage, entitlements: CardEntitlementsPage, lifecycle: CardLifecyclePage,
+  access: CardAccessPage, finance: CardFinancePage, audit: CardAuditPage, detail: Card360Page,
+} as const;
+const cardPages = <P extends string>(prefix: P) => Object.fromEntries(
+  Object.entries(CARD_ADMIN_PAGES).map(([page, component]) => [`${prefix}/${page}`, component]),
+) as unknown as { [K in keyof typeof CARD_ADMIN_PAGES as `${P}/${K}`]: ComponentType };
 const SiteConfigurationPage = lazyPage(() => import("@/pages/site-configuration"));
 
 const TESTABLE_PORTAL_ROLES = new Set(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"]);
@@ -217,6 +244,19 @@ const PORTAL_PAGES = {
   "/partner/card-pass/overview": PartnerCardPassOverview,
   "/lot/card-pass/requests": CardPassRequestsPage,
   "/lot/card-pass/access-history": CardPassAccessHistoryPage,
+  // The old site stock page is replaced by the card module's inventory; keep the address for bookmarks.
+  "/lot/card-pass/cards": () => <Redirect to="/lot/cards/inventory" />,
+  ...cardPages("/super-admin/cards"),
+  "/super-admin/cards/readers": CardReadersPage,
+  ...cardPages("/partner/cards"),
+  ...cardPages("/lot/cards"),
+  "/lot/cards/readers": CardReadersPage,
+  "/staff/cards/verify": CardVerifyPage,
+  "/staff/cards/events": StaffCardEventsPage,
+  "/staff/cards/detail": Card360Page,
+  "/tech/cards/readers": CardReadersPage,
+  "/tech/cards/sync": CardSyncPage,
+  "/customer/cards": CustomerCardsPage,
   "/super-admin/subscriptions": SuperAdminSubscriptions,
   "/super-admin/system-logs": SuperAdminSystemLogs,
   "/super-admin/vehicles": SuperAdminVehicles,

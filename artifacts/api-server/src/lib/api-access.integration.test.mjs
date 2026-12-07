@@ -1757,7 +1757,8 @@ test("real HTTP sessions enforce tenant and lot scope and audit denied mutations
       assert.ok(replacementRun.id > crashedRun.id);
       assert.equal(replacementRun.status, "completed");
     } finally {
-      if (crashProcess.exitCode === null) {
+      // A process stopped by a signal keeps exitCode null (signalCode is set); waiting for "exit" again would never resolve.
+      if (crashProcess.exitCode === null && crashProcess.signalCode === null) {
         const workerExit = new Promise((resolve) => crashProcess.once("exit", resolve));
         crashProcess.kill("SIGKILL");
         await workerExit;
@@ -1876,7 +1877,7 @@ test("real HTTP sessions enforce tenant and lot scope and audit denied mutations
       assert.ok(replacementAfterEarlyCrash.id > earlyCrashedRun.id);
       assert.equal(replacementAfterEarlyCrash.status, "completed");
     } finally {
-      if (earlyCrashProcess.exitCode === null) {
+      if (earlyCrashProcess.exitCode === null && earlyCrashProcess.signalCode === null) {
         const earlyWorkerExit = new Promise((resolve) => earlyCrashProcess.once("exit", resolve));
         earlyCrashProcess.kill("SIGKILL");
         await earlyWorkerExit;

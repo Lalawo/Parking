@@ -1,4 +1,4 @@
-import { blacklistBlockReason } from "../lib/entry-guards";
+import { blacklistBlockReason, entryBlockReason } from "../lib/entry-guards";
 import { Router, type Request, type Response } from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, notLike, or, sql } from "drizzle-orm";
@@ -34,6 +34,12 @@ import {
   usersTable,
   userLocalInstallationsTable,
   ticketsTable,
+  cardAccessDecisionsTable,
+  cardAccessEventsTable,
+  cardSyncJobsTable,
+  cardsTable,
+  entitlementCardsTable,
+  parkingEntitlementsTable,
 } from "@workspace/db";
 import {
   CreateLocalInstallationProjectBody,
@@ -76,6 +82,10 @@ import {
   ReceiveLocalCameraPlateEventResponse,
 } from "@workspace/api-zod";
 import { localCoreStore, type LocalEvent } from "../local-core/store";
+import { describeStored, recordAccess } from "../lib/cards/access-engine";
+import { REASON_LABELS } from "../lib/cards/common";
+import { blockedPassCards } from "../lib/cards/pass-link";
+import { generateSyncJob } from "../lib/cards/sync";
 import {
   buildLocalCoreHeartbeatRetentionStatus,
   LOCAL_CORE_HEARTBEAT_RUN_HISTORY_MAX_ROWS,
@@ -506,6 +516,11 @@ router.get("/heartbeat-retention/history", async (req, res): Promise<void> => {
     return;
   }
   const { page, pageSize } = query.data;
+  // OpenAPI declares these as integers but the generated schema only coerces to number: 19.5 must not reach SQL.
+  if (![page, pageSize, query.data.runId ?? 1].every(Number.isSafeInteger)) {
+    res.status(400).json({ error: "Số trang, cỡ trang và mã lượt dọn phải là số nguyên." });
+    return;
+  }
   const runFilter = query.data.runId === undefined
     ? undefined
     : eq(localCoreHeartbeatRetentionRunsTable.id, query.data.runId);
@@ -566,6 +581,25 @@ async function ingestLocalEvent(event: LocalEvent): Promise<{ eventId: string; s
           decision: event.decision, reason: event.decisionReason.slice(0, 240),
           occurredAt: new Date(event.occurredAt),
         });
+        // Card & Access Management keeps one access log for every source (TQ-92): a decision the site made
+        // from its cached snapshot is mirrored as OFFLINE_DECISION. Events the cloud engine already
+        // decided (same eventId) are left untouched.
+        const fingerprint = event.credentialFingerprint.toLowerCase();
+        const [knownCard] = await tx.select({ id: cardsTable.id }).from(cardsTable).where(eq(cardsTable.uidFingerprint, fingerprint)).limit(1);
+        const finalDecision = event.decision === "allow" ? "GRANTED" : "DENIED";
+        const mirrored = await tx.insert(cardAccessEventsTable).values({
+          eventId: event.eventId, source: "LOCAL_CORE", credentialType: "RFID",
+          credentialFingerprint: fingerprint, credentialHint: null, cardId: knownCard?.id ?? null,
+          lotId: event.lotId, laneKey: event.laneKey, direction: /:exit:/i.test(event.laneKey) ? "EXIT" : "ENTRY",
+          operatorUserId: Number.isSafeInteger(event.operatorId) ? event.operatorId : null,
+          finalDecision, finalReasonCode: "OFFLINE_DECISION", occurredAt: new Date(event.occurredAt),
+        }).onConflictDoNothing().returning({ id: cardAccessEventsTable.id });
+        if (mirrored.length) {
+          await tx.insert(cardAccessDecisionsTable).values({
+            eventId: event.eventId, decision: finalDecision, reasonCode: "OFFLINE_DECISION",
+            reasonText: event.decisionReason.slice(0, 500), policyVersion: "local-core", checks: [],
+          });
+        }
       }
     } else reason = "Loại sự kiện không được hỗ trợ.";
     const status = reason ? "conflict" : "accepted";
@@ -1916,16 +1950,126 @@ router.get("/installations/:id/access-rules", async (req, res): Promise<void> =>
     eq(ticketsTable.membershipStatus, "active"),
   ));
   const today = new Date().toISOString().slice(0, 10);
-  const rules = passes.filter((pass) => pass.startsAt && pass.expiresAt && pass.startsAt <= today && pass.expiresAt >= today)
-    .map((pass) => ({
-      passId: pass.id,
-      credentialFingerprints: [pass.cardNumber, pass.rfid].filter((value): value is string => Boolean(value))
-        .map((value) => createHash("sha256").update(value.trim().toUpperCase()).digest("hex")),
-      startsAt: pass.startsAt!, expiresAt: pass.expiresAt!,
-    }));
+  const current = passes.filter((pass) => pass.startsAt && pass.expiresAt && pass.startsAt <= today && pass.expiresAt >= today);
+  // Card & Access Management: a registered card that is locked, lost, damaged, returned, replaced or destroyed
+  // never reaches the site cache, and cards issued for the pass in the card module are added (TQ-65, TQ-91).
+  const blockingCard = await blockedPassCards(db, current);
+  const issued = current.length ? await db.select({ ticketId: parkingEntitlementsTable.ticketId, fingerprint: cardsTable.uidFingerprint })
+    .from(entitlementCardsTable)
+    .innerJoin(parkingEntitlementsTable, eq(parkingEntitlementsTable.id, entitlementCardsTable.entitlementId))
+    .innerJoin(cardsTable, eq(cardsTable.id, entitlementCardsTable.cardId))
+    .where(and(
+      eq(entitlementCardsTable.status, "ACTIVE"), eq(cardsTable.status, "ACTIVE"),
+      inArray(parkingEntitlementsTable.status, ["ACTIVE", "PENDING"]),
+      inArray(parkingEntitlementsTable.ticketId, current.map((pass) => pass.id)),
+    )) : [];
+  const rules = current.map((pass) => ({
+    passId: pass.id,
+    credentialFingerprints: [...new Set([
+      ...(blockingCard(pass) ? [] : [pass.cardNumber, pass.rfid].filter((value): value is string => Boolean(value))
+        .map((value) => createHash("sha256").update(value.trim().toUpperCase()).digest("hex"))),
+      ...issued.filter((row) => row.ticketId === pass.id).map((row) => row.fingerprint),
+    ])],
+    startsAt: pass.startsAt!, expiresAt: pass.expiresAt!,
+  }));
   localCoreStore.cacheAccessRules({ lotId: installation.lotId, rules });
   res.setHeader("Cache-Control", "no-store");
   res.json({ offlineAccessMode: installation.offlineAccessMode, rules });
+});
+
+/**
+ * Card & Access Management, edge synchronisation (TQ-90..92).
+ * A site's Local Core pulls its own versioned credential snapshot. Only fingerprints leave the cloud,
+ * the answer is scoped to the lot of the installation credential, and every delivery restarts the
+ * bounded offline window (valid_until). Revoked credentials travel in the same package.
+ */
+router.get("/sync/card-snapshot", async (req, res): Promise<void> => {
+  const lotId = Number(req.query.lotId);
+  if (!Number.isSafeInteger(lotId) || lotId < 1) {
+    res.status(400).json({ error: "Thiếu mã bãi xe (lotId)." });
+    return;
+  }
+  const installationId = await authorizeLocalInstallationSync(req, res, lotId);
+  if (installationId === undefined) return;
+  const knownVersion = Number(req.query.knownVersion);
+  const knownHash = typeof req.query.knownHash === "string" ? req.query.knownHash.toLowerCase() : null;
+  const result = await generateSyncJob(lotId, { installationId });
+  if (!result) {
+    res.status(404).json({ error: "Không tìm thấy bãi xe." });
+    return;
+  }
+  const now = new Date();
+  const validUntil = new Date(now.getTime() + Math.max(1, result.snapshot.policy.offlineGraceHours) * 3_600_000);
+  const [job] = await db.update(cardSyncJobsTable).set({
+    status: result.job.status === "ACKNOWLEDGED" ? "ACKNOWLEDGED" : "DELIVERED",
+    deliveredAt: now, validUntil, installationId: installationId ?? result.job.installationId,
+  }).where(eq(cardSyncJobsTable.id, result.job.id)).returning();
+  if (installationId !== null) {
+    await db.update(localInstallationsTable).set({ lastSyncAt: now }).where(eq(localInstallationsTable.id, installationId));
+  }
+  res.setHeader("Cache-Control", "no-store");
+  const head = {
+    siteId: lotId, version: job.version, hash: job.snapshotHash, generatedAt: job.generatedAt, validUntil: job.validUntil,
+    serverTime: now, acknowledged: job.status === "ACKNOWLEDGED", policy: result.snapshot.policy,
+    credentialCount: result.snapshot.credentials.length, revokedCount: result.snapshot.revoked.length,
+  };
+  // The site already holds this exact package: only the offline window is extended.
+  if (knownVersion === job.version && knownHash === job.snapshotHash) {
+    res.json({ ...head, unchanged: true });
+    return;
+  }
+  res.json({ ...head, unchanged: false, credentials: result.snapshot.credentials, revoked: result.snapshot.revoked });
+});
+
+router.post("/sync/card-snapshot/ack", async (req, res): Promise<void> => {
+  const { lotId, version, hash, applied, detail } = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof lotId !== "number" || !Number.isSafeInteger(lotId) || lotId < 1 ||
+      typeof version !== "number" || !Number.isSafeInteger(version) || version < 1 ||
+      typeof hash !== "string" || !/^[a-f0-9]{64}$/i.test(hash) ||
+      (applied !== undefined && typeof applied !== "boolean") ||
+      (detail !== undefined && (typeof detail !== "string" || detail.length > 500))) {
+    res.status(400).json({ error: "Xác nhận gói đồng bộ thẻ không hợp lệ." });
+    return;
+  }
+  const installationId = await authorizeLocalInstallationSync(req, res, lotId);
+  if (installationId === undefined) return;
+  const [job] = await db.select().from(cardSyncJobsTable)
+    .where(and(eq(cardSyncJobsTable.lotId, lotId), eq(cardSyncJobsTable.version, version))).limit(1);
+  if (!job) {
+    res.status(404).json({ error: "Không tìm thấy phiên bản gói đồng bộ này." });
+    return;
+  }
+  const [latest] = await db.select({ version: cardSyncJobsTable.version }).from(cardSyncJobsTable)
+    .where(eq(cardSyncJobsTable.lotId, lotId)).orderBy(desc(cardSyncJobsTable.version)).limit(1);
+  const now = new Date();
+  const note = typeof detail === "string" && detail.trim() ? detail.trim().slice(0, 300) : null;
+  if (job.snapshotHash !== hash.toLowerCase() || applied === false) {
+    // The site could not apply the package: the next pull builds a fresh version.
+    if (job.status !== "SUPERSEDED") {
+      await db.update(cardSyncJobsTable).set({
+        status: "FAILED", ackDetail: note ?? (applied === false ? "Local Core báo không áp dụng được gói." : "Mã băm không khớp gói đã phát."),
+      }).where(eq(cardSyncJobsTable.id, job.id));
+    }
+    res.status(applied === false ? 200 : 409).json({
+      acknowledged: false, siteId: lotId, version, latestVersion: latest?.version ?? version,
+      ...(applied === false ? {} : { error: "Mã băm không khớp gói đồng bộ đã phát." }),
+    });
+    return;
+  }
+  if (job.status === "SUPERSEDED") {
+    // An older package was applied after a newer one was generated: keep the trace, ask the site to pull again.
+    await db.update(cardSyncJobsTable).set({ acknowledgedAt: now, ackDetail: note ?? "Đã áp dụng sau khi có phiên bản mới hơn." })
+      .where(eq(cardSyncJobsTable.id, job.id));
+    res.json({ acknowledged: false, superseded: true, siteId: lotId, version, latestVersion: latest?.version ?? version });
+    return;
+  }
+  await db.update(cardSyncJobsTable).set({
+    status: "ACKNOWLEDGED", acknowledgedAt: now, ackDetail: note, installationId: installationId ?? job.installationId,
+  }).where(eq(cardSyncJobsTable.id, job.id));
+  if (installationId !== null) {
+    await db.update(localInstallationsTable).set({ lastSyncAt: now }).where(eq(localInstallationsTable.id, installationId));
+  }
+  res.json({ acknowledged: true, siteId: lotId, version, latestVersion: latest?.version ?? version, acknowledgedAt: now });
 });
 
 router.post("/sync/heartbeat", async (req, res): Promise<void> => {
@@ -2281,8 +2425,44 @@ router.get("/sessions", async (req, res): Promise<void> => {
     res.status(403).json({ error: "Lane assignment violation." });
     return;
   }
+  const entryLaneFilter = laneKey && !/:exit:\d+$/.test(laneKey) ? laneKey : undefined;
+  if (!cloudBase) {
+    // Embedded mode: PostgreSQL is the source of truth for vehicles inside the lot. The local SQLite
+    // file lives in the container and is wiped on every redeploy, so it must not decide the exit queue.
+    const active = await db.select({
+      id: parkingSessionsTable.id, lotId: parkingSessionsTable.lotId, plateNumber: parkingSessionsTable.plateNumber,
+      vehicleType: parkingSessionsTable.vehicleType, zone: parkingSessionsTable.zone, entryTime: parkingSessionsTable.entryTime,
+    }).from(parkingSessionsTable)
+      .where(and(eq(parkingSessionsTable.lotId, lotId), eq(parkingSessionsTable.status, "active")))
+      .orderBy(asc(parkingSessionsTable.entryTime)).limit(1000);
+    const receipts = active.length ? await db.select({
+      localSessionId: localSyncReceiptsTable.localSessionId,
+      cloudSessionId: localSyncReceiptsTable.cloudSessionId,
+    }).from(localSyncReceiptsTable).where(and(
+      eq(localSyncReceiptsTable.lotId, lotId),
+      eq(localSyncReceiptsTable.eventType, "vehicle_entry"),
+      eq(localSyncReceiptsTable.status, "accepted"),
+      inArray(localSyncReceiptsTable.cloudSessionId, active.map((session) => session.id)),
+    )) : [];
+    const localIdByCloud = new Map(receipts.map((receipt) => [receipt.cloudSessionId, receipt.localSessionId]));
+    const onEntryLane = entryLaneFilter
+      ? new Set((localCoreStore.activeSessions(lotId, entryLaneFilter) as Array<{ localSessionId: string }>).map((session) => session.localSessionId))
+      : null;
+    res.json(active
+      .map((session) => ({
+        localSessionId: localIdByCloud.get(session.id) ?? `cloud-${session.id}`,
+        lotId: session.lotId,
+        plateNumber: session.plateNumber,
+        vehicleType: session.vehicleType,
+        zone: session.zone,
+        entryTime: session.entryTime.toISOString(),
+        cloudSessionId: session.id,
+      }))
+      .filter((session) => !onEntryLane || onEntryLane.has(session.localSessionId)));
+    return;
+  }
   // Exit lanes serve every vehicle in the lot, whichever entry lane it used.
-  const sessions = localCoreStore.activeSessions(lotId, laneKey && !/:exit:\d+$/.test(laneKey) ? laneKey : undefined) as Array<{
+  const sessions = localCoreStore.activeSessions(lotId, entryLaneFilter) as Array<{
     localSessionId: string;
     lotId: number;
     plateNumber: string;
@@ -2309,9 +2489,13 @@ router.get("/sessions", async (req, res): Promise<void> => {
     ? (await db.select({ id: parkingSessionsTable.id }).from(parkingSessionsTable)
       .where(and(inArray(parkingSessionsTable.id, cloudSessionIds), sql`${parkingSessionsTable.status} <> 'active'`))).map((row) => row.id)
     : []);
-  // A vehicle whose Cloud session is already settled/closed has left the lot: hide it from the exit queue.
+  // A vehicle whose Cloud session is already settled/closed has left the lot: close it locally
+  // (so the plate can enter again) and hide it from the exit queue.
+  const left = sessions.filter((session) => { const id = cloudIds.get(session.localSessionId); return typeof id === "number" && closedCloudIds.has(id); });
+  localCoreStore.closeSessions(left.map((session) => session.localSessionId));
+  const leftIds = new Set(left.map((session) => session.localSessionId));
   res.json(sessions
-    .filter((session) => { const id = cloudIds.get(session.localSessionId); return !(typeof id === "number" && closedCloudIds.has(id)); })
+    .filter((session) => !leftIds.has(session.localSessionId))
     .map((session) => ({
       ...session,
       cloudSessionId: cloudIds.get(session.localSessionId) ?? null,
@@ -2342,13 +2526,33 @@ router.post("/events/entry", async (req, res): Promise<void> => {
     return;
   }
   try {
-    const blocked = await blacklistBlockReason(lotId, plateNumber).catch(() => null);
-    if (blocked) { res.status(blocked.status).json({ error: blocked.error, code: blocked.code }); return; }
-    const result = localCoreStore.recordEntry({ eventId, lotId, laneKey, plateNumber: plateNumber.trim().toUpperCase(), vehicleType, zone, operatorId, occurredAt });
-    if (!cloudBase) await ingestEmbedded(eventId); // embedded mode: create the Cloud session before answering
-    const synced = cloudBase ? null : localCoreStore.getEvent(eventId);
-    res.status(201).json(synced ? { ...result, syncState: synced.syncState, error: synced.error } : result);
-    if (cloudBase) void syncPending();
+    const plate = plateNumber.trim().toUpperCase();
+    const retry = Boolean(localCoreStore.getEvent(eventId));
+    if (!retry) {
+      // Embedded mode: PostgreSQL decides whether the vehicle is already inside (spec XV-04).
+      const blocked = cloudBase
+        ? await blacklistBlockReason(lotId, plateNumber).catch(() => null)
+        : await entryBlockReason(lotId, plate);
+      if (blocked) { res.status(blocked.status).json({ error: blocked.error, code: blocked.code }); return; }
+      // The vehicle is not inside on the Cloud: any local session still open for this plate is stale
+      // (the vehicle already left), so close it and let the vehicle enter again.
+      if (!cloudBase) localCoreStore.closeSessions(localCoreStore.activeSessionIdsForPlate(lotId, plate));
+    }
+    const result = localCoreStore.recordEntry({ eventId, lotId, laneKey, plateNumber: plate, vehicleType, zone, operatorId, occurredAt });
+    if (cloudBase) {
+      res.status(201).json(result);
+      void syncPending();
+      return;
+    }
+    const ack = await ingestEmbedded(eventId); // embedded mode: create the Cloud session before answering
+    const synced = localCoreStore.getEvent(eventId);
+    if (!ack || ack.status === "conflict") {
+      // Spec XV-05: a vehicle the Cloud did not accept must not linger in the exit queue.
+      localCoreStore.closeSessions([result.localSessionId], "rejected");
+      res.status(409).json({ error: ack?.reason ?? synced?.error ?? "Không tạo được lượt gửi xe trên hệ thống. Vui lòng thử lại.", eventId });
+      return;
+    }
+    res.status(201).json({ ...result, syncState: synced?.syncState ?? result.syncState, error: synced?.error ?? null });
   } catch (error) {
     res.status(409).json({ error: error instanceof Error ? error.message : "Không thể ghi xe vào." });
   }
@@ -2375,25 +2579,73 @@ router.post("/events/access", async (req, res): Promise<void> => {
   }
 });
 
-async function recordVerifiedAccessDecision(req: any, res: any) {
-  const { eventId, lotId, laneKey, credentialFingerprint, passId, occurredAt } = req.body;
-  const [pass] = Number.isSafeInteger(passId) ? await db.select().from(ticketsTable).where(and(
-    eq(ticketsTable.id, passId), eq(ticketsTable.lotId, lotId),
-    eq(ticketsTable.ticketType, "monthly"), eq(ticketsTable.membershipStatus, "active"),
-  )).limit(1) : [];
-  const today = new Intl.DateTimeFormat("en", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-  const parts = Object.fromEntries(today.map(({ type, value }) => [type, value]));
-  const localDate = `${parts.year}-${parts.month}-${parts.day}`;
-  const matchingFingerprint = pass && [pass.cardNumber, pass.rfid].filter(Boolean)
-    .some((value) => createHash("sha256").update(String(value).trim().toUpperCase()).digest("hex") === credentialFingerprint.toLowerCase());
-  const allowed = Boolean(matchingFingerprint && pass?.startsAt && pass.startsAt <= localDate && pass.expiresAt && pass.expiresAt >= localDate);
-  const decision = allowed ? "allow" : "deny";
-  const decisionReason = allowed ? "Pass đang hiệu lực và credential khớp." : "Không có credential hợp lệ đang hiệu lực tại bãi này.";
+/**
+ * A credential scanned at a lane. The decision is never taken from the client: the card access engine
+ * decides (card, status, assignment, entitlement, site, schedule, blacklist) at server time, the same
+ * way /cards/access/verify does, and the result is queued for the site's sync log.
+ */
+async function recordVerifiedAccessDecision(req: Request, res: Response) {
+  const { eventId, lotId, occurredAt } = req.body as { eventId: string; lotId: number; occurredAt?: string };
+  const laneKey = String(req.body.laneKey).trim();
+  const fingerprint = String(req.body.credentialFingerprint).toLowerCase();
+  const sameScan = (lot: number, lane: string | null | undefined, value: string | null | undefined) =>
+    lot === lotId && lane === laneKey && value?.toLowerCase() === fingerprint;
+
+  // Replay of an event that is already queued: return it unchanged, never evaluate twice.
+  const queued = localCoreStore.outboxPayload(eventId);
+  if (queued) {
+    const stored = JSON.parse(queued) as LocalEvent;
+    if (stored.eventType !== "credential_access" || !sameScan(stored.lotId, stored.laneKey, stored.credentialFingerprint)) {
+      res.status(409).json({ error: "Idempotency key đã được dùng cho dữ liệu khác." });
+      return;
+    }
+    res.status(201).json({ ...localCoreStore.getEvent(eventId), decision: stored.decision, decisionReason: stored.decisionReason });
+    return;
+  }
+
+  const outcome = await db.transaction((tx) => recordAccess(tx, {
+    lotId, laneKey, direction: /:exit:/i.test(laneKey) ? "EXIT" : "ENTRY", credentialType: "RFID",
+    credentialFingerprint: fingerprint, eventId, source: "LOCAL_CORE", operatorUserId: req.auth?.userId ?? null,
+  }));
+  let accessDecision: string;
+  let reasonCode: string;
+  let decisionReason: string;
+  let ticketId: number | null = null;
+  if (outcome.duplicate) {
+    // The engine already decided this event (for example the process stopped before the queue write).
+    if (!outcome.stored || !sameScan(outcome.stored.event.lotId, outcome.stored.event.laneKey, outcome.stored.event.credentialFingerprint)) {
+      res.status(409).json({ error: "Idempotency key đã được dùng cho dữ liệu khác." });
+      return;
+    }
+    const engine = outcome.stored.decisions[0];
+    const described = describeStored(outcome.stored);
+    accessDecision = engine?.decision ?? outcome.stored.event.finalDecision;
+    reasonCode = engine?.reasonCode ?? outcome.stored.event.finalReasonCode;
+    decisionReason = described.message || REASON_LABELS[reasonCode] || reasonCode;
+    if (engine?.entitlementId) {
+      const [entitlement] = await db.select({ ticketId: parkingEntitlementsTable.ticketId }).from(parkingEntitlementsTable)
+        .where(eq(parkingEntitlementsTable.id, engine.entitlementId)).limit(1);
+      ticketId = entitlement?.ticketId ?? null;
+    }
+  } else {
+    accessDecision = outcome.evaluation.decision;
+    reasonCode = outcome.evaluation.reasonCode;
+    decisionReason = outcome.evaluation.message;
+    ticketId = outcome.evaluation.entitlement?.ticketId ?? outcome.evaluation.legacyPass?.id ?? null;
+  }
+  const allowed = accessDecision === "GRANTED";
+  // The sync log links a pass only when it belongs to this site (a multi-site entitlement may come from another lot).
+  const [sitePass] = allowed && ticketId ? await db.select({ id: ticketsTable.id }).from(ticketsTable)
+    .where(and(eq(ticketsTable.id, ticketId), eq(ticketsTable.lotId, lotId))).limit(1) : [];
   const result = localCoreStore.recordAccessDecision({
-    eventId, lotId, laneKey, credentialFingerprint, ...(allowed ? { passId } : {}),
-    decision, decisionReason, occurredAt,
+    eventId, lotId, laneKey, credentialFingerprint: fingerprint, ...(sitePass ? { passId: sitePass.id } : {}),
+    decision: allowed ? "allow" : "deny", decisionReason: decisionReason.slice(0, 240),
+    ...(typeof occurredAt === "string" && !Number.isNaN(Date.parse(occurredAt)) ? { occurredAt: new Date(occurredAt).toISOString() } : {}),
   });
-  res.status(201).json(result);
+  res.status(201).json({
+    ...result, decision: allowed ? "allow" : "deny", decisionReason, accessDecision, reasonCode,
+    reasonLabel: REASON_LABELS[reasonCode] ?? reasonCode,
+  });
   void syncPending();
 }
 

@@ -112,7 +112,8 @@ async function resolveAccountAssignments(user: typeof usersTable.$inferSelect) {
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (req.path === "/local-core/sync/batch" || req.path === "/local-core/sync/heartbeat" ||
     req.path === "/local-core/sync/diagnostics" || req.path === "/local-core/agent/poll" ||
-    req.path === "/local-core/agent/report" || req.path === "/local-core/cameras/plate-events") return next();
+    req.path === "/local-core/agent/report" || req.path === "/local-core/cameras/plate-events" ||
+    req.path === "/local-core/sync/card-snapshot" || req.path === "/local-core/sync/card-snapshot/ack") return next();
   const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{40,})$/)?.[1];
   if (!token) return res.status(401).json({ error: "Authentication required." });
   const sessionHash = hashSessionToken(token);
@@ -166,7 +167,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 export async function authorizeApi(req: Request, res: Response, next: NextFunction) {
   if (req.path === "/local-core/sync/batch" || req.path === "/local-core/sync/heartbeat" ||
     req.path === "/local-core/sync/diagnostics" || req.path === "/local-core/agent/poll" ||
-    req.path === "/local-core/agent/report" || req.path === "/local-core/cameras/plate-events") return next();
+    req.path === "/local-core/agent/report" || req.path === "/local-core/cameras/plate-events" ||
+    req.path === "/local-core/sync/card-snapshot" || req.path === "/local-core/sync/card-snapshot/ack") return next();
   const auth = req.auth;
   if (!auth) return res.status(401).json({ error: "Authentication required." });
   if (auth.apiClientId) {

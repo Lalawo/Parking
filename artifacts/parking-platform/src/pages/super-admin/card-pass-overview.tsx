@@ -16,10 +16,12 @@ type NetworkResponse = {
   partners: Array<{ id: number; name: string }>;
 };
 const titles = {
-  dashboard: "Tổng quan thẻ & vé",
-  partners: "Đối tác & bãi xe",
-  fees: "Phí & thanh toán",
+  dashboard: "Tổng quan vé tháng",
+  partners: "Đối tác và bãi có vé tháng",
+  fees: "Phí vé tháng và thanh toán",
 } as const;
+// Physical card stock comes from the Card & Access module (GET /api/cards/dashboard).
+type CardStock = { total: number; byStatus: Record<string, number> };
 
 export default function SuperAdminCardPassOverview() {
   const token = useAuthStore((state) => state.token);
@@ -30,6 +32,16 @@ export default function SuperAdminCardPassOverview() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const [stock, setStock] = useState<CardStock | null>(null);
+  useEffect(() => {
+    if (mode !== "dashboard" || !token) return;
+    let current = true;
+    void fetch(`${API}/api/cards/dashboard`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((body) => { if (current) setStock(body?.cards && typeof body.cards.total === "number" ? { total: body.cards.total, byStatus: body.cards.byStatus ?? {} } : null); })
+      .catch(() => { if (current) setStock(null); });
+    return () => { current = false; };
+  }, [token, mode, reload]);
 
   useEffect(() => {
     let current = true;
@@ -58,7 +70,7 @@ export default function SuperAdminCardPassOverview() {
   return <div className="space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[.15em] text-emerald-700">CARD & PASS · QUẢN TRỊ TOÀN MẠNG LƯỚI</p>
+        <p className="text-xs font-semibold uppercase tracking-[.15em] text-emerald-700">VÉ THÁNG · QUẢN TRỊ TOÀN MẠNG LƯỚI</p>
         <h1 className="mt-1 text-2xl font-black">{title}</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
           {mode === "dashboard" && "Chỉ số vé tháng, trạng thái vòng đời và cảnh báo sắp hết hạn lấy từ sổ vé dùng chung."}
@@ -95,6 +107,14 @@ export default function SuperAdminCardPassOverview() {
         </article>
       </section>
     </>}
+    {!loading && !error && mode === "dashboard" && stock && <section className="rounded-xl border bg-card p-5" data-testid="card-stock-overview">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 font-bold"><CreditCard className="h-4 w-4 text-primary" />Kho thẻ vật lý</h2>
+        <Link href="/super-admin/cards/dashboard" className="inline-flex items-center gap-2 text-sm font-semibold text-primary">Mở module thẻ <ArrowRight className="h-4 w-4" /></Link></div>
+      <div className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+        {[["Tổng thẻ", stock.total], ["Trong kho, sẵn sàng cấp", stock.byStatus.IN_STOCK], ["Đã cấp, chờ kích hoạt", (stock.byStatus.RESERVED ?? 0) + (stock.byStatus.ISSUED ?? 0)], ["Đang sử dụng", stock.byStatus.ACTIVE], ["Khóa / mất / hỏng", (stock.byStatus.SUSPENDED ?? 0) + (stock.byStatus.LOST ?? 0) + (stock.byStatus.DAMAGED ?? 0)]].map(([label, value]) =>
+          <div key={String(label)} className="rounded-lg bg-muted/50 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold">{value ?? 0}</p></div>)}
+      </div>
+    </section>}
     {!loading && !error && data && mode === "partners" && <>
       <section className="grid gap-3 sm:grid-cols-2"><article className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Building2 className="h-4 w-4" />Đối tác có vé tháng</p><p className="mt-1 text-2xl font-black">{data.partners.length}</p></article><article className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-xs text-muted-foreground"><Activity className="h-4 w-4" />Bãi có vé tháng</p><p className="mt-1 text-2xl font-black">{data.lots.length}</p></article></section>
       <section className="grid gap-4 lg:grid-cols-2">

@@ -346,7 +346,7 @@ export default function SuperAdminRoles() {
       ...group,
       items: group.items.filter((item) => {
         if (!item.path || !roleCanOpen(item.path as PortalRoutePath, selectedRole)) return false;
-        return !query || `${item.name} ${item.path}`.toLocaleLowerCase("vi").includes(query);
+        return !query || `${item.name} ${item.hint ?? ""} ${item.folder ?? ""} ${item.path}`.toLocaleLowerCase("vi").includes(query);
       }),
     }))
     .filter((group) => group.items.length > 0), [selectedRole, query]);
@@ -614,9 +614,9 @@ export default function SuperAdminRoles() {
               <h3 className="bg-secondary/30 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h3>
               <ul className="divide-y divide-border/70">
                 {group.items.map((item) => (
-                  <li key={item.path} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                    <span className="text-sm font-medium text-foreground">{item.name}</span>
-                    <code className="text-xs text-muted-foreground">{item.path}</code>
+                  <li key={`${item.path}?${item.query ?? ""}#${item.name}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <span className="text-sm font-medium text-foreground">{item.folder ? `${item.folder} › ${item.name}` : item.name}</span>
+                    <code className="text-xs text-muted-foreground">{item.path}{item.query ? `?${item.query}` : ""}</code>
                   </li>
                 ))}
               </ul>

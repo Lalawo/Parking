@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
-import { Car, ChevronDown, ChevronRight, LogOut, Menu, Search, Shield } from "lucide-react";
+import { Car, ChevronDown, ChevronRight, Folder, LogOut, Menu, Search, Shield } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { getListParkingLotsQueryKey, useListParkingLots } from "@workspace/api-client-react";
 import type { ParkingLotDeploymentMode, UserRole } from "@workspace/api-client-react";
 import { useAuthStore, ROLE_META } from "@/store/auth-store";
 import { canAccessPortalRoute, hasAssignedPortalScope } from "@/store/portal-access";
 import { subscribePortalAccessChanges } from "@/store/portal-access-events";
-import { CARD_PASS_MODULE_PATHS, PORTAL_HOME, PORTAL_NAV_GROUPS } from "@/store/portal-routes";
+import { CARD_PASS_MODULE_PATHS, PORTAL_HOME, PORTAL_NAV_GROUPS, type PortalNavItem } from "@/store/portal-routes";
+import { findActiveMenuEntry, menuItemKey } from "@/store/portal-nav-match";
 import { Button } from "@/components/ui/button";
 import { RefreshButton } from "@/components/layout/RefreshButton";
 
@@ -39,6 +41,29 @@ const DEPLOYMENT_MODE_LABELS: Record<ParkingLotDeploymentMode, string> = {
 };
 
 const CARD_PASS_MODULE_ROUTES = new Set<string>(CARD_PASS_MODULE_PATHS);
+const CUSTOMER_ROLES = new Set<string>(["individual_customer", "business_customer_admin"]);
+const folderKeyOf = (groupLabel: string, folder: string) => `${groupLabel}::${folder}`;
+
+/** Consecutive entries of a group that share a folder are drawn as one collapsible second-level folder. */
+type NavSegment = { kind: "item"; item: PortalNavItem } | { kind: "folder"; name: string; icon: LucideIcon; items: PortalNavItem[] };
+function navSegments(items: PortalNavItem[]): NavSegment[] {
+  const segments: NavSegment[] = [];
+  for (const item of items) {
+    const last = segments[segments.length - 1];
+    if (item.folder && last?.kind === "folder" && last.name === item.folder) last.items.push(item);
+    else if (item.folder) segments.push({ kind: "folder", name: item.folder, icon: item.folderIcon ?? Folder, items: [item] });
+    else segments.push({ kind: "item", item });
+  }
+  return segments;
+}
+
+/** Breadcrumb name of a card page that is reached from inside another page rather than from its own menu entry. */
+const CARD_PAGE_TITLES: Record<string, string> = {
+  dashboard: "Tổng quan thẻ", catalog: "Danh mục và chính sách thẻ", inventory: "Kho thẻ", distribution: "Phân bổ thẻ", issuance: "Cấp thẻ",
+  assignments: "Gán thẻ", entitlements: "Quyền gửi xe và ra vào", lifecycle: "Vòng đời thẻ", access: "Giám sát ra vào", finance: "Phí và tiền cọc",
+  audit: "Báo cáo và nhật ký thẻ", readers: "Đầu đọc thẻ tại làn", detail: "Hồ sơ thẻ (Card 360)", verify: "Xác minh thẻ", events: "Lượt ra vào", sync: "Đồng bộ thẻ",
+};
+const cardPageTitle = (path: string) => CARD_PAGE_TITLES[/^\/(?:super-admin|partner|lot|staff|tech)\/cards\/([a-z]+)$/.exec(path)?.[1] ?? ""];
 
 function normalizeMenuSearchText(value: string) {
   return value.toLocaleLowerCase("vi-VN")
@@ -49,9 +74,7 @@ function normalizeMenuSearchText(value: string) {
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
-  const routeMatchesMenu = (path: string | null | undefined) => Boolean(path && (
-    location === path || (path === "/lot/customers" && ["/lot/vehicles", "/lot/vehicle-history"].includes(location))
-  ));
+  const search = useSearch();
   const { user, logout, token, loginAsTestRole } = useAuthStore();
   const [, setLocation] = useLocation();
   const role = (user?.role || "") as UserRole;
@@ -92,7 +115,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     let active = true;
     if (role === "super_admin") { setParking360Enabled(true); return; }
     setParking360Enabled(false);
-    if (!token) return () => { active = false; };
+    if (!token || CUSTOMER_ROLES.has(role)) return () => { active = false; };
     let latestRequest = 0;
     const refreshAccess = async () => {
       const requestId = ++latestRequest;
@@ -136,7 +159,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     let active = true;
     if (role === "super_admin") { setVehicleCardsEnabled(true); return; }
     setVehicleCardsEnabled(false);
-    if (!token) return () => { active = false; };
+    // Customer and support portals have no Card & Pass switch: their card pages are always theirs to see.
+    if (!token || CUSTOMER_ROLES.has(role) || role === "support_noc") return () => { active = false; };
     let latestRequest = 0;
     const refreshAccess = async () => {
       const requestId = ++latestRequest;
@@ -200,31 +224,51 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       }))
       .filter((group) => group.items.length > 0)
     : [], [user, role, parking360Enabled, vehicleCardsEnabled, disabledFeatureMenuPaths]);
+  // The entry the current URL belongs to (tab-aware, see findActiveMenuEntry).
+  const activeMenuKey = useMemo(() => {
+    const entry = findActiveMenuEntry(groups, location, search);
+    return entry ? menuItemKey(entry.item) : null;
+  }, [groups, location, search]);
+  const routeMatchesMenu = (item: PortalNavItem) => Boolean(item.path) && menuItemKey(item) === activeMenuKey;
+  // Where the current page sits in the menu: its group and, in the Super Admin card tree, its folder. A page with
+  // no matching entry (a tab that has no menu entry of its own) still opens the folder of its page.
+  const activePlace = useMemo(() => {
+    for (const group of groups) {
+      const item = group.items.find((candidate) => candidate.path && menuItemKey(candidate) === activeMenuKey);
+      if (item) return { group: group.label, item, folderKey: item.folder ? folderKeyOf(group.label, item.folder) : null };
+    }
+    for (const group of groups) {
+      const item = group.items.find((candidate) => candidate.path === location);
+      if (item) return { group: group.label, item: null, folderKey: item.folder ? folderKeyOf(group.label, item.folder) : null };
+    }
+    return null;
+  }, [groups, activeMenuKey, location]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
-    const activeGroup = groups.find((group) => group.items.some((item) => item.path === location));
-    return new Set(groups.filter((group) => group.label !== activeGroup?.label).map((group) => group.label));
-  });
+  const [collapsed, setCollapsed] = useState<Set<string>>(() =>
+    new Set(groups.filter((group) => group.label !== activePlace?.group).map((group) => group.label)));
+  const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set(activePlace?.folderKey ? [activePlace.folderKey] : []));
   const previousRole = useRef(role);
+  const activeGroupLabel = activePlace?.group ?? null;
+  const activeFolderKey = activePlace?.folderKey ?? null;
 
   useEffect(() => {
-    const activeGroup = groups.find((group) => group.items.some((item) => item.path === location));
     if (previousRole.current !== role) {
       previousRole.current = role;
-      setCollapsed(new Set(groups.filter((group) => group.label !== activeGroup?.label).map((group) => group.label)));
+      setCollapsed(new Set(groups.filter((group) => group.label !== activeGroupLabel).map((group) => group.label)));
+      setOpenFolders(new Set(activeFolderKey ? [activeFolderKey] : []));
       setSidebarOpen(false);
       setMenuSearch("");
       return;
     }
-    if (!activeGroup) return;
-    setCollapsed((previous) => {
-      if (!previous.has(activeGroup.label)) return previous;
+    if (activeGroupLabel) setCollapsed((previous) => {
+      if (!previous.has(activeGroupLabel)) return previous;
       const next = new Set(previous);
-      next.delete(activeGroup.label);
+      next.delete(activeGroupLabel);
       return next;
     });
-  }, [role, location, groups]);
+    if (activeFolderKey) setOpenFolders((previous) => previous.has(activeFolderKey) ? previous : new Set(previous).add(activeFolderKey));
+  }, [role, location, groups, activeGroupLabel, activeFolderKey]);
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -251,10 +295,13 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     : role === "super_admin"
       ? "input-super-admin-menu-search"
       : `input-${menuSearchRoleId}-menu-search`;
-  const pageName = groups.flatMap(group => group.items).find(item => item.path === location)?.name
+  const activeItem = activePlace?.item ?? null;
+  const pageName = activeItem?.name
     || ({ "/super-admin/lot-approval": "Phê duyệt bãi xe", "/super-admin/partner-approval": "Phê duyệt đối tác", "/super-admin/approvals": "Duyệt hồ sơ" } as Record<string, string>)[location]
+    || cardPageTitle(location)
     || "Trang chức năng";
-  const activeNavGroup = groups.find((group) => group.items.some((item) => item.path === location));
+  const activeNavGroup = groups.find((group) => group.label === activePlace?.group);
+  const activeFolderName = activeItem?.folder ?? null;
   const openTestPortal = async (targetRole: (typeof DEV_TEST_PORTALS)[number]["role"]) => {
     setOpeningTestPortal(targetRole);
     setTestPortalError("");
@@ -269,12 +316,42 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     else next.add(label);
     return next;
   });
+  const toggleFolder = (key: string) => setOpenFolders(current => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const normalizedMenuSearch = normalizeMenuSearchText(menuSearch.trim());
+  // English menu names are also found by their Vietnamese meaning (hint) and by the folder they sit in.
   const menuSearchResults = normalizedMenuSearch
     ? groups.flatMap((group) => group.items
-      .filter((item) => item.path && normalizeMenuSearchText(item.name).includes(normalizedMenuSearch))
-      .map((item) => ({ ...item, groupLabel: group.label })))
+      .filter((item) => item.path && normalizeMenuSearchText([item.name, item.hint, item.folder].filter(Boolean).join(" ")).includes(normalizedMenuSearch))
+      .map((item) => ({ ...item, groupLabel: item.folder ? `${group.label} › ${item.folder}` : group.label })))
     : [];
+  const renderNavLink = (item: PortalNavItem, nested: boolean) => {
+    const active = routeMatchesMenu(item);
+    const Icon = item.icon;
+    if (!item.path) return <div key={item.name}
+      aria-disabled="true"
+      title={item.status}
+      className="flex min-h-[38px] cursor-not-allowed items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-[12px] leading-[1.3] text-[#77908f]/75">
+      <Icon className="h-[15px] w-[15px] shrink-0 text-[#6d8684]" />
+      <span title={item.name} className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
+      <span className="max-w-[74px] shrink-0 rounded border border-[#3b4846] bg-[#1b2929] px-1 py-0.5 text-right text-[8px] leading-tight text-[#a0a9a1]">{item.status}</span>
+    </div>;
+    const href = `${item.path}${item.query ? `?${item.query}` : ""}`;
+    return <Link key={menuItemKey(item)} href={href} onClick={() => { setSidebarOpen(false); setMenuSearch(""); }}
+      data-testid={`link-nav-${item.path.replaceAll("/", "-").replace(/^-/, "")}-${item.query ?? ""}`}
+      aria-current={active ? "page" : undefined}
+      title={item.hint ? `${item.name} · ${item.hint}` : item.name}
+      className={`group relative flex ${nested ? "min-h-[34px]" : "min-h-[38px]"} items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[12px] leading-[1.3] transition-[background-color,border-color,color,transform] duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] active:translate-y-px ${active ? "border-[#3a625a] bg-[#213b39] font-bold text-[#d3f0e5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]" : "border-transparent font-medium text-[#a4b7b4] hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec]"}`}>
+      {active && <span className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r-full bg-[#a6ddc8]" />}
+      <Icon className={`${nested ? "h-[14px] w-[14px]" : "h-[15px] w-[15px]"} shrink-0 transition-colors ${active ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={active ? 2.2 : 1.8} />
+      <span className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
+      {active && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#a6ddc8]" />}
+    </Link>;
+  };
 
   return (
     <div className="flex h-[100dvh] min-h-0 w-full overflow-hidden bg-background font-sans text-foreground">
@@ -362,7 +439,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             menuSearchResults.length ? <div className="space-y-1" role="list" aria-label="Kết quả tìm trang">
               {menuSearchResults.map((item) => {
                 const Icon = item.icon;
-                const active = location === item.path;
+                const active = routeMatchesMenu(item);
                 const href = `${item.path!}${item.query ? `?${item.query}` : ""}`;
                 return <Link
                   key={`${item.name}-${item.path}-${item.query ?? ""}`}
@@ -385,7 +462,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             </p>
           ) : groups.map(group => {
             const isCollapsed = collapsed.has(group.label);
-            const isActive = group.items.some(item => routeMatchesMenu(item.path));
+            const isActive = group.items.some(item => routeMatchesMenu(item));
             const groupId = `nav-items-${role}-${groups.indexOf(group)}`;
             return <section key={group.label} className="mb-1.5" data-testid={`nav-group-${role}-${group.label}`}>
               <button type="button" onClick={() => toggleGroup(group.label)} aria-expanded={!isCollapsed} aria-controls={groupId}
@@ -399,27 +476,26 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                 {!isCollapsed && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.17, ease: "easeOut" }} className="overflow-hidden">
                   <div id={groupId} className="space-y-0.5 pb-1">
-                    {group.items.map(item => {
-                      const active = routeMatchesMenu(item.path);
-                      const Icon = item.icon;
-                      if (!item.path) return <div key={item.name}
-                        aria-disabled="true"
-                        title={item.status}
-                        className="flex min-h-[38px] cursor-not-allowed items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-[12px] leading-[1.3] text-[#77908f]/75">
-                        <Icon className="h-[15px] w-[15px] shrink-0 text-[#6d8684]" />
-                         <span title={item.name} className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
-                        <span className="max-w-[74px] shrink-0 rounded border border-[#3b4846] bg-[#1b2929] px-1 py-0.5 text-right text-[8px] leading-tight text-[#a0a9a1]">{item.status}</span>
+                    {navSegments(group.items).map((segment) => {
+                      if (segment.kind === "item") return renderNavLink(segment.item, false);
+                      const folderKey = folderKeyOf(group.label, segment.name);
+                      const open = openFolders.has(folderKey);
+                      const folderActive = folderKey === activeFolderKey;
+                      const FolderIcon = segment.icon;
+                      const folderId = `nav-folder-${role}-${groups.indexOf(group)}-${segment.name.replace(/[^A-Za-z0-9]+/g, "-")}`;
+                      return <div key={folderKey} data-testid={`nav-folder-${segment.name}`}>
+                        <button type="button" onClick={() => toggleFolder(folderKey)} aria-expanded={open} aria-controls={folderId}
+                          data-testid={`button-toggle-folder-${segment.name}`}
+                          className={`group flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[12px] leading-[1.3] transition-colors duration-150 hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${folderActive ? "font-bold text-[#d3f0e5]" : "font-medium text-[#a4b7b4]"}`}>
+                          <FolderIcon className={`h-[15px] w-[15px] shrink-0 ${folderActive ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={folderActive ? 2.2 : 1.8} />
+                          <span className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{segment.name}</span>
+                          <span className="shrink-0 text-[10px] tabular-nums text-[#78918f]">{segment.items.length}</span>
+                          <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-[#78918f] transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
+                        </button>
+                        {open && <div id={folderId} role="group" aria-label={segment.name} className="mb-1 ml-[17px] space-y-0.5 border-l border-[#2a4546] pl-2">
+                          {segment.items.map((item) => renderNavLink(item, true))}
+                        </div>}
                       </div>;
-                      const href = `${item.path}${item.query ? `?${item.query}` : ""}`;
-                      return <Link key={`${item.name}-${item.path}-${item.query ?? ""}`} href={href} onClick={() => { setSidebarOpen(false); setMenuSearch(""); }}
-                        data-testid={`link-nav-${item.path.replaceAll("/", "-").replace(/^-/, "")}-${item.query ?? ""}`}
-                        aria-current={active ? "page" : undefined}
-                        className={`group relative flex min-h-[38px] items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[12px] leading-[1.3] transition-[background-color,border-color,color,transform] duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] active:translate-y-px ${active ? "border-[#3a625a] bg-[#213b39] font-bold text-[#d3f0e5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]" : "border-transparent font-medium text-[#a4b7b4] hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec]"}`}>
-                        {active && <span className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r-full bg-[#a6ddc8]" />}
-                        <Icon className={`h-[15px] w-[15px] shrink-0 transition-colors ${active ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={active ? 2.2 : 1.8} />
-                         <span title={item.name} className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
-                        {active && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#a6ddc8]" />}
-                      </Link>;
                     })}
                   </div>
                 </motion.div>}
@@ -451,6 +527,10 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               {(role === "super_admin" || role === "lot_admin" || role === "partner_admin") && activeNavGroup && <>
                 <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                 <span className="max-w-[150px] truncate font-medium text-muted-foreground" data-testid="text-breadcrumb-section">{activeNavGroup.label}</span>
+              </>}
+              {activeFolderName && <>
+                <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
+                <span className="max-w-[150px] truncate font-medium text-muted-foreground" data-testid="text-breadcrumb-folder">{activeFolderName}</span>
               </>}
               {!isLotAdmin && <>
                 <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />

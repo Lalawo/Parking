@@ -84,6 +84,11 @@ function apiPrefixesForPaths(paths: string[]) {
       protectedApiPrefixes.add("/platform-admin");
       continue;
     }
+    // Card & Access Management pages all read the /cards API (segment names such as "dashboard" would mislead).
+    if (/^\/(super-admin|partner|lot|staff|tech)\/cards\//.test(path)) {
+      prefixes.add("/cards");
+      continue;
+    }
     const parts = path.split("/").filter(Boolean);
     const exact = API_BY_PATH[path] ?? (path.includes("/card-pass/requests") ? ["/tickets"] : undefined);
     const mapped = exact ?? [...parts].reverse().map((part) => API_BY_SEGMENT[part]).find(Boolean);
