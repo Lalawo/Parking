@@ -1,0 +1,55 @@
+# Gắn camera nhận diện biển số & barie vào làn (12/2026)
+
+Mục tiêu: gắn thiết bị vào làn với ít thông tin nhất, không phải điền form dài.
+
+## Ở đâu
+
+| Vai trò | Đường dẫn |
+|---|---|
+| Quản lý bãi | 08 · Bãi xe, làn & thiết bị → **Gắn camera & barie vào làn** (`/lot/local/lane-mapping`) |
+| Super Admin | 03 · Bãi xe, địa bàn & quy hoạch → **Gắn camera & barie vào làn** (`/super-admin/lane-equipment`) |
+| Kỹ thuật | 03 · Device Configuration → **Gắn camera & barie vào làn** (`/tech/lane-equipment`) |
+
+Mỗi làn (đã tạo theo số làn trong “Cấu hình bãi”) là một thẻ gồm: camera biển số, camera toàn cảnh (không bắt buộc), barie.
+
+## Gắn camera (1 ô duy nhất)
+
+1. Dán link camera (`rtsp://…` hoặc `http://…`) **hoặc** chỉ nhập `tài khoản:mật khẩu@IP`, ví dụ `admin:Abc123@192.168.1.64`.
+2. Bấm **Gắn camera**. Khi chỉ nhập IP, hệ thống thử các đường dẫn phổ biến (Hikvision/HiLook, Dahua/KBVision/Imou, chuẩn chung) và giữ đường dẫn có hình.
+3. Chép **Link để camera gửi biển số** và dán vào mục “Máy chủ nhận sự kiện / HTTP push / Alarm server” trong trang cài đặt của camera.
+
+Từ đó, khi camera đọc được biển số, màn hình **Xe vào** tự điền biển số (nhân viên vẫn bấm “Đúng xe”), màn hình **Xe ra** tự tra phiên xe. Mật khẩu camera không bao giờ hiện lại trên màn hình.
+
+Link gửi biển số nhận được JSON (`plateNumber`, `licensePlate`, `plate`… ở bất kỳ cấp nào), form, XML (ví dụ sự kiện ANPR của Hikvision, kể cả dạng multipart). Cùng một biển số gửi lặp trong 15 giây được bỏ qua. Biển số được lưu vào nhật ký ANPR (`lpr_logs`), xem được ở màn hình sự kiện ANPR.
+
+Lưu ý:
+- Máy chủ chỉ xem được hình nếu camera truy cập được từ Internet (mở cổng/NAT hoặc VPN). Nếu không, camera vẫn được gắn và vẫn gửi biển số lên bình thường; chỉ ô xem hình trực tiếp báo “Chưa thấy hình”.
+- Hệ thống không tự đọc biển số từ video; camera phải có chức năng nhận diện biển số (ANPR/LPR) và gửi sự kiện.
+
+## Gắn barie (2 danh sách)
+
+- **Loại barie**: cần thẳng, cần gập, cần hàng rào, làn xe máy, cổng trượt, trụ chặn.
+- **Cách mở**: camera mở bằng relay, bộ điều khiển qua mạng (chỉ khi này mới cần nhập IP), máy tính tại bãi (RS485/USB), mở tay.
+
+Barie được lưu là thiết bị loại `barrier` gắn với cổng của làn (làn ra vốn đã có barie “vận hành thủ công” thì được cập nhật, không tạo mới). Đây là thông tin cấu hình; lệnh mở barie vẫn theo quy trình xác nhận hiện có, phần mềm chưa gửi lệnh điều khiển tới phần cứng.
+
+## API
+
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| GET | `/api/lane-equipment?lotId=` | Danh sách làn + thiết bị đã gắn, danh mục barie |
+| PUT | `/api/lane-equipment/:gateId/camera` | `{ address, kind?: "anpr" \| "overview" }` |
+| DELETE | `/api/lane-equipment/:gateId/camera?kind=` | Gỡ camera, giữ lịch sử |
+| PUT | `/api/lane-equipment/:gateId/barrier` | `{ kind, openMethod, address? }` |
+| GET | `/api/lane-equipment/lane-plate?lotId=&laneKey=` | Biển số mới nhất (90 giây) của làn, cho màn hình làn |
+| POST | `/api/lane-equipment/plate/:cameraId/:key` | Camera gửi biển số, không cần đăng nhập; `key` là HMAC theo `SESSION_SECRET` |
+
+Quyền: gắn thiết bị cho Super Admin, Đối tác, Quản lý bãi, Kỹ thuật (theo phạm vi bãi); xem biển số tại làn cho nhân viên đúng làn được giao.
+
+Ảnh Docker cài thêm `ffmpeg` (dùng cho xem hình trực tiếp và kiểm tra camera khi gắn).
+
+## Đã kiểm thử
+
+- Đơn vị: `src/lib/lane-equipment.test.mjs` (đọc địa chỉ, ẩn mật khẩu, khóa link, đọc biển số JSON/XML/form/multipart); `test:security` 26/26.
+- `tsc --noEmit` API và web sạch; build web thành công.
+- Chạy thật với PostgreSQL + dữ liệu mẫu: gắn camera (link có hình → “Đang kết nối”; IP không tới được → tự dò đường dẫn Hikvision, báo “Chưa thấy hình”), gửi biển số JSON và XML Hikvision, link sai bị 401, quản lý bãi khác bị 403; trình duyệt: màn hình Xe vào hiện hình trực tiếp và tự điền biển số do camera gửi.

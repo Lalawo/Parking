@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { motion, AnimatePresence } from "framer-motion";
 import { format, differenceInMinutes } from "date-fns";
@@ -279,6 +279,16 @@ export default function LotExit() {
     setFee(0);
     setPhase("found");
   }, [activeVehicles]);
+
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const doScanRef = useRef(doScan);
+  doScanRef.current = doScan;
+  // A plate sent by the lane camera starts the session lookup, unless a vehicle is already being handled.
+  const onCameraPlate = useCallback((plateNumber: string) => {
+    if (phaseRef.current !== "idle" && phaseRef.current !== "notfound") return;
+    doScanRef.current(plateNumber);
+  }, []);
 
   const refreshPricingQuote = async (sessionId: number | null, rawCode = promotionCode) => {
     if (!token || !sessionId) {
@@ -668,6 +678,7 @@ export default function LotExit() {
           busy={false}
           onPlateNumberChange={setPlate}
           onConfirmVehicle={confirmVehicle}
+          onPlateDetected={onCameraPlate}
           onRejectVehicle={() => {
             // Rejecting an ANPR result abandons this lookup; never carry its
             // session, quote, or authorization into the next vehicle check.

@@ -41,6 +41,9 @@ RUN pnpm --filter @workspace/db deploy --legacy /out/db \
 # ---------- Runtime stage: bundled API, static portal, schema tool ----------
 FROM node:24-alpine
 
+# ffmpeg: live lane camera video and the check run when a camera is attached to a lane.
+RUN apk add --no-cache ffmpeg
+
 WORKDIR /app
 
 COPY --from=build /app/artifacts/api-server/dist ./artifacts/api-server/dist

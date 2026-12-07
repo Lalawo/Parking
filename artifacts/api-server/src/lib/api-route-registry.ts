@@ -2,6 +2,7 @@
 export const API_ROUTE_MOUNTS = {
   auth: "/auth",
   cameraStreams: "/camera-streams",
+  laneEquipment: "/lane-equipment",
   publicPaymentOrders: "/payment-orders/public",
   users: "/users",
   departments: "/departments",

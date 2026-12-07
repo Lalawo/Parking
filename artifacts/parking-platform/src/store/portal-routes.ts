@@ -23,6 +23,7 @@ export const PORTAL_ROUTE_ACCESS = {
   "/super-admin/operating-hours": ["super_admin"],
   "/super-admin/lot-templates": ["super_admin"],
   "/super-admin/site-configuration": ["super_admin"],
+  "/super-admin/lane-equipment": ["super_admin"],
   "/super-admin/portfolio-map": ["super_admin"],
   "/super-admin/staff": ["super_admin"],
   "/super-admin/devices": ["super_admin"],
@@ -188,6 +189,7 @@ export const PORTAL_ROUTE_ACCESS = {
   "/tech/operations-center": ["technical_admin"],
   "/tech/installations": ["technical_admin"],
   "/tech/devices": ["technical_admin"],
+  "/tech/lane-equipment": ["technical_admin"],
   "/tech/lot-setup": ["technical_admin"],
   "/tech/monitoring": ["technical_admin"],
   "/tech/partners": ["technical_admin"],
@@ -461,6 +463,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     superAdminLink("Giờ hoạt động bãi xe", "/super-admin/operating-hours", Clock3),
     superAdminLink("Khu vực & sơ đồ bãi", "/super-admin/zones", Layers),
     superAdminLink("Cấu hình bãi (chọn nhanh)", "/super-admin/site-configuration", Settings),
+    superAdminLink("Gắn camera & barie vào làn", "/super-admin/lane-equipment", Camera),
     superAdminLink("Mẫu cấu hình theo Parking Mode", "/super-admin/lot-templates", Layers),
   ] },
   { label: "04 · Danh mục & biểu giá", items: [
@@ -584,7 +587,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
 export const SUPER_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey: string; paths: PortalRoutePath[] }> = [
   { label: "01 · Dashboard", configKey: "portal.super_admin.01-dashboard", paths: ["/super-admin/dashboard", "/super-admin/operations-center"] },
   { label: "02 · Organizations & Tenants", configKey: "portal.super_admin.02-organizations-tenants", paths: ["/super-admin/partners", "/super-admin/subscriptions", "/super-admin/organization-site-roles"] },
-  { label: "03 · Parking Network", configKey: "portal.super_admin.03-parking-network", paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/lot-templates", "/super-admin/site-configuration", "/super-admin/portfolio-map"] },
+  { label: "03 · Parking Network", configKey: "portal.super_admin.03-parking-network", paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/lot-templates", "/super-admin/site-configuration", "/super-admin/lane-equipment", "/super-admin/portfolio-map"] },
   { label: "04 · Global Business Catalog", configKey: "portal.super_admin.04-global-business-catalog", paths: ["/super-admin/vehicles", "/super-admin/pricing"] },
   { label: "05 · Card & Pass — Quản trị toàn mạng lưới", configKey: "portal.super_admin.05-card-pass-quan-tri-toan-mang-luoi", paths: ["/super-admin/card-pass/dashboard", "/super-admin/tickets", "/super-admin/card-pass/catalog", "/super-admin/card-pass/policies", "/super-admin/card-pass/requests", "/super-admin/card-pass/access-history", "/super-admin/card-pass/partners-sites", "/super-admin/card-pass/fees", "/vehicle-cards", "/super-admin/cards/dashboard", "/super-admin/cards/catalog", "/super-admin/cards/inventory", "/super-admin/cards/distribution", "/super-admin/cards/issuance", "/super-admin/cards/assignments", "/super-admin/cards/entitlements", "/super-admin/cards/lifecycle", "/super-admin/cards/access", "/super-admin/cards/finance", "/super-admin/cards/audit", "/super-admin/cards/readers", "/super-admin/cards/detail"] },
   { label: "06 · Payment & Financial Governance", configKey: "portal.super_admin.06-payment-financial-governance", paths: ["/super-admin/transactions", "/super-admin/payment-providers", "/super-admin/financial", "/super-admin/financial/adjustments"] },
@@ -631,7 +634,7 @@ export const STAFF_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey: strin
 export const TECHNICAL_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey: string; paths: PortalRoutePath[] }> = [
   { label: "01 · Node Registration & Site Binding", configKey: "portal.technical_admin.01-node-registration-site-binding", paths: ["/tech/dashboard", "/tech/installations"] },
   { label: "02 · Network & Service Health", configKey: "portal.technical_admin.02-network-service-health", paths: ["/tech/operations-center", "/tech/monitoring", "/tech/network-checks"] },
-  { label: "03 · Lane & Device Setup", configKey: "portal.technical_admin.03-lane-device-setup", paths: ["/tech/devices", "/tech/lot-setup", "/tech/partners", "/tech/cards/readers"] },
+  { label: "03 · Lane & Device Setup", configKey: "portal.technical_admin.03-lane-device-setup", paths: ["/tech/devices", "/tech/lane-equipment", "/tech/lot-setup", "/tech/partners", "/tech/cards/readers"] },
   { label: "04 · Cloud Sync & Offline Recovery", configKey: "portal.technical_admin.04-cloud-sync-offline-recovery", paths: ["/tech/credential-sync", "/tech/sync-status", "/tech/offline-policies", "/tech/cards/sync"] },
   { label: "05 · Software Maintenance", configKey: "portal.technical_admin.05-software-maintenance", paths: ["/tech/upgrades", "/tech/maintenance"] },
   { label: "06 · Diagnostics & Logs", configKey: "portal.technical_admin.06-diagnostics-logs", paths: ["/tech/diagnostics", "/tech/logs", "/support/requests"] },
@@ -756,7 +759,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Sơ đồ làn vào/ra", path: "/lot/lane-topology", icon: ArrowDownToLine },
       { name: "Danh mục thiết bị", path: "/lot/local/devices", icon: Radio },
       { name: "Kết nối thiết bị", path: "/lot/local/device-connections", icon: Wrench },
-      { name: "Gán thiết bị vào làn", path: "/lot/local/lane-mapping", icon: Map },
+      { name: "Gắn camera & barie vào làn", path: "/lot/local/lane-mapping", icon: Camera },
       { name: "Đầu đọc thẻ tại làn", path: "/lot/cards/readers", icon: ScanLine, hint: "Card readers" },
     ] },
     { label: "09 · Nhân sự & quyền", items: [
@@ -823,6 +826,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     ] },
     { label: "03 · Device Configuration", items: [
       { name: "Site & Device Setup", path: "/tech/lot-setup", icon: Settings },
+      { name: "Gắn camera & barie vào làn", path: "/tech/lane-equipment", icon: Camera },
       { name: "Đầu đọc thẻ tại làn", path: "/tech/cards/readers", icon: ScanLine },
     ] },
     { label: "04 · Technical Assignment", items: [
