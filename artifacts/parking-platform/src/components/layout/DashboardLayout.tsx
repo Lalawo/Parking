@@ -331,7 +331,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     : [];
   // Short horizontal branch from the parent's vertical guide line to an entry, so the menu reads as a tree.
   const treeBranch = (nested: boolean, active = false) => <span aria-hidden="true"
-    className={`pointer-events-none absolute top-1/2 h-px ${nested ? "-left-[9px] w-[7px]" : "-left-[7px] w-[5px]"} ${active ? "bg-[#6fae9a]" : "bg-[#2c4a4d]"}`} />;
+    className={`pointer-events-none absolute top-1/2 h-px -left-[13px] w-[10px] ${active ? "bg-[#6fae9a]" : "bg-[#2f4f53]"}`} />;
   const renderNavLink = (item: PortalNavItem, nested: boolean) => {
     const active = routeMatchesMenu(item);
     const Icon = item.icon;
@@ -480,7 +480,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               <AnimatePresence initial={false}>
                 {!isCollapsed && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.17, ease: "easeOut" }} className="overflow-hidden">
-                  <div id={groupId} className={`mb-1 ml-3 space-y-0.5 border-l pl-1.5 ${isActive || group.label === activeGroupLabel ? "border-[#3a625a]" : "border-[#22383d]"}`}>
+                  <div id={groupId} className={`mb-1 ml-3 space-y-0.5 border-l pl-3 ${isActive || group.label === activeGroupLabel ? "border-[#4b7d72]" : "border-[#2f4f53]"}`}>
                     {navSegments(group.items).map((segment) => {
                       if (segment.kind === "item") return renderNavLink(segment.item, false);
                       const folderKey = folderKeyOf(group.label, segment.name);
@@ -498,7 +498,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                           <span className="shrink-0 text-[10px] tabular-nums text-[#78918f]">{segment.items.length}</span>
                           <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-[#78918f] transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
                         </button>
-                        {open && <div id={folderId} role="group" aria-label={segment.name} className={`mb-1 ml-[17px] space-y-0.5 border-l pl-2 ${folderActive ? "border-[#3a625a]" : "border-[#2a4546]"}`}>
+                        {open && <div id={folderId} role="group" aria-label={segment.name} className={`mb-1 ml-[17px] space-y-0.5 border-l pl-3 ${folderActive ? "border-[#4b7d72]" : "border-[#2f4f53]"}`}>
                           {segment.items.map((item) => renderNavLink(item, true))}
                         </div>}
                       </div>;
