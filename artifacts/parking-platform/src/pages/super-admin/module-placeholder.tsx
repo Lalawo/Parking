@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, Construction } from "lucide-react";
 import { Page, Panel } from "@/pages/cards/shared";
 import { MasterModuleView } from "./master/master-module";
 import { MODULE_VIEWS } from "./master/specs";
+import { DATA_VIEWS, DataView } from "./master/data-views";
 import { PORTAL_NAV_GROUPS, SUPER_ADMIN_MODULE_PATH, type PortalNavItem, type PortalRoutePath } from "@/store/portal-routes";
 
 /**
@@ -80,12 +81,22 @@ export default function SuperAdminModulePlaceholder() {
     .filter((candidate) => candidate.folder === folder && candidate !== item);
   const deploymentStep = DEPLOYMENT_PAGES[slug];
   const view = MODULE_VIEWS[slug];
-  const isBuilt = (candidate: PortalNavItem) => candidate.path !== SUPER_ADMIN_MODULE_PATH
-    || Boolean(MODULE_VIEWS[new URLSearchParams(candidate.query ?? "").get("page") ?? ""]);
+  const dataView = DATA_VIEWS[slug];
+  const isBuilt = (candidate: PortalNavItem) => {
+    if (candidate.path !== SUPER_ADMIN_MODULE_PATH) return true;
+    const key = new URLSearchParams(candidate.query ?? "").get("page") ?? "";
+    return Boolean(MODULE_VIEWS[key] || DATA_VIEWS[key]);
+  };
 
   if (view) return <Page title={item.hint ?? item.name} testId="page-super-admin-module">
     {deploymentStep !== undefined && <DeploymentWorkflow current={deploymentStep} />}
     <MasterModuleView view={view} />
+    {related.length > 0 && <p className="text-xs text-muted-foreground">Liên quan: {related.map((path, index) => <span key={path}>{index ? " · " : ""}<Link href={path} className="font-semibold text-emerald-700 hover:underline">{liveName(path).name}</Link></span>)}</p>}
+  </Page>;
+
+  if (dataView) return <Page title={item.hint ?? item.name} testId="page-super-admin-module">
+    {deploymentStep !== undefined && <DeploymentWorkflow current={deploymentStep} />}
+    <DataView key={slug} spec={dataView} />
     {related.length > 0 && <p className="text-xs text-muted-foreground">Liên quan: {related.map((path, index) => <span key={path}>{index ? " · " : ""}<Link href={path} className="font-semibold text-emerald-700 hover:underline">{liveName(path).name}</Link></span>)}</p>}
   </Page>;
 
