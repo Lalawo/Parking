@@ -234,7 +234,7 @@ const ROLE_COLUMNS: Array<{ role: string; label: string }> = [
   { role: "individual_customer", label: "KH cá nhân" }, { role: "business_customer_admin", label: "KH doanh nghiệp" },
 ];
 const PAGE_NAMES: Record<string, string> = (() => {
-  const names: Record<string, string> = {};
+  const names: Record<string, string> = { "/super-admin/lot-templates": "Mẫu cấu hình theo MODE", "/super-admin/module": "Màn hình chức năng trong menu Super Admin" };
   for (const groups of Object.values(PORTAL_NAV_GROUPS)) for (const navGroup of groups) for (const item of navGroup.items) {
     if (item.path && !item.query && !names[item.path]) names[item.path] = item.name;
   }
