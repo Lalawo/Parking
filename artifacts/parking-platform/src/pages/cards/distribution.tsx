@@ -28,14 +28,15 @@ const LEVEL: Record<string, number> = { PLATFORM: 0, PARTNER: 1, SITE: 2 };
 const FLOW = ["DRAFT", "SUBMITTED", "APPROVED", "IN_TRANSIT", "RECEIVED", "COMPLETED"];
 const ITEM_LABELS: Record<string, string> = { PENDING: "Chờ nhận", RECEIVED: "Đã nhận", MISSING: "Thiếu", DAMAGED: "Hỏng" };
 
-function CreateOrderModal({ open, onClose, onCreated, warehouses, products, canPush }: {
+function CreateOrderModal({ open, onClose, onCreated, warehouses, products, canPush, initialType }: {
   open: boolean; onClose: () => void; onCreated: (code: string) => void; warehouses: Warehouses | null;
-  products: Array<{ id: number; name: string; status: string }>; canPush: boolean;
+  products: Array<{ id: number; name: string; status: string }>; canPush: boolean; initialType: "ALLOCATION_REQUEST" | "DISTRIBUTION";
 }) {
   const { isSuper } = useCardsRole();
   const mine = warehouses?.items ?? [];
   const all = useMemo(() => [...(warehouses?.items ?? []), ...(warehouses?.requestTargets ?? [])], [warehouses]);
-  const [form, setForm] = useState({ orderType: isSuper ? "DISTRIBUTION" : "ALLOCATION_REQUEST", fromWarehouseId: "", toWarehouseId: "", productId: "", requestedQuantity: "10", deliveryDate: "", notes: "" });
+  const [form, setForm] = useState<{ orderType: string; fromWarehouseId: string; toWarehouseId: string; productId: string; requestedQuantity: string; deliveryDate: string; notes: string }>(
+    { orderType: isSuper ? "DISTRIBUTION" : initialType, fromWarehouseId: "", toWarehouseId: "", productId: "", requestedQuantity: "10", deliveryDate: "", notes: "" });
   const action = useAction();
   const isRequest = form.orderType === "ALLOCATION_REQUEST";
   const to = all.find((warehouse) => String(warehouse.id) === form.toWarehouseId);
@@ -198,31 +199,67 @@ function OrderModal({ orderId, onClose, onChanged }: { orderId: number | null; o
   </Modal>;
 }
 
+/**
+ * The page follows the Card Distribution menu: open allocation requests, open distribution orders, shipments waiting
+ * for this account to confirm receipt, and the closed history. Each tab is a filter on the same document list.
+ */
+const TAB_FILTERS: Record<string, { orderType?: string; stage?: string; direction?: string; status?: string }> = {
+  requests: { orderType: "ALLOCATION_REQUEST", stage: "open" },
+  orders: { orderType: "DISTRIBUTION", stage: "open" },
+  receive: { direction: "in", status: "IN_TRANSIT" },
+  history: { stage: "closed" },
+};
+const OPEN_STATUSES = ["DRAFT", "SUBMITTED", "APPROVED", "IN_TRANSIT", "RECEIVED"];
+const CLOSED_STATUSES = ["COMPLETED", "REJECTED", "CANCELLED"];
+const EMPTY_TEXT: Record<string, string> = {
+  requests: "Chưa có yêu cầu cấp phát nào đang mở. Kho cấp dưới gửi yêu cầu để xin thẻ từ kho cấp trên.",
+  orders: "Chưa có phiếu phân bổ nào đang chạy.",
+  receive: "Không có lô thẻ nào đang trên đường về kho của bạn.",
+  history: "Chưa có phiếu nào đã hoàn tất, bị từ chối hoặc bị hủy.",
+};
+
 export default function CardDistributionPage() {
-  const { isSuper, isPartner, isAdmin } = useCardsRole();
-  const [tab, setTab] = useQueryParam("tab", isSuper ? "out" : "in");
+  const { isSuper, isPartner, isSite, isAdmin } = useCardsRole();
+  const [rawTab, setTab] = useQueryParam("tab", "requests");
+  const tab = TAB_FILTERS[rawTab] ? rawTab : "requests";
   const [status, setStatus] = useQueryParam("status", "");
+  const [direction, setDirection] = useQueryParam("direction", "");
   const [page, setPage] = useState(1);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"ALLOCATION_REQUEST" | "DISTRIBUTION" | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
-  const direction = tab === "all" ? "" : tab;
-  const list = useLoad<{ items: Order[]; total: number; statusLabels: Record<string, string> }>(`/cards/distribution${qs({ direction, status, page, pageSize: 25 })}`);
+  const filter = TAB_FILTERS[tab];
+  const allowedStatuses = tab === "history" ? CLOSED_STATUSES : tab === "receive" ? [] : OPEN_STATUSES;
+  const statusFilter = filter.status ?? (allowedStatuses.includes(status) ? status : "");
+  const list = useLoad<{ items: Order[]; total: number; statusLabels: Record<string, string>; tabCounts: { requests: number; orders: number; receive: number } }>(
+    `/cards/distribution${qs({ orderType: filter.orderType, stage: filter.stage, direction: filter.direction ?? direction, status: statusFilter, page, pageSize: 25 })}`);
   const warehouses = useLoad<Warehouses>("/cards/warehouses");
   const master = useLoad<{ products: Array<{ id: number; name: string; status: string }> }>("/cards/master");
   const waiting = (list.data?.items ?? []).filter((order) => (order.status === "SUBMITTED" && order.canSupply) || (order.status === "IN_TRANSIT" && order.canReceive)).length;
+  const counts = list.data?.tabCounts;
+  const createType = isSuper || tab === "orders" ? "DISTRIBUTION" : "ALLOCATION_REQUEST";
+  const createLabel = createType === "DISTRIBUTION" ? (isPartner ? "Phân bổ thẻ cho bãi" : "Tạo phiếu phân bổ") : "Yêu cầu cấp phát thẻ";
+  const changeTab = (next: string) => { setStatus(""); setTab(next); setPage(1); };
   return <Page testId="page-cards-distribution" title="Phân bổ thẻ"
     description="Chuyển thẻ từ kho cấp trên xuống kho cấp dưới: kho nền tảng, kho đối tác, kho bãi. Vị trí kho của từng thẻ chỉ đổi khi bên nhận xác nhận đã nhận."
-    actions={isAdmin && <Button type="button" data-testid="button-new-order" onClick={() => setCreating(true)}><Send className="mr-1.5 h-4 w-4" />{isSuper ? "Tạo phiếu phân bổ" : "Yêu cầu hoặc phân bổ thẻ"}</Button>}>
-    <Tabs tabs={[{ key: "in", label: isSuper ? "Phiếu về kho nền tảng" : "Phiếu về kho của tôi" }, { key: "out", label: "Phiếu xuất từ kho của tôi" }, { key: "all", label: "Tất cả phiếu" }]} value={tab} onChange={(next) => { setTab(next); setPage(1); }} />
+    actions={isAdmin && <Button type="button" data-testid="button-new-order" onClick={() => setCreating(createType)}><Send className="mr-1.5 h-4 w-4" />{createLabel}</Button>}>
+    <Tabs tabs={[
+      { key: "requests", label: "Yêu cầu cấp phát", count: counts?.requests },
+      { key: "orders", label: isSite ? "Phiếu phân bổ" : "Phiếu phân bổ đang chạy", count: counts?.orders },
+      { key: "receive", label: "Chờ nhận về kho", count: counts?.receive },
+      { key: "history", label: "Lịch sử phân bổ" },
+    ]} value={tab} onChange={changeTab} />
     <div className="flex flex-wrap items-center gap-3">
-      <div className="w-56"><SelectInput testId="select-order-status" ariaLabel="Trạng thái phiếu" value={status} onChange={(next) => { setStatus(next); setPage(1); }} placeholder="Mọi trạng thái" options={labelsToOptions(list.data?.statusLabels)} /></div>
+      {allowedStatuses.length > 0 && <div className="w-56"><SelectInput testId="select-order-status" ariaLabel="Trạng thái phiếu" value={statusFilter} onChange={(next) => { setStatus(next); setPage(1); }} placeholder="Mọi trạng thái"
+        options={allowedStatuses.map((value) => ({ value, label: list.data?.statusLabels[value] ?? value }))} /></div>}
+      {!isSuper && tab !== "receive" && <div className="w-56"><SelectInput testId="select-order-direction" ariaLabel="Chiều phiếu" value={direction} onChange={(next) => { setDirection(next); setPage(1); }} placeholder="Mọi chiều"
+        options={[{ value: "in", label: "Về kho của tôi" }, { value: "out", label: "Xuất từ kho của tôi" }]} /></div>}
       {waiting > 0 && <p className="text-sm font-semibold text-amber-700" data-testid="text-orders-waiting">{waiting} phiếu đang chờ bạn xử lý</p>}
     </div>
     {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{notice}</p>}
     <LoadState loading={false} error={list.error} onRetry={list.reload} />
     <DataTable testId="table-orders" rows={list.data?.items ?? []} rowKey={(row) => row.id} loading={list.loading} minWidth={1080}
-      empty={tab === "in" ? "Chưa có phiếu nào về kho của bạn. Gửi yêu cầu cấp phát để xin thẻ từ kho cấp trên." : "Chưa có phiếu nào."} columns={[
+      empty={EMPTY_TEXT[tab]} columns={[
         { header: "Mã phiếu", cell: (row) => <button type="button" data-testid={`link-order-${row.id}`} onClick={() => setOpenId(row.id)} className="font-mono text-xs font-semibold text-emerald-800 hover:underline">{row.orderCode}</button> },
         { header: "Loại", cell: (row) => row.orderTypeLabel },
         { header: "Kho xuất", cell: (row) => row.fromWarehouseName },
@@ -232,14 +269,14 @@ export default function CardDistributionPage() {
         { header: "Xuất", cell: (row) => row.shippedQuantity ?? "—", className: "text-right" },
         { header: "Nhận", cell: (row) => row.receivedQuantity ?? "—", className: "text-right" },
         { header: "Trạng thái", cell: (row) => <StatusBadge status={row.status} label={row.statusLabel} testId={`status-order-${row.id}`} /> },
-        { header: "Tạo lúc", cell: (row) => <span className="text-xs text-muted-foreground">{fmtDateTime(row.createdAt)}</span> },
+        { header: tab === "history" ? "Kết thúc lúc" : "Tạo lúc", cell: (row) => <span className="text-xs text-muted-foreground">{fmtDateTime(tab === "history" ? row.completedAt ?? row.createdAt : row.createdAt)}</span> },
         { header: "", className: "text-right", cell: (row) => <Button type="button" size="sm" variant="outline" onClick={() => setOpenId(row.id)}>
           {(row.status === "SUBMITTED" && row.canSupply) ? "Duyệt" : (row.status === "APPROVED" && row.canSupply) ? "Xuất kho" : (row.status === "IN_TRANSIT" && row.canReceive) ? "Nhận thẻ" : "Chi tiết"}
         </Button> },
       ]} />
     <Pager page={page} pageSize={25} total={list.data?.total ?? 0} onPage={setPage} />
-    <CreateOrderModal open={creating} onClose={() => setCreating(false)} warehouses={warehouses.data} products={master.data?.products ?? []} canPush={isSuper || isPartner || isAdmin}
-      onCreated={(code) => { setNotice(`Đã tạo phiếu ${code}.`); list.reload(); }} />
+    {creating && <CreateOrderModal key={creating} open onClose={() => setCreating(null)} initialType={creating} warehouses={warehouses.data} products={master.data?.products ?? []} canPush={isSuper || isPartner || isAdmin}
+      onCreated={(code) => { setNotice(`Đã tạo phiếu ${code}.`); list.reload(); }} />}
     <OrderModal orderId={openId} onClose={() => setOpenId(null)} onChanged={() => { list.reload(); warehouses.reload(); }} />
   </Page>;
 }

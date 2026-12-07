@@ -1,10 +1,10 @@
 import type { UserRole } from "@workspace/api-client-react";
 import {
-  Activity, AlertTriangle, ArrowDownToLine, ArrowUpFromLine, BadgeCheck, BarChart3, Building2, CalendarDays, Camera, Clock3,
-  Car, CheckCircle2, CircleDollarSign, ClipboardCheck, Cpu, CreditCard, Crown, DoorOpen, FilePlus2, FileText,
-  FolderKanban, History, House, KeyRound, Layers, LayoutDashboard, Lock, Map, MonitorCheck, Package, PackageCheck,
-  Radio, RefreshCw, Repeat2, RotateCcw, ScanLine, ScrollText, Search, Settings, Shield, ShieldAlert, ShieldCheck, Ticket, Truck, Undo2,
-  UserCheck, UserRound, Users, Wallet, Warehouse, Wrench,
+  Activity, AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BadgeCheck, Ban, BarChart3, Building2, CalendarDays, Camera, Clock3,
+  Car, CheckCircle2, CircleDollarSign, ClipboardCheck, ClipboardList, Cpu, CreditCard, Crown, DoorOpen, Factory, FilePlus2, FileText,
+  FolderKanban, Hand, History, House, KeyRound, Layers, LayoutDashboard, List, ListChecks, Lock, Map, MapPin, MonitorCheck, Package, PackageCheck,
+  PackagePlus, Radio, RefreshCw, Repeat2, RotateCcw, ScanLine, ScrollText, Search, Settings, Shield, ShieldAlert, ShieldCheck, ShieldX, Tags,
+  Ticket, Truck, Undo2, UserCheck, UserRound, Users, Wallet, Warehouse, Wrench,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -269,9 +269,25 @@ export type PortalNavItem = {
   query?: string;
   icon: LucideIcon;
   status?: string;
+  /** Vietnamese meaning of an English menu name: shown as the tooltip and matched by the menu search. */
+  hint?: string;
+  /**
+   * Second menu level inside a group (the Super Admin card tree). Consecutive entries with the same folder are drawn
+   * as one collapsible folder; `items` stays a flat list so access filtering and module switches work per page.
+   */
+  folder?: string;
+  folderIcon?: LucideIcon;
+  /** Pages opened from this entry (e.g. Card 360 from Card List) that keep it highlighted. */
+  also?: PortalRoutePath[];
+  /** Other query strings that still mean this entry, e.g. the damaged-cards tab of "Lost / Damaged Cards". */
+  alsoQuery?: string[];
+  /** The entry is the page's default tab: it is also active when the URL carries no query. */
+  isDefault?: boolean;
 };
 
 export type PortalNavGroup = { label: string; items: PortalNavItem[] };
+const navFolder = (folder: string, folderIcon: LucideIcon, items: PortalNavItem[]): PortalNavItem[] =>
+  items.map((item) => ({ ...item, folder, folderIcon }));
 const planned = (name: string, icon: LucideIcon): PortalNavItem => ({
   name, path: null, icon, status: "Chưa có trang",
 });
@@ -451,19 +467,60 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     superAdminLink("Danh mục phương tiện", "/super-admin/vehicles", Car),
     superAdminLink("Biểu giá, quy tắc & ưu đãi", "/super-admin/pricing", CircleDollarSign),
   ] },
-  { label: "05 · Thẻ và quyền ra vào", items: [
-    superAdminLink("Tổng quan thẻ", "/super-admin/cards/dashboard"),
-    superAdminLink("Danh mục và chính sách thẻ", "/super-admin/cards/catalog"),
-    superAdminLink("Kho thẻ", "/super-admin/cards/inventory"),
-    superAdminLink("Phân bổ thẻ", "/super-admin/cards/distribution"),
-    superAdminLink("Cấp thẻ", "/super-admin/cards/issuance"),
-    superAdminLink("Gán thẻ", "/super-admin/cards/assignments"),
-    superAdminLink("Quyền gửi xe và ra vào", "/super-admin/cards/entitlements"),
-    superAdminLink("Vòng đời thẻ", "/super-admin/cards/lifecycle"),
-    superAdminLink("Giám sát ra vào", "/super-admin/cards/access"),
-    superAdminLink("Phí và tiền cọc", "/super-admin/cards/finance"),
-    superAdminLink("Báo cáo và nhật ký", "/super-admin/cards/audit"),
-    superAdminLink("Đầu đọc thẻ tại làn", "/super-admin/cards/readers"),
+  // Card & Access Management, exactly as the module design tree (docs/specs/11-the-va-quyen-ra-vao/06-man-hinh.md §2.1).
+  { label: "05 · Card & Access Management", items: [
+    { name: "Card Dashboard", path: "/super-admin/cards/dashboard", icon: LayoutDashboard, hint: "Tổng quan thẻ" },
+    ...navFolder("Card Master Data", Layers, [
+      { name: "Card Types", path: "/super-admin/cards/catalog", query: "tab=types", isDefault: true, icon: Tags, hint: "Loại thẻ" },
+      { name: "Card Technologies", path: "/super-admin/cards/catalog", query: "tab=technologies", icon: Cpu, hint: "Công nghệ thẻ và định dạng mã" },
+      { name: "Card Products", path: "/super-admin/cards/catalog", query: "tab=products", icon: CreditCard, hint: "Sản phẩm thẻ" },
+      { name: "Card Providers", path: "/super-admin/cards/catalog", query: "tab=providers", icon: Factory, hint: "Nhà cung cấp thẻ" },
+      { name: "Card Policies", path: "/super-admin/cards/catalog", query: "tab=policies", icon: Shield, hint: "Chính sách cấp và sử dụng thẻ" },
+    ]),
+    ...navFolder("Card Inventory", Package, [
+      { name: "Card Batches", path: "/super-admin/cards/inventory", query: "tab=batches", icon: PackagePlus, hint: "Lô thẻ nhập kho" },
+      { name: "Card List", path: "/super-admin/cards/inventory", query: "tab=cards", isDefault: true, also: ["/super-admin/cards/detail"], icon: List, hint: "Danh sách thẻ" },
+      { name: "Card Warehouses", path: "/super-admin/cards/inventory", query: "tab=warehouses", icon: Warehouse, hint: "Kho thẻ các cấp" },
+      { name: "Stock Balances", path: "/super-admin/cards/inventory", query: "tab=balances", icon: BarChart3, hint: "Tồn kho thẻ" },
+      { name: "Stock Transactions", path: "/super-admin/cards/inventory", query: "tab=ledger", icon: ArrowLeftRight, hint: "Giao dịch kho thẻ" },
+    ]),
+    ...navFolder("Card Distribution", Truck, [
+      { name: "Distribution Requests", path: "/super-admin/cards/distribution", query: "tab=requests", isDefault: true, icon: ClipboardList, hint: "Yêu cầu cấp phát thẻ" },
+      { name: "Distribution Orders", path: "/super-admin/cards/distribution", query: "tab=orders", icon: Truck, hint: "Phiếu phân bổ thẻ" },
+      { name: "Distribution History", path: "/super-admin/cards/distribution", query: "tab=history", icon: History, hint: "Lịch sử phân bổ" },
+    ]),
+    ...navFolder("Card Issuance", FilePlus2, [
+      { name: "Issuance Requests", path: "/super-admin/cards/issuance", query: "tab=requests", isDefault: true, icon: ClipboardList, hint: "Yêu cầu cấp thẻ" },
+      { name: "Issued Cards", path: "/super-admin/cards/issuance", query: "tab=issued", icon: BadgeCheck, hint: "Thẻ đã cấp" },
+      { name: "Issuance Approvals", path: "/super-admin/cards/issuance", query: "tab=approvals", icon: CheckCircle2, hint: "Duyệt cấp thẻ" },
+    ]),
+    ...navFolder("Card Assignment", UserCheck, [
+      { name: "Customer Assignments", path: "/super-admin/cards/assignments", query: "tab=CUSTOMER", icon: UserRound, hint: "Gán thẻ cho khách hàng" },
+      { name: "Vehicle Assignments", path: "/super-admin/cards/assignments", query: "tab=VEHICLE", icon: Car, hint: "Gán thẻ cho xe" },
+      { name: "Business Assignments", path: "/super-admin/cards/assignments", query: "tab=BUSINESS", icon: Building2, hint: "Gán thẻ cho doanh nghiệp" },
+      { name: "Employee Assignments", path: "/super-admin/cards/assignments", query: "tab=EMPLOYEE", icon: Users, hint: "Gán thẻ cho nhân viên" },
+    ]),
+    ...navFolder("Access Entitlements", BadgeCheck, [
+      { name: "Entitlement Plans", path: "/super-admin/cards/entitlements", query: "tab=list", isDefault: true, icon: Ticket, hint: "Gói quyền gửi xe" },
+      { name: "Entitlement Rules", path: "/super-admin/cards/entitlements", query: "tab=rules", icon: ListChecks, hint: "Quy tắc ra vào" },
+      { name: "Site Access", path: "/super-admin/cards/entitlements", query: "tab=sites", icon: MapPin, hint: "Quyền theo bãi" },
+      { name: "Entitlement History", path: "/super-admin/cards/entitlements", query: "tab=history", icon: History, hint: "Lịch sử thay đổi quyền" },
+    ]),
+    ...navFolder("Card Lifecycle", RotateCcw, [
+      { name: "Lost Cards", path: "/super-admin/cards/lifecycle", query: "tab=lost", isDefault: true, icon: AlertTriangle, hint: "Thẻ báo mất" },
+      { name: "Damaged Cards", path: "/super-admin/cards/lifecycle", query: "tab=damaged", icon: ShieldAlert, hint: "Thẻ báo hỏng" },
+      { name: "Card Replacement", path: "/super-admin/cards/lifecycle", query: "tab=replacements", icon: Repeat2, hint: "Đổi thẻ" },
+      { name: "Card Return", path: "/super-admin/cards/lifecycle", query: "tab=returns", icon: Undo2, hint: "Thu hồi thẻ" },
+      { name: "Card Cancellation", path: "/super-admin/cards/lifecycle", query: "tab=cancel", icon: Ban, hint: "Hủy thẻ" },
+    ]),
+    ...navFolder("Card Access Monitoring", Activity, [
+      { name: "Access Events", path: "/super-admin/cards/access", query: "tab=events", isDefault: true, icon: Activity, hint: "Lượt ra vào bằng thẻ" },
+      { name: "Access Denied", path: "/super-admin/cards/access", query: "tab=denied", icon: ShieldX, hint: "Lượt bị từ chối" },
+      { name: "Manual Overrides", path: "/super-admin/cards/access", query: "tab=overrides", icon: Hand, hint: "Cho qua thủ công" },
+      { name: "Device Synchronization", path: "/super-admin/cards/access", query: "tab=sync", icon: RefreshCw, hint: "Đồng bộ thẻ xuống thiết bị" },
+    ]),
+    { name: "Card Fees & Deposits", path: "/super-admin/cards/finance", icon: Wallet, hint: "Phí thẻ và tiền đặt cọc" },
+    { name: "Card Reports & Audit Logs", path: "/super-admin/cards/audit", icon: ScrollText, hint: "Báo cáo thẻ và nhật ký thao tác" },
   ] },
   { label: "06 · Vé tháng, vé lượt và thuê bao", items: [
     superAdminLink("Tổng quan vé tháng", "/super-admin/card-pass/dashboard", Ticket),
@@ -487,6 +544,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     superAdminLink("Hồ sơ model, kết nối và protocol", "/super-admin/device-catalog", Wrench),
     superAdminLink("Giám sát camera & thiết bị", "/super-admin/cameras-live", MonitorCheck),
     superAdminLink("Gateway IoT", "/super-admin/iot-gateways", Radio),
+    { name: "Đầu đọc thẻ tại làn", path: "/super-admin/cards/readers", icon: ScanLine, hint: "Card readers" },
   ] },
   { label: "09 · Local nodes, đồng bộ & firmware", items: [
     superAdminLink("Local nodes, đồng bộ & firmware", "/super-admin/local-installations", Cpu),
@@ -610,22 +668,20 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Tổng quan vé tháng", path: "/partner/card-pass/overview", icon: Ticket },
       { name: "Yêu cầu đăng ký vé tháng", path: "/partner/card-pass/requests", icon: ClipboardCheck },
     ] },
+    // Card Management, exactly as the module design (06-man-hinh.md §2.2). Policies, fees and entitlements open from the card dashboard.
     { label: "08 · Card Management", items: [
-      { name: "Tổng quan thẻ", path: "/partner/cards/dashboard", icon: LayoutDashboard },
-      { name: "Kho thẻ", path: "/partner/cards/inventory", icon: Package },
-      { name: "Yêu cầu cấp phát thẻ", path: "/partner/cards/distribution", icon: ClipboardCheck },
-      { name: "Nhận thẻ về kho", path: "/partner/cards/distribution", query: "status=IN_TRANSIT", icon: PackageCheck },
-      { name: "Phân bổ thẻ cho bãi", path: "/partner/cards/distribution", query: "tab=out", icon: Truck },
-      { name: "Kho thẻ tại các bãi", path: "/partner/cards/inventory", query: "tab=warehouses", icon: Warehouse },
-      { name: "Giám sát cấp thẻ", path: "/partner/cards/issuance", query: "tab=issued", icon: FilePlus2 },
-      { name: "Giám sát gán thẻ", path: "/partner/cards/assignments", icon: UserCheck },
-      { name: "Quyền gửi xe và ra vào", path: "/partner/cards/entitlements", icon: BadgeCheck },
-      { name: "Báo mất, báo hỏng", path: "/partner/cards/lifecycle", icon: AlertTriangle },
-      { name: "Giám sát đổi thẻ", path: "/partner/cards/lifecycle", query: "tab=replacements", icon: Repeat2 },
-      { name: "Lịch sử ra vào", path: "/partner/cards/access", icon: History },
-      { name: "Phí và tiền cọc", path: "/partner/cards/finance", icon: Wallet },
-      { name: "Chính sách và biểu phí thẻ", path: "/partner/cards/catalog", icon: Shield },
-      { name: "Báo cáo thẻ", path: "/partner/cards/audit", icon: BarChart3 },
+      { name: "Card Dashboard", path: "/partner/cards/dashboard", icon: LayoutDashboard, hint: "Tổng quan thẻ" },
+      { name: "Card Inventory", path: "/partner/cards/inventory", also: ["/partner/cards/detail"], icon: Package, hint: "Kho thẻ của đối tác" },
+      { name: "Request Card Allocation", path: "/partner/cards/distribution", query: "tab=requests", isDefault: true, icon: ClipboardCheck, hint: "Yêu cầu cấp phát thẻ" },
+      { name: "Receive Card Stock", path: "/partner/cards/distribution", query: "tab=receive", icon: PackageCheck, hint: "Nhận thẻ về kho" },
+      { name: "Distribute Cards to Sites", path: "/partner/cards/distribution", query: "tab=orders", icon: Truck, hint: "Phân bổ thẻ cho bãi" },
+      { name: "Site Card Inventory", path: "/partner/cards/inventory", query: "tab=balances", icon: Warehouse, hint: "Tồn kho thẻ tại các bãi" },
+      { name: "Card Issuance Monitoring", path: "/partner/cards/issuance", query: "tab=issued", isDefault: true, alsoQuery: ["tab=requests", "tab=approvals", "tab=issue"], icon: FilePlus2, hint: "Giám sát cấp thẻ" },
+      { name: "Card Assignment Monitoring", path: "/partner/cards/assignments", also: ["/partner/cards/entitlements"], icon: UserCheck, hint: "Giám sát gán thẻ" },
+      { name: "Lost / Damaged Cards", path: "/partner/cards/lifecycle", query: "tab=lost", isDefault: true, alsoQuery: ["tab=damaged"], icon: AlertTriangle, hint: "Thẻ mất, thẻ hỏng" },
+      { name: "Card Replacement Monitoring", path: "/partner/cards/lifecycle", query: "tab=replacements", icon: Repeat2, hint: "Giám sát đổi thẻ" },
+      { name: "Access History", path: "/partner/cards/access", icon: History, hint: "Lịch sử ra vào" },
+      { name: "Card Reports", path: "/partner/cards/audit", also: ["/partner/cards/finance", "/partner/cards/catalog"], icon: BarChart3, hint: "Báo cáo thẻ" },
     ] },
     { label: "09 · Support & Settings", items: [
       { name: "Support Requests", path: "/support/requests", icon: AlertTriangle },
@@ -650,29 +706,24 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Registered Vehicles", path: "/lot/vehicles/registered", icon: Car },
       { name: "Blacklist & VIP List", path: "/lot/blacklist", icon: ShieldAlert },
     ] },
-    { label: "04 · Thẻ và quyền ra vào", items: [
-      { name: "Tổng quan thẻ", path: "/lot/cards/dashboard", icon: LayoutDashboard },
-      { name: "Kho thẻ của bãi", path: "/lot/cards/inventory", icon: Package },
-      { name: "Nhận và yêu cầu thẻ", path: "/lot/cards/distribution", icon: PackageCheck },
-      { name: "Cấp thẻ", path: "/lot/cards/issuance", icon: FilePlus2 },
-      { name: "Gán thẻ", path: "/lot/cards/assignments", icon: UserCheck },
-      { name: "Thẻ khách hàng", path: "/lot/cards/assignments", query: "tab=CUSTOMER", icon: UserRound },
-      { name: "Thẻ theo xe", path: "/lot/cards/assignments", query: "tab=VEHICLE", icon: Car },
-      { name: "Thẻ doanh nghiệp", path: "/lot/cards/assignments", query: "tab=BUSINESS", icon: Building2 },
-      { name: "Thẻ nhân viên", path: "/lot/cards/assignments", query: "tab=EMPLOYEE", icon: Users },
-      { name: "Thẻ cư dân", path: "/lot/cards/assignments", query: "tab=RESIDENT", icon: House },
-      { name: "Khách vãng lai", path: "/lot/cards/assignments", query: "tab=VISITOR", icon: DoorOpen },
-      { name: "Quyền gửi xe", path: "/lot/cards/entitlements", icon: BadgeCheck },
-      { name: "Báo mất, báo hỏng", path: "/lot/cards/lifecycle", icon: AlertTriangle },
-      { name: "Đổi thẻ", path: "/lot/cards/lifecycle", query: "tab=replacements", icon: Repeat2 },
-      { name: "Thu hồi thẻ", path: "/lot/cards/lifecycle", query: "tab=returns", icon: Undo2 },
-      { name: "Khóa, mở khóa thẻ", path: "/lot/cards/lifecycle", query: "tab=locks", icon: Lock },
-      { name: "Lịch sử ra vào", path: "/lot/cards/access", icon: History },
-      { name: "Ngoại lệ ra vào", path: "/lot/cards/access", query: "tab=review", icon: ShieldAlert },
-      { name: "Phí và tiền cọc", path: "/lot/cards/finance", icon: Wallet },
-      { name: "Đầu đọc thẻ tại làn", path: "/lot/cards/readers", icon: ScanLine },
-      { name: "Chính sách và hồ sơ quyền", path: "/lot/cards/catalog", icon: Shield },
-      { name: "Báo cáo thẻ", path: "/lot/cards/audit", icon: BarChart3 },
+    // Card Operations, exactly as the module design (06-man-hinh.md §2.3). Receiving stock, entitlements, fees and policies open from these pages.
+    { label: "04 · Card Operations", items: [
+      { name: "Card Dashboard", path: "/lot/cards/dashboard", icon: LayoutDashboard, hint: "Tổng quan thẻ" },
+      { name: "Card Inventory", path: "/lot/cards/inventory", also: ["/lot/cards/detail", "/lot/cards/distribution"], icon: Package, hint: "Kho thẻ của bãi" },
+      { name: "Card Issuance", path: "/lot/cards/issuance", icon: FilePlus2, hint: "Cấp thẻ" },
+      { name: "Card Assignment", path: "/lot/cards/assignments", query: "tab=all", isDefault: true, alsoQuery: ["tab=STAFF"], also: ["/lot/cards/entitlements"], icon: UserCheck, hint: "Gán thẻ" },
+      { name: "Customer Cards", path: "/lot/cards/assignments", query: "tab=CUSTOMER", icon: UserRound, hint: "Thẻ khách hàng" },
+      { name: "Vehicle Cards", path: "/lot/cards/assignments", query: "tab=VEHICLE", icon: Car, hint: "Thẻ theo xe" },
+      { name: "Business Cards", path: "/lot/cards/assignments", query: "tab=BUSINESS", icon: Building2, hint: "Thẻ doanh nghiệp" },
+      { name: "Employee Cards", path: "/lot/cards/assignments", query: "tab=EMPLOYEE", icon: Users, hint: "Thẻ nhân viên" },
+      { name: "Resident Cards", path: "/lot/cards/assignments", query: "tab=RESIDENT", icon: House, hint: "Thẻ cư dân" },
+      { name: "Visitor Access", path: "/lot/cards/assignments", query: "tab=VISITOR", icon: DoorOpen, hint: "Quyền ra vào khách vãng lai" },
+      { name: "Card Replacement", path: "/lot/cards/lifecycle", query: "tab=replacements", icon: Repeat2, hint: "Đổi thẻ" },
+      { name: "Card Return & Recovery", path: "/lot/cards/lifecycle", query: "tab=returns", icon: Undo2, hint: "Thu hồi thẻ" },
+      { name: "Card Lock / Unlock", path: "/lot/cards/lifecycle", query: "tab=locks", icon: Lock, hint: "Khóa, mở khóa thẻ" },
+      { name: "Access History", path: "/lot/cards/access", query: "tab=events", isDefault: true, alsoQuery: ["tab=denied", "tab=overrides"], icon: History, hint: "Lịch sử ra vào" },
+      { name: "Access Exceptions", path: "/lot/cards/access", query: "tab=review", icon: ShieldAlert, hint: "Ngoại lệ ra vào" },
+      { name: "Card Reports", path: "/lot/cards/audit", also: ["/lot/cards/finance", "/lot/cards/catalog"], icon: BarChart3, hint: "Báo cáo thẻ" },
     ] },
     { label: "05 · Vé tháng và thuê bao", items: [
       { name: "Vòng đời vé tháng", path: "/lot/monthly-tickets", icon: Ticket },
@@ -706,6 +757,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Danh mục thiết bị", path: "/lot/local/devices", icon: Radio },
       { name: "Kết nối thiết bị", path: "/lot/local/device-connections", icon: Wrench },
       { name: "Gán thiết bị vào làn", path: "/lot/local/lane-mapping", icon: Map },
+      { name: "Đầu đọc thẻ tại làn", path: "/lot/cards/readers", icon: ScanLine, hint: "Card readers" },
     ] },
     { label: "09 · Nhân sự & quyền", items: [
       { name: "Staff & Accounts", path: "/lot/staff", icon: Users },
@@ -739,17 +791,18 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     ] },
     { label: "04 · Customer & Parking Lookup", items: [
       { name: "Customer, Vehicle & Session Search", path: "/staff/lookup", icon: Search },
-    ] },
-    { label: "05 · Access Operations", items: [
-      { name: "Tra cứu thẻ", path: "/staff/cards/verify", query: "tab=lookup", icon: Search },
-      { name: "Xác minh thẻ tại làn", path: "/staff/cards/verify", icon: ScanLine },
-      { name: "Kiểm tra xe và biển số", path: "/staff/cards/verify", query: "tab=plate", icon: Car },
-      { name: "Lượt vào, ra", path: "/staff/cards/events", icon: Activity },
-      { name: "Ngoại lệ ra vào", path: "/staff/cards/events", query: "tab=exceptions", icon: ShieldAlert },
-      { name: "Báo mất thẻ", path: "/staff/cards/verify", query: "tab=lost", icon: AlertTriangle },
-      { name: "Lịch sử ra vào trong ca", path: "/staff/cards/events", query: "tab=shift", icon: History },
       { name: "Tra cứu vé tháng", path: "/vehicle-cards", icon: Ticket },
       { name: "Nhật ký ra vào từ Local Core", path: "/staff/card-pass/access-history", icon: ScrollText },
+    ] },
+    // Access Operations, exactly as the module design (06-man-hinh.md §2.4).
+    { label: "05 · Access Operations", items: [
+      { name: "Card Lookup", path: "/staff/cards/verify", query: "tab=lookup", also: ["/staff/cards/detail"], icon: Search, hint: "Tra cứu thẻ" },
+      { name: "Verify Card", path: "/staff/cards/verify", query: "tab=verify", isDefault: true, icon: ScanLine, hint: "Xác minh thẻ tại làn" },
+      { name: "Vehicle & Plate Verification", path: "/staff/cards/verify", query: "tab=plate", icon: Car, hint: "Kiểm tra xe và biển số" },
+      { name: "Entry / Exit Events", path: "/staff/cards/events", query: "tab=events", isDefault: true, icon: Activity, hint: "Lượt vào, ra" },
+      { name: "Access Exception", path: "/staff/cards/events", query: "tab=exceptions", icon: ShieldAlert, hint: "Ngoại lệ ra vào" },
+      { name: "Report Lost Card", path: "/staff/cards/verify", query: "tab=lost", icon: AlertTriangle, hint: "Báo mất thẻ" },
+      { name: "Shift Access History", path: "/staff/cards/events", query: "tab=shift", icon: History, hint: "Lịch sử ra vào trong ca" },
     ] },
     { label: "06 · Operations & Exceptions", items: [
       { name: "Operations & Exceptions", path: "/staff/operations-center", icon: AlertTriangle },
@@ -813,21 +866,25 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     { label: "Customer Portal", items: [
       { name: "My Profile, Vehicles & Parking", path: "/customer/portal", icon: LayoutDashboard },
     ] },
+    // Customer Portal card menu, exactly as the module design (06-man-hinh.md §2.6).
     { label: "Thẻ gửi xe", items: [
-      { name: "Thẻ của tôi", path: "/customer/cards", icon: CreditCard },
-      { name: "Yêu cầu cấp, đổi thẻ", path: "/customer/cards", query: "tab=requests", icon: ClipboardCheck },
-      { name: "Lịch sử ra vào", path: "/customer/cards", query: "tab=history", icon: History },
+      { name: "View Cards", path: "/customer/cards", query: "tab=cards", isDefault: true, icon: CreditCard, hint: "Thẻ của tôi" },
+      { name: "Request Card", path: "/customer/cards", query: "tab=request", alsoQuery: ["tab=requests"], icon: ClipboardCheck, hint: "Yêu cầu cấp thẻ" },
+      { name: "Report Lost Card", path: "/customer/cards", query: "tab=lost", icon: AlertTriangle, hint: "Báo mất thẻ" },
+      { name: "Request Replacement", path: "/customer/cards", query: "tab=replace", icon: Repeat2, hint: "Yêu cầu đổi thẻ" },
+      { name: "View Access History", path: "/customer/cards", query: "tab=history", icon: History, hint: "Lịch sử ra vào" },
     ] },
   ],
   business_customer_admin: [
     { label: "Business Customer Portal", items: [
       { name: "Company Profile, Staff & Fleet", path: "/customer/portal", icon: Building2 },
     ] },
+    // Business Portal card menu, exactly as the module design (06-man-hinh.md §2.6).
     { label: "Thẻ của doanh nghiệp", items: [
-      { name: "Theo dõi thẻ", path: "/customer/cards", icon: CreditCard },
-      { name: "Yêu cầu thẻ nhân viên, xe", path: "/customer/cards", query: "tab=requests", icon: ClipboardCheck },
-      { name: "Nhập, xuất danh sách", path: "/customer/cards", query: "tab=bulk", icon: ArrowDownToLine },
-      { name: "Lịch sử ra vào", path: "/customer/cards", query: "tab=history", icon: History },
+      { name: "Employee Card Requests", path: "/customer/cards", query: "tab=employees", alsoQuery: ["tab=requests"], icon: ClipboardCheck, hint: "Yêu cầu thẻ nhân viên" },
+      { name: "Vehicle Card Assignments", path: "/customer/cards", query: "tab=vehicles", icon: Car, hint: "Thẻ gán cho xe" },
+      { name: "Bulk Import/Export", path: "/customer/cards", query: "tab=bulk", icon: ArrowDownToLine, hint: "Nhập, xuất danh sách" },
+      { name: "Card Monitoring", path: "/customer/cards", query: "tab=cards", isDefault: true, alsoQuery: ["tab=history"], icon: CreditCard, hint: "Theo dõi thẻ" },
     ] },
   ],
 };

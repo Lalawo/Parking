@@ -180,7 +180,12 @@ function requestView(row: typeof cardIssuanceRequestsTable.$inferSelect, siteNam
 router.get("/requests", handle(async (req) => {
   const owner = await ownerOf(req);
   const { page, pageSize, offset } = pageParams(req.query as Record<string, unknown>, 50);
-  const where = ownRequests(owner);
+  // The portal menus split requests: new cards (Request Card, Employee Card Requests) and replacements (Request Replacement).
+  const conditions: SQL[] = [ownRequests(owner)];
+  if (req.query.kind === "replacement") conditions.push(eq(cardIssuanceRequestsTable.requestType, "REPLACEMENT"));
+  else if (req.query.kind === "new") conditions.push(inArray(cardIssuanceRequestsTable.requestType, ["NEW", "ADDITIONAL"]));
+  if (req.query.target === "EMPLOYEE" || req.query.target === "VEHICLE" || req.query.target === "BUSINESS") conditions.push(eq(cardIssuanceRequestsTable.targetType, req.query.target));
+  const where = and(...conditions)!;
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(cardIssuanceRequestsTable).where(where);
   const rows = await db.select({ request: cardIssuanceRequestsTable, siteName: parkingLotsTable.name }).from(cardIssuanceRequestsTable)
     .innerJoin(parkingLotsTable, eq(parkingLotsTable.id, cardIssuanceRequestsTable.lotId))

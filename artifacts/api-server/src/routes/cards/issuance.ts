@@ -3,7 +3,7 @@ import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   cardIssuanceApprovalsTable, cardIssuanceRequestsTable, cardIssuancesTable, cardTypesTable, cardsTable, customersTable, db,
-  organizationsTable, parkingLotsTable, staffTable, ticketsTable, vehiclesTable, CARD_TARGET_TYPES, ENTITLEMENT_TYPES,
+  organizationsTable, parkingLotsTable, staffTable, ticketsTable, usersTable, vehiclesTable, CARD_TARGET_TYPES, ENTITLEMENT_TYPES,
 } from "@workspace/db";
 import { writeAudit } from "../../lib/cards/audit";
 import {
@@ -21,6 +21,8 @@ const router = Router();
 const REQUEST_STATUS_LABELS: Record<string, string> = {
   DRAFT: "Nháp", SUBMITTED: "Chờ duyệt", APPROVED: "Đã duyệt, chờ cấp", REJECTED: "Từ chối", FULFILLED: "Đã cấp đủ", CANCELLED: "Đã hủy",
 };
+const DECISION_LABELS: Record<string, string> = { APPROVED: "Duyệt", REJECTED: "Từ chối", RETURNED: "Trả lại bổ sung", CANCELLED: "Hủy" };
+const APPROVER_ROLE_LABELS: Record<string, string> = { super_admin: "Super Admin", partner_admin: "Đối tác", lot_admin: "Site Admin" };
 const SOURCE_LABELS: Record<string, string> = { PORTAL_STAFF: "Nhân viên bãi", CUSTOMER_PORTAL: "Cổng khách hàng", BUSINESS_PORTAL: "Cổng doanh nghiệp", MIGRATION: "Chuyển dữ liệu" };
 
 const lotScopeSql = (actor: CardActor, column: unknown): SQL => actor.isSuper ? sql`true`
@@ -188,6 +190,41 @@ async function decideRequest(actor: CardActor, id: number, decision: "APPROVED" 
     return row;
   });
 }
+
+/** Issuance Approvals: every approve, reject or cancel decision taken on an issuance request, newest first. */
+router.get("/approvals", handle(async (req) => {
+  const actor = actorOf(req);
+  requireAdmin(actor);
+  const { page, pageSize, offset } = pageParams(req.query as Record<string, unknown>);
+  const conditions: SQL[] = [lotScopeSql(actor, cardIssuanceRequestsTable.lotId)];
+  const decision = typeof req.query.decision === "string" ? req.query.decision : "";
+  if (DECISION_LABELS[decision]) conditions.push(eq(cardIssuanceApprovalsTable.decision, decision));
+  const lotId = positiveInt(req.query.lotId);
+  if (lotId) conditions.push(eq(cardIssuanceRequestsTable.lotId, lotId));
+  const q = text(req.query.q, 80);
+  if (q) conditions.push(or(ilike(cardIssuanceRequestsTable.requestCode, `%${q}%`), ilike(cardIssuanceRequestsTable.holderName, `%${q}%`), ilike(cardIssuanceRequestsTable.plateNumber, `%${q}%`))!);
+  const where = and(...conditions)!;
+  const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(cardIssuanceApprovalsTable)
+    .innerJoin(cardIssuanceRequestsTable, eq(cardIssuanceRequestsTable.id, cardIssuanceApprovalsTable.requestId)).where(where);
+  const rows = await db.select({ approval: cardIssuanceApprovalsTable, request: cardIssuanceRequestsTable, lotName: parkingLotsTable.name, approverName: usersTable.name })
+    .from(cardIssuanceApprovalsTable)
+    .innerJoin(cardIssuanceRequestsTable, eq(cardIssuanceRequestsTable.id, cardIssuanceApprovalsTable.requestId))
+    .innerJoin(parkingLotsTable, eq(parkingLotsTable.id, cardIssuanceRequestsTable.lotId))
+    .leftJoin(usersTable, eq(usersTable.id, cardIssuanceApprovalsTable.approverId))
+    .where(where).orderBy(desc(cardIssuanceApprovalsTable.id)).limit(pageSize).offset(offset);
+  const names = await holderNames(db, rows.map((row) => ({ ...row.request, organizationId: row.request.targetType === "BUSINESS" ? row.request.organizationId : null })));
+  return {
+    items: rows.map(({ approval, request, lotName, approverName }) => ({
+      id: approval.id, requestId: request.id, requestCode: request.requestCode, requestType: request.requestType, quantity: request.quantity,
+      lotName, targetTypeLabel: TARGET_TYPE_LABELS[request.targetType],
+      holderDisplay: request.holderName ?? names({ ...request, organizationId: request.targetType === "BUSINESS" ? request.organizationId : null }).name,
+      decision: approval.decision, decisionLabel: DECISION_LABELS[approval.decision] ?? approval.decision, note: approval.note,
+      approverName: approverName ?? "Hệ thống", approverRoleLabel: approval.approverRole ? APPROVER_ROLE_LABELS[approval.approverRole] ?? approval.approverRole : null,
+      decidedAt: approval.decidedAt, requestStatus: request.status, requestStatusLabel: REQUEST_STATUS_LABELS[request.status],
+    })),
+    total: Number(total), page, pageSize, decisionLabels: DECISION_LABELS,
+  };
+}));
 
 /** A draft saved through the API (`submit: false`) goes to the approval queue (05-trang-thai.md §3). */
 router.post("/requests/:id/submit", handle(async (req) => {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CreditCard, Download, Upload } from "lucide-react";
 import { useAuthStore } from "@/store/auth-store";
 import {
-  api, Button, DataTable, Feedback, Field, Hint, LoadState, Modal, Page, Pager, SelectInput, StatusBadge, Tabs, TextArea, TextInput, VEHICLE_TYPE_LABELS,
+  api, Button, DataTable, Feedback, Field, Hint, LoadState, Modal, Page, Pager, SelectInput, Stat, StatusBadge, Tabs, TextArea, TextInput, VEHICLE_TYPE_LABELS,
   downloadCsv, fmtDate, fmtDateTime, useAction, useLoad, useQueryParam,
 } from "@/pages/cards/shared";
 
@@ -46,7 +46,9 @@ function SitePicker({ value, onChange }: { value: Site | null; onChange: (site: 
   </div>;
 }
 
-function RequestModal({ open, business, replaceCard, onClose, onDone }: { open: boolean; business: boolean; replaceCard: MyCard | null; onClose: () => void; onDone: (message: string) => void }) {
+function RequestModal({ open, business, replaceCard, presetTarget = "EMPLOYEE", onClose, onDone }: {
+  open: boolean; business: boolean; replaceCard: MyCard | null; presetTarget?: string; onClose: () => void; onDone: (message: string) => void;
+}) {
   const [site, setSite] = useState<Site | null>(null);
   const [form, setForm] = useState({ target: "EMPLOYEE", employeeName: "", employeePhone: "", employeeCode: "", plateNumber: "", vehicleType: "motorbike", quantity: "1", ticketId: "", notes: "" });
   const passes = useLoad<{ passes: Pass[] }>(open && !business && !replaceCard ? "/customer-portal/passes" : null);
@@ -54,9 +56,9 @@ function RequestModal({ open, business, replaceCard, onClose, onDone }: { open: 
   useEffect(() => {
     if (!open) return;
     setSite(replaceCard ? { siteId: replaceCard.siteId, name: replaceCard.siteName, city: null, address: null } : null);
-    setForm({ target: "EMPLOYEE", employeeName: "", employeePhone: "", employeeCode: "", plateNumber: "", vehicleType: "motorbike", quantity: "1", ticketId: "", notes: "" });
+    setForm({ target: presetTarget, employeeName: "", employeePhone: "", employeeCode: "", plateNumber: "", vehicleType: "motorbike", quantity: "1", ticketId: "", notes: "" });
     action.setError("");
-  }, [open, replaceCard]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, replaceCard, presetTarget]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
     if (!site) { action.setError("Chọn bãi xe nhận yêu cầu."); return; }
     if (replaceCard && form.notes.trim().length < 3) { action.setError("Ghi rõ lý do đổi thẻ."); return; }
@@ -133,10 +135,13 @@ function LostModal({ card, onClose, onDone }: { card: MyCard | null; onClose: ()
   </Modal>;
 }
 
-function CardsTab({ data, onLost, onReplace, onHistory }: { data: CardsBody; onLost: (card: MyCard) => void; onReplace: (card: MyCard) => void; onHistory: (card: MyCard) => void }) {
-  if (!data.cards.length) return <Hint>{data.type === "business" ? "Doanh nghiệp chưa có thẻ nào đang dùng." : "Bạn chưa có thẻ gửi xe nào."} Gửi yêu cầu ở tab Yêu cầu thẻ, bãi xe sẽ duyệt và cấp thẻ.</Hint>;
+/** Card tiles. `mode` keeps only the action of the screen: Report Lost Card shows the loss button, Request Replacement the replacement one. */
+function CardsTab({ data, cards = data.cards, mode = "all", onLost, onReplace, onHistory }: {
+  data: CardsBody; cards?: MyCard[]; mode?: "all" | "lost" | "replace"; onLost: (card: MyCard) => void; onReplace: (card: MyCard) => void; onHistory: (card: MyCard) => void;
+}) {
+  if (!cards.length) return <Hint>{data.type === "business" ? "Doanh nghiệp chưa có thẻ nào ở mục này." : "Bạn chưa có thẻ gửi xe nào."} Gửi yêu cầu cấp thẻ, bãi xe sẽ duyệt và cấp thẻ.</Hint>;
   return <div className="grid gap-4 lg:grid-cols-2" data-testid="list-my-cards">
-    {data.cards.map((card) => <section key={card.id} className="space-y-3 rounded-2xl border bg-card p-5" data-testid={`my-card-${card.id}`}>
+    {cards.map((card) => <section key={card.id} className="space-y-3 rounded-2xl border bg-card p-5" data-testid={`my-card-${card.id}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50"><CreditCard className="h-5 w-5 text-emerald-700" /></span>
@@ -162,22 +167,26 @@ function CardsTab({ data, onLost, onReplace, onHistory }: { data: CardsBody; onL
       </div>
       {card.pendingLossReport && <Hint tone="warn">Đã báo mất ({card.pendingLossReport}), thẻ đang tạm khóa chờ bãi xe xác nhận.</Hint>}
       <div className="flex flex-wrap gap-2 border-t pt-3">
-        <Button type="button" size="sm" variant="outline" onClick={() => onHistory(card)}>Lịch sử ra vào</Button>
-        {card.canReportLost && !card.pendingLossReport && <Button type="button" size="sm" variant="outline" data-testid={`button-report-lost-${card.id}`} onClick={() => onLost(card)}>Báo mất thẻ</Button>}
-        <Button type="button" size="sm" variant="outline" data-testid={`button-request-replacement-${card.id}`} onClick={() => onReplace(card)}>Yêu cầu đổi thẻ</Button>
+        {mode === "all" && <Button type="button" size="sm" variant="outline" onClick={() => onHistory(card)}>Lịch sử ra vào</Button>}
+        {mode !== "replace" && card.canReportLost && !card.pendingLossReport && <Button type="button" size="sm" variant={mode === "lost" ? "destructive" : "outline"} data-testid={`button-report-lost-${card.id}`} onClick={() => onLost(card)}>Báo mất thẻ</Button>}
+        {mode === "lost" && !card.canReportLost && !card.pendingLossReport && <span className="text-xs text-muted-foreground">Thẻ đang {card.statusLabel.toLowerCase()}, không cần báo mất.</span>}
+        {mode !== "lost" && <Button type="button" size="sm" variant={mode === "replace" ? "default" : "outline"} data-testid={`button-request-replacement-${card.id}`} onClick={() => onReplace(card)}>Yêu cầu đổi thẻ</Button>}
       </div>
     </section>)}
   </div>;
 }
 
-function RequestsTab({ onNew, refresh }: { onNew: () => void; refresh: number }) {
+function RequestsTab({ onNew, refresh, kind, target, newLabel = "Yêu cầu thẻ mới", hint }: {
+  onNew?: () => void; refresh: number; kind?: "new" | "replacement"; target?: string; newLabel?: string; hint?: string;
+}) {
   const [page, setPage] = useState(1);
-  const list = useLoad<{ items: RequestRow[]; total: number }>(`${BASE}/requests?page=${page}&pageSize=25&refresh=${refresh}`);
+  const filter = `${kind ? `&kind=${kind}` : ""}${target ? `&target=${target}` : ""}`;
+  const list = useLoad<{ items: RequestRow[]; total: number }>(`${BASE}/requests?page=${page}&pageSize=25${filter}&refresh=${refresh}`);
   const action = useAction(list.reload);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <Hint>Yêu cầu được bãi xe duyệt; khi được duyệt, bạn nhận thẻ tại bãi. Bạn có thể hủy yêu cầu khi bãi xe chưa duyệt.</Hint>
-      <Button type="button" data-testid="button-new-card-request" onClick={onNew}>Yêu cầu thẻ mới</Button>
+      <Hint>{hint ?? "Yêu cầu được bãi xe duyệt; khi được duyệt, bạn nhận thẻ tại bãi. Bạn có thể hủy yêu cầu khi bãi xe chưa duyệt."}</Hint>
+      {onNew && <Button type="button" data-testid="button-new-card-request" onClick={onNew}>{newLabel}</Button>}
     </div>
     <Feedback error={action.error || list.error} notice={action.notice} />
     <DataTable testId="table-my-requests" rows={list.data?.items ?? []} rowKey={(row) => row.id} loading={list.loading} minWidth={900} empty="Bạn chưa gửi yêu cầu nào." columns={[
@@ -323,22 +332,36 @@ function BulkTab({ onDone }: { onDone: () => void }) {
   </div>;
 }
 
+const SUMMARY_BLOCKED = new Set(["SUSPENDED", "LOST", "DAMAGED"]);
+
+/**
+ * One tab per menu entry. Customer: View Cards, Request Card, Report Lost Card, Request Replacement, View Access History.
+ * Business: Employee Card Requests, Vehicle Card Assignments, Bulk Import/Export, Card Monitoring (plus its access history).
+ */
 export default function CustomerCardsPage() {
   const data = useLoad<CardsBody>(BASE);
-  const [tab, setTab] = useQueryParam("tab", "cards");
+  const [rawTab, setTab] = useQueryParam("tab", "cards");
   const [historyCard, setHistoryCard] = useState("");
-  const [requesting, setRequesting] = useState(false);
+  const [requesting, setRequesting] = useState<{ target: string } | null>(null);
   const [replaceCard, setReplaceCard] = useState<MyCard | null>(null);
   const [lostCard, setLostCard] = useState<MyCard | null>(null);
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
   const business = data.data?.type === "business";
+  const tab = rawTab === "requests" ? (business ? "employees" : "request") : rawTab;
   const done = (message: string) => { setNotice(message); data.reload(); setRefresh((value) => value + 1); };
-  const tabs = [
-    { key: "cards", label: business ? "Thẻ của doanh nghiệp" : "Thẻ của tôi" }, { key: "requests", label: business ? "Yêu cầu thẻ nhân viên, xe" : "Yêu cầu thẻ" },
-    { key: "history", label: "Lịch sử ra vào" }, ...(business ? [{ key: "bulk", label: "Nhập, xuất danh sách" }] : []),
-  ];
-  return <Page testId="page-customer-cards" eyebrow={business ? "CỔNG DOANH NGHIỆP" : "CỔNG KHÁCH HÀNG"} title="Thẻ gửi xe"
+  const cards = data.data?.cards ?? [];
+  const tabs = business
+    ? [{ key: "employees", label: "Yêu cầu thẻ nhân viên" }, { key: "vehicles", label: "Thẻ gán cho xe" }, { key: "bulk", label: "Nhập, xuất danh sách" },
+      { key: "cards", label: "Theo dõi thẻ" }, { key: "history", label: "Lịch sử ra vào" }]
+    : [{ key: "cards", label: "Thẻ của tôi" }, { key: "request", label: "Yêu cầu cấp thẻ" }, { key: "lost", label: "Báo mất thẻ" },
+      { key: "replace", label: "Yêu cầu đổi thẻ" }, { key: "history", label: "Lịch sử ra vào" }];
+  const openReplace = (card: MyCard) => { setReplaceCard(card); setRequesting({ target: "EMPLOYEE" }); };
+  const showHistory = (card: MyCard) => { setHistoryCard(String(card.id)); setTab("history"); };
+  const active = cards.filter((card) => card.status === "ACTIVE").length;
+  const blocked = cards.filter((card) => SUMMARY_BLOCKED.has(card.status)).length;
+  const noRight = cards.filter((card) => !card.entitlements.some((ent) => ent.status === "ACTIVE")).length;
+  return <Page testId="page-customer-cards" title="Thẻ gửi xe"
     description={business
       ? "Thẻ của doanh nghiệp, nhân viên và đội xe, quyền gửi xe đi kèm, yêu cầu cấp thẻ và lịch sử ra vào. Bãi xe duyệt và kích hoạt mọi thẻ."
       : "Thẻ bạn đang dùng, quyền gửi xe đi kèm, lịch sử ra vào, báo mất và yêu cầu thẻ. Bạn không tự kích hoạt thẻ: bãi xe duyệt và cấp thẻ."}>
@@ -346,12 +369,41 @@ export default function CustomerCardsPage() {
     {data.data && <>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <Feedback notice={notice} />
-      {tab === "cards" && <CardsTab data={data.data} onLost={setLostCard} onReplace={(card) => { setReplaceCard(card); setRequesting(true); }} onHistory={(card) => { setHistoryCard(String(card.id)); setTab("history"); }} />}
-      {tab === "requests" && <RequestsTab refresh={refresh} onNew={() => { setReplaceCard(null); setRequesting(true); }} />}
-      {tab === "history" && <HistoryTab cards={data.data.cards} cardId={historyCard} onCard={setHistoryCard} />}
+      {tab === "cards" && <>
+        {business && <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="business-card-summary">
+          <Stat label="Thẻ của doanh nghiệp" value={cards.length} />
+          <Stat label="Đang sử dụng" value={active} tone="good" />
+          <Stat label="Tạm khóa, mất, hỏng" value={blocked} tone={blocked ? "bad" : undefined} />
+          <Stat label="Chưa có quyền gửi xe hiệu lực" value={noRight} tone={noRight ? "warn" : undefined} />
+        </section>}
+        <CardsTab data={data.data} onLost={setLostCard} onReplace={openReplace} onHistory={showHistory} />
+      </>}
+      {tab === "request" && !business && <RequestsTab refresh={refresh} kind="new" onNew={() => { setReplaceCard(null); setRequesting({ target: "EMPLOYEE" }); }} />}
+      {tab === "lost" && <div className="space-y-4">
+        <Hint tone="warn">Báo mất ngay khi không còn giữ thẻ: thẻ bị khóa tức thì để không ai dùng được. Bãi xe xác nhận rồi đổi thẻ mới, quyền gửi xe của bạn được giữ nguyên và chuyển sang thẻ mới.</Hint>
+        <CardsTab data={data.data} mode="lost" onLost={setLostCard} onReplace={openReplace} onHistory={showHistory} />
+      </div>}
+      {tab === "replace" && <div className="space-y-6">
+        <Hint>Đổi thẻ khi thẻ hỏng, mờ, không đọc được hoặc sau khi đã báo mất. Chọn thẻ cần đổi; bãi xe duyệt, cấp thẻ mới và chuyển quyền gửi xe sang thẻ mới.</Hint>
+        <CardsTab data={data.data} mode="replace" onLost={setLostCard} onReplace={openReplace} onHistory={showHistory} />
+        <section className="space-y-3"><h2 className="text-base font-bold">Yêu cầu đổi thẻ đã gửi</h2>
+          <RequestsTab refresh={refresh} kind="replacement" hint="Theo dõi yêu cầu đổi thẻ. Bạn có thể hủy khi bãi xe chưa duyệt." /></section>
+      </div>}
+      {tab === "employees" && business && <RequestsTab refresh={refresh} kind="new" target="EMPLOYEE" newLabel="Yêu cầu thẻ nhân viên"
+        hint="Mỗi nhân viên nên có thẻ riêng. Bãi xe duyệt và cấp thẻ; nhiều nhân viên một lúc thì dùng mục Nhập, xuất danh sách."
+        onNew={() => { setReplaceCard(null); setRequesting({ target: "EMPLOYEE" }); }} />}
+      {tab === "vehicles" && business && <div className="space-y-6">
+        <CardsTab data={data.data} cards={cards.filter((card) => card.targetType === "VEHICLE")} onLost={setLostCard} onReplace={openReplace} onHistory={showHistory} />
+        <section className="space-y-3"><h2 className="text-base font-bold">Yêu cầu thẻ cho xe</h2>
+          <RequestsTab refresh={refresh} kind="new" target="VEHICLE" newLabel="Yêu cầu thẻ cho xe"
+            hint="Thẻ gắn với một xe trong đội xe của doanh nghiệp. Tại làn có camera biển số, biển số phải khớp với xe được gán."
+            onNew={() => { setReplaceCard(null); setRequesting({ target: "VEHICLE" }); }} /></section>
+      </div>}
+      {tab === "history" && <HistoryTab cards={cards} cardId={historyCard} onCard={setHistoryCard} />}
       {tab === "bulk" && business && <BulkTab onDone={() => setRefresh((value) => value + 1)} />}
     </>}
-    <RequestModal open={requesting} business={business} replaceCard={replaceCard} onClose={() => { setRequesting(false); setReplaceCard(null); }} onDone={done} />
+    <RequestModal open={requesting !== null} business={business} replaceCard={replaceCard} presetTarget={requesting?.target}
+      onClose={() => { setRequesting(null); setReplaceCard(null); }} onDone={done} />
     <LostModal card={lostCard} onClose={() => setLostCard(null)} onDone={done} />
   </Page>;
 }

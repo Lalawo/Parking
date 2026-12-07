@@ -19,10 +19,15 @@ type AssignmentRow = {
 };
 type AssignmentList = { items: AssignmentRow[]; total: number; page: number; pageSize: number; statusLabels: Record<string, string> };
 
+// One tab per menu entry: Customer, Vehicle, Business, Employee, Resident Cards and Visitor Access.
 const TARGET_TABS = [
-  { key: "all", label: "Tất cả" }, { key: "CUSTOMER", label: "Khách hàng" }, { key: "VEHICLE", label: "Xe" }, { key: "BUSINESS", label: "Doanh nghiệp" },
-  { key: "EMPLOYEE", label: "Nhân viên" }, { key: "RESIDENT", label: "Cư dân" }, { key: "VISITOR", label: "Khách vãng lai" }, { key: "STAFF", label: "Nhân sự bãi" },
+  { key: "all", label: "Tất cả" }, { key: "CUSTOMER", label: "Thẻ khách hàng" }, { key: "VEHICLE", label: "Thẻ theo xe" }, { key: "BUSINESS", label: "Thẻ doanh nghiệp" },
+  { key: "EMPLOYEE", label: "Thẻ nhân viên" }, { key: "RESIDENT", label: "Thẻ cư dân" }, { key: "VISITOR", label: "Khách vãng lai" }, { key: "STAFF", label: "Nhân sự bãi" },
 ];
+const TAB_TITLES: Record<string, string> = {
+  all: "Gán thẻ", CUSTOMER: "Thẻ khách hàng", VEHICLE: "Thẻ theo xe", BUSINESS: "Thẻ doanh nghiệp", EMPLOYEE: "Thẻ nhân viên",
+  RESIDENT: "Thẻ cư dân", VISITOR: "Quyền ra vào khách vãng lai", STAFF: "Thẻ nhân sự bãi",
+};
 const ASSIGNMENT_TYPE_LABELS: Record<string, string> = { PRIMARY: "Chính", SECONDARY: "Phụ", TEMPORARY: "Tạm thời" };
 const TAB_NOTE: Record<string, string> = {
   CUSTOMER: "Thẻ theo người: một khách hàng có thể đi nhiều xe, xe được phép nằm ở quyền gửi xe.",
@@ -76,7 +81,7 @@ export default function CardAssignmentsPage() {
   };
   const current = (row: AssignmentRow) => row.status === "ACTIVE" || row.status === "PENDING";
 
-  return <Page testId="page-cards-assignments" title="Gán thẻ"
+  return <Page testId="page-cards-assignments" title={TAB_TITLES[tab] ?? "Gán thẻ"}
     description="Thẻ nào đang thuộc về ai, tại bãi nào, đến khi nào. Một thẻ chỉ có một lần gán chính đang hiệu lực; lần gán phụ và tạm thời chỉ có khi chính sách cho phép."
     actions={isAdmin ? <Button type="button" data-testid="button-start-assign" onClick={() => setStarting(true)}>Gán thẻ</Button> : undefined}>
     <Tabs tabs={TARGET_TABS} value={tab} onChange={(next) => { setTab(next); setPage(1); }} />

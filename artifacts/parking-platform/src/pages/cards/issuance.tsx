@@ -347,14 +347,16 @@ function RequestModal({ open, onClose, onCreated, sites, master }: { open: boole
   </Modal>;
 }
 
-function RequestsTab({ sites, master, onIssue }: { sites: CardSite[]; master: Master | null; onIssue: (request: RequestRow) => void }) {
+function RequestsTab({ sites, master, onIssue, pendingOnly = false, onChanged }: {
+  sites: CardSite[]; master: Master | null; onIssue: (request: RequestRow) => void; pendingOnly?: boolean; onChanged?: () => void;
+}) {
   const { isAdmin } = useCardsRole();
-  const [filters, setFilters] = useState({ status: "OPEN", lotId: "", q: "" });
+  const [filters, setFilters] = useState({ status: pendingOnly ? "SUBMITTED" : "OPEN", lotId: "", q: "" });
   const [query, setQuery] = useState(filters);
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const list = useLoad<{ items: RequestRow[]; total: number; statusLabels: Record<string, string> }>(`/cards/requests${qs({ ...query, page, pageSize: 25 })}`);
-  const action = useAction(list.reload);
+  const action = useAction(() => { list.reload(); onChanged?.(); });
   const apply = (patch: Partial<typeof filters>) => { const next = { ...filters, ...patch }; setFilters(next); setQuery(next); setPage(1); };
   const decide = async (row: RequestRow, kind: "submit" | "approve" | "reject" | "cancel") => {
     if (kind === "submit") { await action.run(() => api(`/cards/requests/${row.id}/submit`, { body: {} }), `Đã gửi ${row.requestCode}, chờ duyệt.`); return; }
@@ -365,17 +367,17 @@ function RequestsTab({ sites, master, onIssue }: { sites: CardSite[]; master: Ma
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setQuery(filters); setPage(1); }}>
-        <div className="w-52"><SelectInput testId="select-request-status" ariaLabel="Trạng thái yêu cầu" value={filters.status} onChange={(status) => apply({ status })}
-          options={[{ value: "OPEN", label: "Đang mở (nháp, chờ duyệt, chờ cấp)" }, { value: "ALL", label: "Tất cả" }, ...labelsToOptions(list.data?.statusLabels)]} /></div>
+        {!pendingOnly && <div className="w-52"><SelectInput testId="select-request-status" ariaLabel="Trạng thái yêu cầu" value={filters.status} onChange={(status) => apply({ status })}
+          options={[{ value: "OPEN", label: "Đang mở (nháp, chờ duyệt, chờ cấp)" }, { value: "ALL", label: "Tất cả" }, ...labelsToOptions(list.data?.statusLabels)]} /></div>}
         {sites.length > 1 && <div className="w-56"><SelectInput ariaLabel="Bãi xe" value={filters.lotId} onChange={(lotId) => apply({ lotId })} placeholder="Mọi bãi" options={sites.map((site) => ({ value: site.siteId, label: site.name }))} /></div>}
         <TextInput className="w-56" value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} placeholder="Mã yêu cầu, tên, biển số" />
         <Button type="submit" variant="outline">Tìm</Button>
       </form>
-      {isAdmin && <Button type="button" data-testid="button-new-request" onClick={() => setCreating(true)}>Tạo yêu cầu cấp thẻ</Button>}
+      {isAdmin && !pendingOnly && <Button type="button" data-testid="button-new-request" onClick={() => setCreating(true)}>Tạo yêu cầu cấp thẻ</Button>}
     </div>
     <Feedback error={action.error || list.error} notice={action.notice} />
     <DataTable testId="table-requests" rows={list.data?.items ?? []} rowKey={(row) => row.id} loading={list.loading} minWidth={1180}
-      empty="Không có yêu cầu nào. Yêu cầu đến từ nhân viên bãi hoặc từ Cổng khách hàng." columns={[
+      empty={pendingOnly ? "Không có yêu cầu nào đang chờ duyệt." : "Không có yêu cầu nào. Yêu cầu đến từ nhân viên bãi hoặc từ Cổng khách hàng."} columns={[
         { header: "Mã yêu cầu", cell: (row) => <div><p className="font-mono text-xs font-semibold">{row.requestCode}</p><p className="text-[11px] text-muted-foreground">{fmtDateTime(row.createdAt)}</p></div> },
         { header: "Nguồn", cell: (row) => <div><p>{row.sourceLabel}</p><p className="text-[11px] text-muted-foreground">{REQUEST_TYPE_LABELS[row.requestType] ?? row.requestType}</p></div> },
         { header: "Bãi xe", cell: (row) => row.lotName },
@@ -395,6 +397,49 @@ function RequestsTab({ sites, master, onIssue }: { sites: CardSite[]; master: Ma
       ]} />
     <Pager page={page} pageSize={25} total={list.data?.total ?? 0} onPage={setPage} />
     <RequestModal open={creating} onClose={() => setCreating(false)} sites={sites} master={master} onCreated={(code) => { action.setNotice(`Đã tạo yêu cầu ${code}.`); list.reload(); }} />
+  </div>;
+}
+
+type ApprovalRow = {
+  id: number; requestId: number; requestCode: string; requestType: string; quantity: number; lotName: string; targetTypeLabel: string; holderDisplay: string;
+  decision: string; decisionLabel: string; note: string | null; approverName: string; approverRoleLabel: string | null; decidedAt: string;
+  requestStatus: string; requestStatusLabel: string;
+};
+
+/** Issuance Approvals: the queue waiting for a decision, then every decision already taken (card_issuance_approvals). */
+function ApprovalsTab({ sites, master, onIssue }: { sites: CardSite[]; master: Master | null; onIssue: (request: RequestRow) => void }) {
+  const [refresh, setRefresh] = useState(0);
+  const [filters, setFilters] = useState({ decision: "", lotId: "", q: "" });
+  const [query, setQuery] = useState(filters);
+  const [page, setPage] = useState(1);
+  const history = useLoad<{ items: ApprovalRow[]; total: number; decisionLabels: Record<string, string> }>(`/cards/approvals${qs({ ...query, page, pageSize: 20, refresh })}`);
+  const apply = (patch: Partial<typeof filters>) => { const next = { ...filters, ...patch }; setFilters(next); setQuery(next); setPage(1); };
+  return <div className="space-y-6">
+    <Panel title="Chờ duyệt" description="Yêu cầu đã gửi và đang chờ quyết định. Khi chính sách bắt buộc, Site Admin không tự duyệt được: Đối tác hoặc Super Admin duyệt." testId="panel-approvals-pending">
+      <RequestsTab sites={sites} master={master} onIssue={onIssue} pendingOnly onChanged={() => setRefresh((value) => value + 1)} />
+    </Panel>
+    <Panel title="Lịch sử duyệt" description="Mỗi lần duyệt, từ chối hoặc hủy một yêu cầu cấp thẻ: ai quyết định, vai trò, thời điểm và ghi chú." testId="panel-approvals-history">
+      <div className="space-y-3">
+        <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); setQuery(filters); setPage(1); }}>
+          <div className="w-44"><SelectInput testId="select-approval-decision" ariaLabel="Quyết định" value={filters.decision} onChange={(decision) => apply({ decision })} placeholder="Mọi quyết định" options={labelsToOptions(history.data?.decisionLabels)} /></div>
+          {sites.length > 1 && <div className="w-56"><SelectInput ariaLabel="Bãi xe" value={filters.lotId} onChange={(lotId) => apply({ lotId })} placeholder="Mọi bãi" options={sites.map((site) => ({ value: site.siteId, label: site.name }))} /></div>}
+          <TextInput className="w-56" value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} placeholder="Mã yêu cầu, tên, biển số" />
+          <Button type="submit" variant="outline">Tìm</Button>
+        </form>
+        <LoadState loading={false} error={history.error} onRetry={history.reload} />
+        <DataTable testId="table-approvals" rows={history.data?.items ?? []} rowKey={(row) => row.id} loading={history.loading} minWidth={1040} empty="Chưa có quyết định duyệt nào." columns={[
+          { header: "Thời điểm", cell: (row) => <span className="text-xs">{fmtDateTime(row.decidedAt)}</span> },
+          { header: "Yêu cầu", cell: (row) => <div><p className="font-mono text-xs font-semibold">{row.requestCode}</p><p className="text-[11px] text-muted-foreground">{REQUEST_TYPE_LABELS[row.requestType] ?? row.requestType} · {row.quantity} thẻ</p></div> },
+          { header: "Bãi xe", cell: (row) => row.lotName },
+          { header: "Đối tượng", cell: (row) => <div><p className="font-medium">{row.holderDisplay}</p><p className="text-[11px] text-muted-foreground">{row.targetTypeLabel}</p></div> },
+          { header: "Quyết định", cell: (row) => <StatusBadge status={row.decision} label={row.decisionLabel} testId={`status-approval-${row.id}`} /> },
+          { header: "Người quyết định", cell: (row) => <div><p>{row.approverName}</p>{row.approverRoleLabel && <p className="text-[11px] text-muted-foreground">{row.approverRoleLabel}</p>}</div> },
+          { header: "Ghi chú", cell: (row) => <span className="block max-w-[240px] text-xs text-muted-foreground">{row.note ?? "—"}</span> },
+          { header: "Yêu cầu hiện tại", cell: (row) => <StatusBadge status={row.requestStatus} label={row.requestStatusLabel} /> },
+        ]} />
+        <Pager page={page} pageSize={20} total={history.data?.total ?? 0} onPage={setPage} />
+      </div>
+    </Panel>
   </div>;
 }
 
@@ -426,20 +471,26 @@ function IssuedTab({ sites }: { sites: CardSite[] }) {
 }
 
 export default function CardIssuancePage() {
-  const { isAdmin } = useCardsRole();
+  const { isAdmin, isSuper, isPartner } = useCardsRole();
   const { sites } = useSites();
   const master = useLoad<Master>("/cards/master");
-  const [tab, setTab] = useQueryParam("tab", "issue");
+  // Super Admin opens on the request queue, a partner on what its sites issued, a Site Admin on the issuance form.
+  const [tab, setTab] = useQueryParam("tab", isSuper ? "requests" : isPartner ? "issued" : "issue");
   const [request, setRequest] = useState<RequestRow | null>(null);
   const open = useLoad<{ total: number }>("/cards/requests?status=OPEN&pageSize=1");
+  const pending = useLoad<{ total: number }>(isAdmin ? "/cards/requests?status=SUBMITTED&pageSize=1" : null);
   return <Page testId="page-cards-issuance" title="Cấp thẻ"
     description="Ghi nhận ai cấp thẻ, cấp cho ai, ở bãi nào, theo yêu cầu nào. Cấp thẻ gồm chọn thẻ trong kho của bãi, gán cho đối tượng và, nếu có, cấp quyền gửi xe.">
-    <Tabs tabs={[{ key: "issue", label: "Cấp thẻ mới" }, { key: "requests", label: "Yêu cầu cấp thẻ", count: open.data?.total }, { key: "issued", label: "Phiếu cấp đã lập" }]} value={tab}
+    <Tabs tabs={[
+      { key: "issue", label: "Cấp thẻ mới" }, { key: "requests", label: "Yêu cầu cấp thẻ", count: open.data?.total },
+      { key: "issued", label: "Thẻ đã cấp" }, ...(isAdmin ? [{ key: "approvals", label: "Duyệt cấp thẻ", count: pending.data?.total }] : []),
+    ]} value={tab}
       onChange={(next) => { if (next !== "issue") setRequest(null); setTab(next); }} />
     {tab === "issue" && (isAdmin
       ? <IssueForm key={request?.id ?? "direct"} request={request} sites={sites} onDone={() => { setRequest(null); setTab("requests"); open.reload(); }} />
       : <Hint>Cấp thẻ do Site Admin, Đối tác hoặc Super Admin thực hiện.</Hint>)}
     {tab === "requests" && <RequestsTab sites={sites} master={master.data} onIssue={(row) => { setRequest(row); setTab("issue"); }} />}
     {tab === "issued" && <IssuedTab sites={sites} />}
+    {tab === "approvals" && isAdmin && <ApprovalsTab sites={sites} master={master.data} onIssue={(row) => { setRequest(row); setTab("issue"); }} />}
   </Page>;
 }

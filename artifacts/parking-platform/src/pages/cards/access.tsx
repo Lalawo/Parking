@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CheckCircle2, RefreshCw, XCircle } from "lucide-react";
+import { Link } from "wouter";
+import { CheckCircle2, RefreshCw, ScanLine, XCircle } from "lucide-react";
 import {
   api, Button, CardLink, DataTable, Feedback, Field, Hint, LoadState, Modal, Page, Pager, Panel, SelectInput, SiteSelect, Stat, StatusBadge, Tabs, TextArea, TextInput,
   fmtDateTime, fmtNumber, labelsToOptions, laneLabel, qs, useAction, useCardsRole, useLoad, useQueryParam, useSiteChoice, useSites, type CardSite,
@@ -196,15 +197,20 @@ function SyncSiteModal({ site, onClose }: { site: SyncItem | null; onClose: () =
 }
 
 export function SyncPanel({ sites }: { sites: CardSite[] }) {
-  const { isAdmin } = useCardsRole();
+  const { isAdmin, role, base } = useCardsRole();
   const [siteId, setSiteId] = useSiteChoice(sites);
   const status = useLoad<{ items: SyncItem[] }>(`/cards/sync/status${qs({ lotId: siteId })}`);
   const [open, setOpen] = useState<SyncItem | null>(null);
   const action = useAction(status.reload);
+  // Readers are configured on their own page (Super Admin and Site Admin device menus, Technical Admin lane setup).
+  const readersLink = ["super_admin", "lot_admin", "technical_admin"].includes(role);
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       {sites.length > 1 ? <div className="w-64"><SiteSelect sites={sites} value={siteId} onChange={setSiteId} allowAll testId="select-sync-site" /></div> : <span />}
-      <Button type="button" variant="outline" onClick={status.reload}><RefreshCw className="mr-1.5 h-4 w-4" />Làm mới</Button>
+      <span className="flex flex-wrap gap-2">
+        {readersLink && <Button asChild variant="outline"><Link href={`${base}/readers`} data-testid="link-sync-readers"><ScanLine className="mr-1.5 h-4 w-4" />Đầu đọc thẻ tại làn</Link></Button>}
+        <Button type="button" variant="outline" onClick={status.reload}><RefreshCw className="mr-1.5 h-4 w-4" />Làm mới</Button>
+      </span>
     </div>
     <Hint>Mỗi lần thẻ bị khóa, báo mất, thu hồi hay quyền thay đổi, hệ thống tạo gói mới cho bãi liên quan. Thẻ bị khóa chỉ được coi là đã chặn tại bãi ngoại tuyến khi Local Core xác nhận đã áp dụng phiên bản chứa thay đổi đó.</Hint>
     <Feedback error={action.error || status.error} notice={action.notice} />
@@ -236,9 +242,10 @@ export default function CardAccessPage() {
   const [tab, setTab] = useQueryParam("tab", "events");
   const summary = useLoad<Summary>("/cards/access/summary");
   const today = summary.data?.today ?? {};
+  // Same order as the Card Access Monitoring folder of the menu; the exception queue (Access Exceptions) sits after overrides.
   const tabs = [
-    { key: "events", label: "Lượt ra vào" }, { key: "denied", label: "Bị từ chối" }, { key: "review", label: "Chờ xử lý", count: summary.data?.pendingReview },
-    { key: "overrides", label: "Cho qua thủ công" }, ...(isAdmin ? [{ key: "sync", label: "Đồng bộ thiết bị" }] : []),
+    { key: "events", label: "Lượt ra vào" }, { key: "denied", label: "Bị từ chối" }, { key: "overrides", label: "Cho qua thủ công" },
+    { key: "review", label: "Ngoại lệ chờ xử lý", count: summary.data?.pendingReview }, ...(isAdmin ? [{ key: "sync", label: "Đồng bộ thiết bị" }] : []),
   ];
   return <Page testId="page-cards-access" title="Giám sát ra vào bằng thẻ"
     description="Mọi lượt quẹt thẻ và đọc biển số tại làn, kèm quyết định của Parking Access Engine và lý do. Hệ thống không bao giờ cho qua chỉ vì UID tồn tại: thẻ, lần gán, quyền, bãi, làn, khung giờ và biển số đều được kiểm tra.">

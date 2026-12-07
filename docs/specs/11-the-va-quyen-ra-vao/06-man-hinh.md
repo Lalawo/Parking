@@ -13,114 +13,135 @@ Màn hình nằm ở `artifacts/parking-platform/src/pages/cards/*` (dùng chung
 | MH-05 | Thao tác làm thẻ mất khả năng dùng mở hộp thoại bắt buộc lý do; thao tác thu tiền hiện số tiền theo biểu phí, cho sửa và ghi lại. |
 | MH-06 | Mọi nhãn, trạng thái, thông báo lỗi bằng tiếng Việt; mã lỗi máy đọc được (`CARD_STATE`, `SCOPE_DENIED`…) đổi thành câu dễ hiểu. Khi công tắc "Card & Pass" của portal đang tắt, trang báo rõ "Module thẻ chưa được bật cho cổng của bạn". |
 | MH-07 | Thẻ, phiếu, yêu cầu luôn hiện mã chứng từ (`PB-…`, `YC-…`, `ISS-…`, `BC-…`, `DT-…`, `TH-…`, `PT-…`) để đối chiếu với nhật ký. |
+| MH-08 | Đầu mỗi màn hình có đường dẫn menu (`text-page-menu-trail`) và tiêu đề theo mục menu đang mở (`text-page-heading`). Khối so khớp menu dùng chung giữa thanh menu, breadcrumb và tiêu đề trang (`src/store/portal-nav-match.ts`) nên ba chỗ luôn chỉ cùng một mục. |
 
 ## 2. Sitemap theo portal
 
-### 2.1 Super Admin · nhóm "05 · Thẻ và quyền ra vào" (Card & Access Management)
+Tên mục menu giữ đúng tên tiếng Anh trong đặc tả module để đối chiếu; khi rê chuột, mục menu hiện tên tiếng Việt, và tên tiếng Việt đó là tiêu đề lớn (H1) của màn hình. Dòng nhỏ phía trên tiêu đề là đường dẫn menu ("Nhóm › Thư mục › Mục"). Mỗi mục menu mở đúng một màn hình hoặc một tab riêng, chỉ một mục được tô sáng; mục có "(mặc định)" cũng được tô sáng khi mở trang không kèm `?tab=`. Ô tìm kiếm menu tìm theo cả tên tiếng Anh, tên tiếng Việt và tên thư mục.
 
-| Mục menu | Đường dẫn | Tab (cấp 3) |
+### 2.1 Super Admin · nhóm "05 · Card & Access Management" (ba cấp)
+
+Cấp 1 là nhóm, cấp 2 là thư mục mở ra hoặc thu lại được, cấp 3 là mục menu mở tab tương ứng. Thư mục chứa trang đang mở tự mở ra.
+
+| Thư mục (cấp 2) | Mục menu (cấp 3) | Tiêu đề màn hình | Đường dẫn |
+|---|---|---|---|
+| | Card Dashboard | Tổng quan thẻ | `/super-admin/cards/dashboard` |
+| Card Master Data | Card Types | Loại thẻ | `/super-admin/cards/catalog?tab=types` (mặc định) |
+| | Card Technologies | Công nghệ thẻ và định dạng mã | `…/catalog?tab=technologies` |
+| | Card Products | Sản phẩm thẻ | `…/catalog?tab=products` |
+| | Card Providers | Nhà cung cấp thẻ | `…/catalog?tab=providers` |
+| | Card Policies | Chính sách cấp và sử dụng thẻ | `…/catalog?tab=policies` |
+| Card Inventory | Card Batches | Lô thẻ nhập kho | `/super-admin/cards/inventory?tab=batches` |
+| | Card List | Danh sách thẻ | `…/inventory?tab=cards` (mặc định, cả Card 360) |
+| | Card Warehouses | Kho thẻ các cấp | `…/inventory?tab=warehouses` |
+| | Stock Balances | Tồn kho thẻ | `…/inventory?tab=balances` |
+| | Stock Transactions | Giao dịch kho thẻ | `…/inventory?tab=ledger` |
+| Card Distribution | Distribution Requests | Yêu cầu cấp phát thẻ | `/super-admin/cards/distribution?tab=requests` (mặc định) |
+| | Distribution Orders | Phiếu phân bổ thẻ | `…/distribution?tab=orders` |
+| | Distribution History | Lịch sử phân bổ | `…/distribution?tab=history` |
+| Card Issuance | Issuance Requests | Yêu cầu cấp thẻ | `/super-admin/cards/issuance?tab=requests` (mặc định) |
+| | Issued Cards | Thẻ đã cấp | `…/issuance?tab=issued` |
+| | Issuance Approvals | Duyệt cấp thẻ | `…/issuance?tab=approvals` |
+| Card Assignment | Customer Assignments | Gán thẻ cho khách hàng | `/super-admin/cards/assignments?tab=CUSTOMER` |
+| | Vehicle Assignments | Gán thẻ cho xe | `…/assignments?tab=VEHICLE` |
+| | Business Assignments | Gán thẻ cho doanh nghiệp | `…/assignments?tab=BUSINESS` |
+| | Employee Assignments | Gán thẻ cho nhân viên | `…/assignments?tab=EMPLOYEE` |
+| Access Entitlements | Entitlement Plans | Gói quyền gửi xe | `/super-admin/cards/entitlements?tab=list` (mặc định) |
+| | Entitlement Rules | Quy tắc ra vào | `…/entitlements?tab=rules` |
+| | Site Access | Quyền theo bãi | `…/entitlements?tab=sites` |
+| | Entitlement History | Lịch sử thay đổi quyền | `…/entitlements?tab=history` |
+| Card Lifecycle | Lost Cards | Thẻ báo mất | `/super-admin/cards/lifecycle?tab=lost` (mặc định) |
+| | Damaged Cards | Thẻ báo hỏng | `…/lifecycle?tab=damaged` |
+| | Card Replacement | Đổi thẻ | `…/lifecycle?tab=replacements` |
+| | Card Return | Thu hồi thẻ | `…/lifecycle?tab=returns` |
+| | Card Cancellation | Hủy thẻ | `…/lifecycle?tab=cancel` |
+| Card Access Monitoring | Access Events | Lượt ra vào bằng thẻ | `/super-admin/cards/access?tab=events` (mặc định) |
+| | Access Denied | Lượt bị từ chối | `…/access?tab=denied` |
+| | Manual Overrides | Cho qua thủ công | `…/access?tab=overrides` |
+| | Device Synchronization | Đồng bộ thẻ xuống thiết bị | `…/access?tab=sync` |
+| | Card Fees & Deposits | Phí thẻ và tiền đặt cọc | `/super-admin/cards/finance` |
+| | Card Reports & Audit Logs | Báo cáo thẻ và nhật ký thao tác | `/super-admin/cards/audit` |
+
+"Đầu đọc thẻ tại làn" (`/super-admin/cards/readers`) nằm ở nhóm "08 · Thiết bị, ANPR & phần cứng". Card 360 (`…/cards/detail?id=…`) không có mục menu riêng, mở từ mã thẻ và tô sáng "Card List". Các tab phụ không có mục menu (Kiểm kê, Biểu phí, Hồ sơ quyền ra vào, Chờ xử lý, Khóa và mở khóa) vẫn mở được trong trang. Nhóm "06 · Vé tháng, vé lượt và thuê bao" giữ các màn hình vé tháng hiện có; "thẻ tháng" là quyền gửi xe, không phải loại thẻ.
+
+### 2.2 Đối tác · nhóm "08 · Card Management" (12 mục)
+
+| Mục menu | Tiêu đề màn hình | Đường dẫn |
 |---|---|---|
-| Tổng quan thẻ | `/super-admin/cards/dashboard` | (một trang) |
-| Danh mục và chính sách thẻ | `/super-admin/cards/catalog` | Loại thẻ · Công nghệ · Định dạng mã · Nhà cung cấp · Sản phẩm thẻ · Chính sách · Biểu phí · Hồ sơ quyền ra vào |
-| Kho thẻ | `/super-admin/cards/inventory` | Danh sách thẻ · Kho và tồn kho · Lô nhập · Kiểm kê · Sổ giao dịch kho |
-| Phân bổ thẻ | `/super-admin/cards/distribution` | Phiếu về kho nền tảng · Phiếu xuất từ kho của tôi · Tất cả phiếu (lọc `status`) |
-| Cấp thẻ | `/super-admin/cards/issuance` | Cấp thẻ mới · Yêu cầu cấp thẻ · Phiếu cấp đã lập |
-| Gán thẻ | `/super-admin/cards/assignments` | Tất cả · Khách hàng · Xe · Doanh nghiệp · Nhân viên · Cư dân · Khách vãng lai · Nhân sự bãi |
-| Quyền gửi xe và ra vào | `/super-admin/cards/entitlements` | Quyền gửi xe · Theo bãi áp dụng · Quy tắc ra vào · Lịch sử thay đổi |
-| Vòng đời thẻ | `/super-admin/cards/lifecycle` | Báo mất, báo hỏng · Đổi thẻ · Thu hồi thẻ · Khóa và mở khóa · Hủy thẻ |
-| Giám sát ra vào | `/super-admin/cards/access` | Lượt ra vào · Bị từ chối · Chờ xử lý · Cho qua thủ công · Đồng bộ thiết bị |
-| Phí và tiền cọc | `/super-admin/cards/finance` | Phiếu thu chi · Tiền cọc · Biểu phí |
-| Báo cáo và nhật ký | `/super-admin/cards/audit` | Báo cáo · Nhật ký thao tác · Chuyển dữ liệu cũ |
-| Đầu đọc thẻ tại làn | `/super-admin/cards/readers` | (một trang) |
-| (không có trên menu) Card 360 | `/super-admin/cards/detail?id=…` | Tổng quan · Lịch sử gán · Quyền gửi xe · Lịch sử ra vào · Thu phí và cọc · Đổi, thu hồi, sự cố · Nhật ký |
+| Card Dashboard | Tổng quan thẻ | `/partner/cards/dashboard` |
+| Card Inventory | Kho thẻ của đối tác | `/partner/cards/inventory` (cả Card 360) |
+| Request Card Allocation | Yêu cầu cấp phát thẻ | `/partner/cards/distribution?tab=requests` (mặc định) |
+| Receive Card Stock | Nhận thẻ về kho | `…/distribution?tab=receive` |
+| Distribute Cards to Sites | Phân bổ thẻ cho bãi | `…/distribution?tab=orders` |
+| Site Card Inventory | Tồn kho thẻ tại các bãi | `/partner/cards/inventory?tab=balances` |
+| Card Issuance Monitoring | Giám sát cấp thẻ | `/partner/cards/issuance?tab=issued` (mặc định; gồm các tab yêu cầu và duyệt cấp thẻ) |
+| Card Assignment Monitoring | Giám sát gán thẻ | `/partner/cards/assignments` (gồm cả quyền gửi xe) |
+| Lost / Damaged Cards | Thẻ mất, thẻ hỏng | `/partner/cards/lifecycle?tab=lost` (mặc định; gồm tab thẻ hỏng) |
+| Card Replacement Monitoring | Giám sát đổi thẻ | `…/lifecycle?tab=replacements` |
+| Access History | Lịch sử ra vào | `/partner/cards/access` |
+| Card Reports | Báo cáo thẻ | `/partner/cards/audit` (gồm phí, cọc và chính sách thẻ) |
 
-Nhóm "06 · Vé tháng, vé lượt và thuê bao" giữ các màn hình vé tháng hiện có; "thẻ tháng" là quyền gửi xe, không phải loại thẻ.
+Phí và tiền cọc, chính sách và biểu phí, quyền gửi xe của Đối tác không còn mục menu riêng; mở từ bảng "Màn hình khác của module thẻ" trên Tổng quan thẻ.
 
-### 2.2 Đối tác · nhóm "08 · Card Management"
+### 2.3 Site Admin · nhóm "04 · Card Operations" (16 mục)
 
-| Mục menu | Đường dẫn |
-|---|---|
-| Tổng quan thẻ | `/partner/cards/dashboard` |
-| Kho thẻ | `/partner/cards/inventory` |
-| Yêu cầu cấp phát thẻ | `/partner/cards/distribution` |
-| Nhận thẻ về kho | `/partner/cards/distribution?status=IN_TRANSIT` |
-| Phân bổ thẻ cho bãi | `/partner/cards/distribution?tab=out` |
-| Kho thẻ tại các bãi | `/partner/cards/inventory?tab=warehouses` |
-| Giám sát cấp thẻ | `/partner/cards/issuance?tab=issued` |
-| Giám sát gán thẻ | `/partner/cards/assignments` |
-| Quyền gửi xe và ra vào | `/partner/cards/entitlements` |
-| Báo mất, báo hỏng | `/partner/cards/lifecycle` |
-| Giám sát đổi thẻ | `/partner/cards/lifecycle?tab=replacements` |
-| Lịch sử ra vào | `/partner/cards/access` |
-| Phí và tiền cọc | `/partner/cards/finance` |
-| Chính sách và biểu phí thẻ | `/partner/cards/catalog` (mở tab Chính sách) |
-| Báo cáo thẻ | `/partner/cards/audit` |
+| Mục menu | Tiêu đề màn hình | Đường dẫn |
+|---|---|---|
+| Card Dashboard | Tổng quan thẻ | `/lot/cards/dashboard` |
+| Card Inventory | Kho thẻ của bãi | `/lot/cards/inventory` (cả Card 360 và phiếu nhận thẻ) |
+| Card Issuance | Cấp thẻ | `/lot/cards/issuance` |
+| Card Assignment | Gán thẻ | `/lot/cards/assignments?tab=all` (mặc định; gồm tab Nhân sự bãi và quyền gửi xe) |
+| Customer Cards | Thẻ khách hàng | `…/assignments?tab=CUSTOMER` |
+| Vehicle Cards | Thẻ theo xe | `…/assignments?tab=VEHICLE` |
+| Business Cards | Thẻ doanh nghiệp | `…/assignments?tab=BUSINESS` |
+| Employee Cards | Thẻ nhân viên | `…/assignments?tab=EMPLOYEE` |
+| Resident Cards | Thẻ cư dân | `…/assignments?tab=RESIDENT` |
+| Visitor Access | Quyền ra vào khách vãng lai | `…/assignments?tab=VISITOR` |
+| Card Replacement | Đổi thẻ | `/lot/cards/lifecycle?tab=replacements` |
+| Card Return & Recovery | Thu hồi thẻ | `…/lifecycle?tab=returns` |
+| Card Lock / Unlock | Khóa, mở khóa thẻ | `…/lifecycle?tab=locks` |
+| Access History | Lịch sử ra vào | `/lot/cards/access?tab=events` (mặc định; gồm tab bị từ chối, cho qua thủ công) |
+| Access Exceptions | Ngoại lệ ra vào | `…/access?tab=review` |
+| Card Reports | Báo cáo thẻ | `/lot/cards/audit` |
 
-### 2.3 Site Admin · nhóm "04 · Thẻ và quyền ra vào" (Card Operations, một cấp)
+"Đầu đọc thẻ tại làn" (`/lot/cards/readers`) nằm ở nhóm "08 · Bãi xe, làn & thiết bị". Báo mất, báo hỏng, phí và cọc, chính sách của bãi mở từ tab trong trang Vòng đời thẻ hoặc từ bảng lối tắt trên Tổng quan thẻ. Đường dẫn cũ `/lot/card-pass/cards` chuyển hướng sang `/lot/cards/inventory`; nhóm "05 · Vé tháng và thuê bao" giữ màn hình vé tháng.
 
-| Mục menu | Đường dẫn |
-|---|---|
-| Tổng quan thẻ | `/lot/cards/dashboard` |
-| Kho thẻ của bãi | `/lot/cards/inventory` |
-| Nhận và yêu cầu thẻ | `/lot/cards/distribution` |
-| Cấp thẻ | `/lot/cards/issuance` |
-| Gán thẻ | `/lot/cards/assignments` |
-| Thẻ khách hàng | `/lot/cards/assignments?tab=CUSTOMER` |
-| Thẻ theo xe | `/lot/cards/assignments?tab=VEHICLE` |
-| Thẻ doanh nghiệp | `/lot/cards/assignments?tab=BUSINESS` |
-| Thẻ nhân viên | `/lot/cards/assignments?tab=EMPLOYEE` |
-| Thẻ cư dân | `/lot/cards/assignments?tab=RESIDENT` |
-| Khách vãng lai | `/lot/cards/assignments?tab=VISITOR` |
-| Quyền gửi xe | `/lot/cards/entitlements` |
-| Báo mất, báo hỏng | `/lot/cards/lifecycle` |
-| Đổi thẻ | `/lot/cards/lifecycle?tab=replacements` |
-| Thu hồi thẻ | `/lot/cards/lifecycle?tab=returns` |
-| Khóa, mở khóa thẻ | `/lot/cards/lifecycle?tab=locks` |
-| Lịch sử ra vào | `/lot/cards/access` |
-| Ngoại lệ ra vào | `/lot/cards/access?tab=review` |
-| Phí và tiền cọc | `/lot/cards/finance` |
-| Đầu đọc thẻ tại làn | `/lot/cards/readers` |
-| Chính sách và hồ sơ quyền | `/lot/cards/catalog` |
-| Báo cáo thẻ | `/lot/cards/audit` |
+### 2.4 Nhân viên làn (Local Operator) · nhóm "05 · Access Operations" (7 mục)
 
-Đường dẫn cũ `/lot/card-pass/cards` chuyển hướng sang `/lot/cards/inventory`; nhóm "05 · Vé tháng và thuê bao" giữ màn hình vé tháng và có lối tắt "Kho thẻ của bãi".
+| Mục menu | Tiêu đề màn hình | Đường dẫn |
+|---|---|---|
+| Card Lookup | Tra cứu thẻ | `/staff/cards/verify?tab=lookup` (cả Card 360 chỉ đọc) |
+| Verify Card | Xác minh thẻ tại làn | `/staff/cards/verify?tab=verify` (mặc định) |
+| Vehicle & Plate Verification | Kiểm tra xe và biển số | `…/verify?tab=plate` |
+| Entry / Exit Events | Lượt vào, ra | `/staff/cards/events?tab=events` (mặc định) |
+| Access Exception | Ngoại lệ ra vào | `…/events?tab=exceptions` |
+| Report Lost Card | Báo mất thẻ | `/staff/cards/verify?tab=lost` |
+| Shift Access History | Lịch sử ra vào trong ca | `…/events?tab=shift` |
 
-### 2.4 Nhân viên làn (Local Operator) · nhóm "05 · Access Operations"
-
-| Mục menu | Đường dẫn |
-|---|---|
-| Tra cứu thẻ | `/staff/cards/verify?tab=lookup` |
-| Xác minh thẻ tại làn | `/staff/cards/verify` |
-| Kiểm tra xe và biển số | `/staff/cards/verify?tab=plate` |
-| Lượt vào, ra | `/staff/cards/events` |
-| Ngoại lệ ra vào | `/staff/cards/events?tab=exceptions` |
-| Báo mất thẻ | `/staff/cards/verify?tab=lost` |
-| Lịch sử ra vào trong ca | `/staff/cards/events?tab=shift` |
-| Tra cứu vé tháng | `/vehicle-cards` |
-| Nhật ký ra vào từ Local Core | `/staff/card-pass/access-history` |
-
-Thanh công việc của nhân viên (StaffWorkflowNav) có thêm lối tắt "Xác minh thẻ". Card 360 của nhân viên (`/staff/cards/detail`) chỉ đọc, có nút báo mất.
+"Tra cứu vé tháng" (`/vehicle-cards`) và "Nhật ký ra vào từ Local Core" (`/staff/card-pass/access-history`) chuyển về nhóm 04 của nhân viên. Thanh công việc của nhân viên (StaffWorkflowNav) có thêm lối tắt "Xác minh thẻ". Card 360 của nhân viên (`/staff/cards/detail`) chỉ đọc, có nút báo mất.
 
 ### 2.5 Kỹ thuật
 
 | Nhóm | Mục menu | Đường dẫn |
 |---|---|---|
-| 03 · Lane & Device Setup | Đầu đọc thẻ tại làn | `/tech/cards/readers` |
-| 04 · Cloud Sync & Offline Recovery | Đồng bộ thẻ xuống Local Core | `/tech/cards/sync` |
+| 03 · Device Configuration | Đầu đọc thẻ tại làn | `/tech/cards/readers` |
+| 06 · Synchronization Management | Đồng bộ thẻ xuống Local Core | `/tech/cards/sync` |
 
-### 2.6 Cổng khách hàng
+### 2.6 Cổng khách hàng và cổng doanh nghiệp
 
-| Portal | Nhóm | Mục menu | Đường dẫn |
-|---|---|---|---|
-| Khách hàng cá nhân | Thẻ gửi xe | Thẻ của tôi | `/customer/cards` |
-| | | Yêu cầu cấp, đổi thẻ | `/customer/cards?tab=requests` |
-| | | Lịch sử ra vào | `/customer/cards?tab=history` |
-| Doanh nghiệp | Thẻ của doanh nghiệp | Theo dõi thẻ | `/customer/cards` |
-| | | Yêu cầu thẻ nhân viên, xe | `/customer/cards?tab=requests` |
-| | | Nhập, xuất danh sách | `/customer/cards?tab=bulk` |
-| | | Lịch sử ra vào | `/customer/cards?tab=history` |
+| Portal | Nhóm | Mục menu | Tiêu đề màn hình | Đường dẫn |
+|---|---|---|---|---|
+| Khách hàng cá nhân | Thẻ gửi xe | View Cards | Thẻ của tôi | `/customer/cards?tab=cards` (mặc định) |
+| | | Request Card | Yêu cầu cấp thẻ | `/customer/cards?tab=request` |
+| | | Report Lost Card | Báo mất thẻ | `/customer/cards?tab=lost` |
+| | | Request Replacement | Yêu cầu đổi thẻ | `/customer/cards?tab=replace` |
+| | | View Access History | Lịch sử ra vào | `/customer/cards?tab=history` |
+| Doanh nghiệp | Thẻ của doanh nghiệp | Employee Card Requests | Yêu cầu thẻ nhân viên | `/customer/cards?tab=employees` |
+| | | Vehicle Card Assignments | Thẻ gán cho xe | `/customer/cards?tab=vehicles` |
+| | | Bulk Import/Export | Nhập, xuất danh sách | `/customer/cards?tab=bulk` |
+| | | Card Monitoring | Theo dõi thẻ | `/customer/cards?tab=cards` (mặc định; gồm lịch sử ra vào) |
 
-Trang tổng quan cổng khách hàng có thêm thẻ liên kết "Thẻ gửi xe". Khách hàng không có nút kích hoạt thẻ.
+Đường dẫn cũ `?tab=requests` mở tab yêu cầu tương ứng (cá nhân: Yêu cầu cấp thẻ; doanh nghiệp: Yêu cầu thẻ nhân viên). Trang tổng quan cổng khách hàng có thêm thẻ liên kết "Thẻ gửi xe". Khách hàng không có nút kích hoạt thẻ.
 
 ## 3. Đặc tả màn hình
 
@@ -132,24 +153,35 @@ Bộ lọc bãi trong phạm vi. Chỉ số: tổng số thẻ, trong kho sẵn 
 
 | Tab | Nội dung | Ai sửa |
 |---|---|---|
-| Loại thẻ, Công nghệ, Định dạng mã, Nhà cung cấp, Sản phẩm thẻ | Dữ liệu gốc; định dạng mã có biểu thức kiểm tra UID và serial | Super Admin (vai trò khác chỉ xem, mặc định mở tab Chính sách) |
+| Loại thẻ, Công nghệ (kèm bảng định dạng mã), Sản phẩm thẻ, Nhà cung cấp | Dữ liệu gốc; định dạng mã có biểu thức kiểm tra UID và serial | Super Admin (vai trò khác chỉ xem, mặc định mở tab Chính sách) |
 | Chính sách | Bộ luật theo phạm vi GLOBAL > PARTNER > SITE, theo loại thẻ: `REQUIRE_ISSUANCE_APPROVAL`, `MAX_CARDS_PER_HOLDER`, `ALLOW_SHARED_CARD`, `MAX_ACTIVE_ASSIGNMENTS`, `ALLOWED_TARGET_TYPES`, `REQUIRE_DEPOSIT`, `REQUIRE_PLATE_MATCH`, `DENY_ON_PLATE_MISMATCH`, `MAX_CONCURRENT_SESSIONS`, `OFFLINE_GRACE_HOURS` | Super Admin mọi phạm vi; Đối tác phạm vi đối tác và bãi của mình; Site Admin phạm vi bãi |
-| Biểu phí | Phí cấp, phí đổi, phí mất thẻ, phí hỏng thẻ, tiền cọc theo phạm vi và loại thẻ | Như trên |
-| Hồ sơ quyền ra vào | Bộ quy tắc làn, khu vực, chiều, loại xe, lịch dùng cho quyền gửi xe | Như trên |
+| Biểu phí (`?tab=fees`) | Phí cấp, phí đổi, phí mất thẻ, phí hỏng thẻ, tiền cọc theo phạm vi và loại thẻ; menu Super Admin đưa vào "Card Fees & Deposits", nút "Biểu phí" trên trang dẫn sang đó | Như trên |
+| Hồ sơ quyền ra vào (`?tab=profiles`) | Bộ quy tắc làn, khu vực, chiều, loại xe, lịch dùng cho quyền gửi xe; menu đưa vào "Entitlement Rules" | Như trên |
+
+Năm tab trên thanh tab theo đúng thư mục "Card Master Data": Loại thẻ, Công nghệ, Sản phẩm thẻ, Nhà cung cấp, Chính sách. Hai đường dẫn cũ `?tab=fees`, `?tab=profiles` vẫn mở được.
 
 ### 3.3 Kho thẻ (`inventory`)
 
 | Tab | Nội dung và thao tác |
 |---|---|
-| Danh sách thẻ | Lọc theo kho, sản phẩm, trạng thái (gồm nhóm "Khóa, mất hoặc hỏng"), từ khóa. Cột: mã CRD, UID (che theo vai trò), sản phẩm, kho, trạng thái, người/xe đang dùng. Bấm mã mở Card 360. |
-| Kho và tồn kho | Kho nền tảng, đối tác, bãi trong phạm vi; số thẻ theo trạng thái. |
-| Lô nhập | Nhập lô theo **dải số liên tiếp** (tiền tố + số chạy, tối đa 500) hoặc **danh sách UID** (dán, quét đầu đọc, tệp CSV). Kết quả: số thẻ tạo, danh sách UID bị bỏ qua và lý do. Nhập lại toàn bộ danh sách đã có trả lỗi "Không có thẻ mới để nhập". Site Admin không nhập lô. |
-| Kiểm kê | Chọn kho, dán hoặc quét UID: báo thẻ khớp, thẻ thiếu, thẻ lạ; không tự sửa dữ liệu. |
-| Sổ giao dịch kho | Mọi dòng `card_stock_transactions`: nhập, giữ chỗ, xuất, nhận, cấp, trả, kiểm kê, hủy, chuyển dữ liệu. |
+| Lô nhập (`batches`) | Xem mục Lô nhập bên dưới. |
+| Danh sách thẻ (`cards`, mặc định) | Lọc theo kho, sản phẩm, trạng thái (gồm nhóm "Khóa, mất hoặc hỏng"), từ khóa. Cột: mã CRD, UID (che theo vai trò), sản phẩm, kho, trạng thái, người/xe đang dùng. Bấm mã mở Card 360. |
+| Kho thẻ (`warehouses`) | Danh sách kho nền tảng, đối tác, bãi trong phạm vi: mã kho, cấp, chủ kho, trạng thái; nút "Tồn kho" mở tab Tồn kho lọc theo kho đó. |
+| Tồn kho (`balances`) | Số thẻ theo kho: sẵn sàng cấp, đã giữ chỗ cho phiếu, đã cấp (đang dùng hoặc tạm khóa), mất/hỏng/thu hồi/đã hủy; lọc cấp kho và kho qua URL (`level`, `warehouse`), ô tổng ở đầu tab. Đối tác dùng tab này cho "Site Card Inventory". |
+| Lô nhập (chi tiết) | Nhập lô theo **dải số liên tiếp** (tiền tố + số chạy, tối đa 500) hoặc **danh sách UID** (dán, quét đầu đọc, tệp CSV). Kết quả: số thẻ tạo, danh sách UID bị bỏ qua và lý do. Nhập lại toàn bộ danh sách đã có trả lỗi "Không có thẻ mới để nhập". Site Admin không nhập lô. |
+| Kiểm kê (`stocktake`) | Chọn kho, dán hoặc quét UID: báo thẻ khớp, thẻ thiếu, thẻ lạ; không tự sửa dữ liệu. |
+| Sổ giao dịch kho (`ledger`) | Mọi dòng `card_stock_transactions`: nhập, giữ chỗ, xuất, nhận, cấp, trả, kiểm kê, hủy, chuyển dữ liệu. |
 
 ### 3.4 Phân bổ thẻ (`distribution`)
 
-Tab "Phiếu về kho của tôi" (mặc định của Đối tác, Site Admin; với Super Admin là "Phiếu về kho nền tảng"), "Phiếu xuất từ kho của tôi" (mặc định của Super Admin), "Tất cả phiếu"; lọc trạng thái qua URL. Tạo phiếu chọn **loại phiếu**: "Yêu cầu cấp phát" (kho của tôi xin thẻ từ kho cấp trên) hoặc "Phiếu phân bổ" (xuất thẻ từ kho của tôi sang kho khác), kho xuất, kho nhận, sản phẩm, số lượng, ngày giao dự kiến. Nút trên từng phiếu hiện theo trạng thái và vai trò kho: Gửi duyệt, Duyệt và chọn thẻ (tự chọn theo sản phẩm hoặc dán UID), Từ chối, Xuất kho, Xác nhận đã nhận (đánh dấu thẻ thiếu, thẻ hỏng, bắt buộc ghi chú chênh lệch), Hoàn tất, Hủy.
+| Tab | Nội dung |
+|---|---|
+| Yêu cầu cấp phát (`requests`) | Phiếu loại "Yêu cầu cấp phát" đang mở (kho xin thẻ từ kho cấp trên); nút tạo mở form với loại phiếu này |
+| Phiếu phân bổ (`orders`) | Phiếu loại "Phiếu phân bổ" đang mở (xuất thẻ từ kho của tôi sang kho khác); nút tạo mở form với loại phiếu này |
+| Nhận thẻ về kho (`receive`) | Phiếu đang vận chuyển về kho trong phạm vi, có nút Xác nhận đã nhận |
+| Lịch sử phân bổ (`history`) | Phiếu đã hoàn tất, từ chối hoặc hủy |
+
+Mỗi tab hiện số phiếu (`tabCounts` từ API). Lọc trạng thái trong nhóm của tab, lọc chiều phiếu (về kho của tôi, xuất từ kho của tôi) với Đối tác và Site Admin. Form tạo phiếu: loại phiếu, kho xuất, kho nhận, sản phẩm, số lượng, ngày giao dự kiến. Nút trên từng phiếu hiện theo trạng thái và vai trò kho: Gửi duyệt, Duyệt và chọn thẻ (tự chọn theo sản phẩm hoặc dán UID), Từ chối, Xuất kho, Xác nhận đã nhận (đánh dấu thẻ thiếu, thẻ hỏng, bắt buộc ghi chú chênh lệch), Hoàn tất, Hủy. Đường dẫn cũ `?status=IN_TRANSIT`, `?tab=out` vẫn mở được.
 
 ### 3.5 Cấp thẻ (`issuance`)
 
@@ -175,30 +207,31 @@ Phần B theo loại đối tượng:
 | Doanh nghiệp | Chọn doanh nghiệp (bắt buộc), xe của doanh nghiệp (tùy chọn); thẻ chung không tự cho mọi nhân viên dùng |
 | Nhân sự bãi | Chọn nhân sự của bãi |
 
-Tab "Yêu cầu cấp thẻ": lọc trạng thái (mặc định "Đang mở": nháp, chờ duyệt, chờ cấp), bãi, từ khóa; cột nguồn (nhân viên bãi, cổng khách hàng, cổng doanh nghiệp, chuyển dữ liệu), đối tượng, loại thẻ hoặc quyền, số lượng đã cấp trên yêu cầu. Nút: Gửi duyệt (nháp), Duyệt, Từ chối, Cấp thẻ (mở form đã điền sẵn từ yêu cầu), Hủy. Khi chính sách bắt buộc duyệt cấp cao, dòng chờ duyệt ghi "Cần Đối tác hoặc Super Admin duyệt". Tab "Phiếu cấp đã lập": danh sách `ISS-…` với phí, cọc, lần gán, quyền.
+Tab "Yêu cầu cấp thẻ": lọc trạng thái (mặc định "Đang mở": nháp, chờ duyệt, chờ cấp), bãi, từ khóa; cột nguồn (nhân viên bãi, cổng khách hàng, cổng doanh nghiệp, chuyển dữ liệu), đối tượng, loại thẻ hoặc quyền, số lượng đã cấp trên yêu cầu. Nút: Gửi duyệt (nháp), Duyệt, Từ chối, Cấp thẻ (mở form đã điền sẵn từ yêu cầu), Hủy. Khi chính sách bắt buộc duyệt cấp cao, dòng chờ duyệt ghi "Cần Đối tác hoặc Super Admin duyệt". Tab "Thẻ đã cấp" (`issued`): danh sách phiếu `ISS-…` với thẻ, phí, cọc, lần gán, quyền. Tab "Duyệt cấp thẻ" (`approvals`, vai trò quản trị): khối yêu cầu đang chờ mình duyệt (Duyệt, Từ chối có lý do) và bảng lịch sử quyết định từ `GET /cards/approvals` (mã yêu cầu, bãi, đối tượng, quyết định, người duyệt và vai trò, thời điểm, ghi chú), lọc theo quyết định, bãi, từ khóa. Tab mặc định: Super Admin mở "Yêu cầu cấp thẻ", Đối tác mở "Thẻ đã cấp", Site Admin mở "Cấp thẻ mới".
 
 ### 3.6 Gán thẻ (`assignments`)
 
-Tab theo loại đối tượng; lọc "Đang hiệu lực và chờ hiệu lực" hoặc "Tất cả, gồm lịch sử", bãi, từ khóa. Cột: thẻ, đối tượng, loại lần gán, hiệu lực, bãi, khu vực, trạng thái, người gán. Lần gán phụ có nút gỡ (bắt buộc lý do). Đổi người dùng và gán thêm làm từ Card 360.
+Tab theo loại đối tượng (Tất cả, Thẻ khách hàng, Thẻ theo xe, Thẻ doanh nghiệp, Thẻ nhân viên, Thẻ cư dân, Khách vãng lai, Nhân sự bãi); tiêu đề trang đổi theo tab; lọc "Đang hiệu lực và chờ hiệu lực" hoặc "Tất cả, gồm lịch sử", bãi, từ khóa. Cột: thẻ, đối tượng, loại lần gán, hiệu lực, bãi, khu vực, trạng thái, người gán. Lần gán phụ có nút gỡ (bắt buộc lý do). Đổi người dùng và gán thêm làm từ Card 360.
 
 ### 3.7 Quyền gửi xe (`entitlements`)
 
 | Tab | Nội dung |
 |---|---|
-| Quyền gửi xe | Lọc loại, trạng thái, bãi, từ khóa; tạo quyền (không cần thẻ); sửa hiệu lực, giới hạn, lịch; tạm ngưng, kích hoạt lại, thu hồi (lý do); thêm, gỡ xe và thẻ. Quyền ngoài phạm vi sửa chỉ xem (`manageable = false`). |
-| Theo bãi áp dụng | Bãi chính và bãi bổ sung của từng quyền |
-| Quy tắc ra vào | Hồ sơ quyền và quy tắc làn, chiều, khu vực, loại xe |
-| Lịch sử thay đổi | `entitlement_history`: tạo, sửa, liên kết thẻ, gỡ thẻ, đổi trạng thái |
+| Gói quyền gửi xe (`list`) | Hàng chip theo loại quyền (vé tháng, cư dân, doanh nghiệp, khách…) với số lượng (`byType`), bấm chip để lọc; lọc loại, trạng thái, bãi, từ khóa; tạo quyền (không cần thẻ); sửa hiệu lực, giới hạn, lịch; tạm ngưng, kích hoạt lại, thu hồi (lý do); thêm, gỡ xe và thẻ. Quyền ngoài phạm vi sửa chỉ xem (`manageable = false`). |
+| Quyền theo bãi (`sites`) | Bãi chính và bãi bổ sung của từng quyền |
+| Quy tắc ra vào (`rules`) | Hồ sơ quyền và quy tắc làn, chiều, khu vực, loại xe |
+| Lịch sử thay đổi quyền (`history`) | `entitlement_history`: tạo, sửa, liên kết thẻ, gỡ thẻ, đổi trạng thái |
 
 ### 3.8 Vòng đời thẻ (`lifecycle`)
 
 | Tab | Nội dung |
 |---|---|
-| Báo mất, báo hỏng | Báo cáo `BC-…` theo trạng thái; xác nhận hoặc bác báo cáo đang mở |
-| Đổi thẻ | Phiếu `DT-…`: thẻ cũ, thẻ mới, lý do, phí |
-| Thu hồi thẻ | Phiếu `TH-…`: lý do, tình trạng thẻ, xử lý cọc, đã nhập lại kho chưa |
-| Khóa và mở khóa | Thẻ đang tạm khóa, lịch sử khóa, mở khóa |
-| Hủy thẻ | Thẻ có thể hủy (trong kho, đã thu hồi, hỏng, mất, đã đổi) và thẻ đã hủy |
+| Thẻ báo mất (`lost`) | Báo cáo `BC-…` loại mất hoặc bị trộm, mặc định đang mở; xác nhận hoặc bác; nút "Báo mất thẻ" |
+| Thẻ báo hỏng (`damaged`) | Báo cáo loại hỏng, mặc định mọi trạng thái; nút "Báo hỏng thẻ" |
+| Đổi thẻ (`replacements`) | Phiếu `DT-…`: thẻ cũ, thẻ mới, lý do, phí |
+| Thu hồi thẻ (`returns`) | Phiếu `TH-…`: lý do, tình trạng thẻ, xử lý cọc, đã nhập lại kho chưa |
+| Khóa và mở khóa (`locks`) | Thẻ đang tạm khóa, lịch sử khóa, mở khóa |
+| Hủy thẻ (`cancel`) | Thẻ có thể hủy (trong kho, đã thu hồi, hỏng, mất, đã đổi) và thẻ đã hủy |
 
 ### 3.9 Card 360 (`detail?id=…`)
 
@@ -206,7 +239,7 @@ Tab theo loại đối tượng; lọc "Đang hiệu lực và chờ hiệu lự
 
 ### 3.10 Giám sát ra vào (`access`)
 
-Tab Lượt ra vào, Bị từ chối, Chờ xử lý (`PENDING_REVIEW`, có nút cho qua hoặc từ chối với lý do), Cho qua thủ công, Đồng bộ thiết bị (theo bãi: phiên bản gói, mã băm, số thẻ, số thẻ thu hồi, hạn dùng offline, lần xác nhận gần nhất, gói đang chờ; xem nội dung gói chỉ có dấu vân tay; nút tạo gói mới). Lọc bãi, làn, quyết định, mã lý do, khoảng thời gian.
+Tab Lượt ra vào (`events`), Bị từ chối (`denied`), Cho qua thủ công (`overrides`), Ngoại lệ chờ xử lý (`review`, lượt `PENDING_REVIEW`, có nút cho qua hoặc từ chối với lý do), Đồng bộ thiết bị (`sync`, có liên kết sang Đầu đọc thẻ tại làn; theo bãi: phiên bản gói, mã băm, số thẻ, số thẻ thu hồi, hạn dùng offline, lần xác nhận gần nhất, gói đang chờ; xem nội dung gói chỉ có dấu vân tay; nút tạo gói mới). Lọc bãi, làn, quyết định, mã lý do, khoảng thời gian.
 
 ### 3.11 Phí và tiền cọc (`finance`), Báo cáo và nhật ký (`audit`), Đầu đọc (`readers`)
 
@@ -228,11 +261,17 @@ Bảng đồng bộ theo bãi như tab "Đồng bộ thiết bị" ở 3.10, c�
 
 ### 3.14 Cổng khách hàng (`/customer/cards`)
 
+Mỗi mục menu mở một tab riêng, tiêu đề trang theo mục.
+
 | Tab | Cá nhân | Doanh nghiệp |
 |---|---|---|
-| Thẻ của tôi / Thẻ của doanh nghiệp | Thẻ đang dùng (UID che bớt), quyền đi kèm, hạn, nút Báo mất | Thẻ của doanh nghiệp, của nhân viên, của đội xe |
-| Yêu cầu thẻ | Gửi yêu cầu cấp mới, cấp thêm, đổi thẻ (bãi nhận yêu cầu, số lượng, dùng cho vé tháng nào), hủy yêu cầu đang chờ | Yêu cầu thẻ cho một nhân viên (họ tên, mã nhân viên, số điện thoại), một xe của đội xe hoặc thẻ chung của doanh nghiệp |
-| Lịch sử ra vào | Lượt ra vào bằng thẻ của mình | Của mọi thẻ thuộc doanh nghiệp |
-| Nhập, xuất danh sách | (không có) | Xuất CSV danh sách thẻ; nhập nhiều yêu cầu từ CSV |
+| `cards` | Thẻ của tôi: thẻ đang dùng (UID che bớt), quyền đi kèm, hạn | Theo dõi thẻ: chỉ số (thẻ của doanh nghiệp, đang sử dụng, tạm khóa/mất/hỏng, chưa có quyền gửi xe hiệu lực) và thẻ của doanh nghiệp, nhân viên, đội xe |
+| `request` | Yêu cầu cấp thẻ: danh sách yêu cầu cấp mới, cấp thêm (`kind=new`), nút gửi yêu cầu, hủy yêu cầu đang chờ | (không có) |
+| `lost` | Báo mất thẻ: thẻ đang dùng, nút Báo mất trên từng thẻ | (không có) |
+| `replace` | Yêu cầu đổi thẻ: thẻ có thể đổi, nút đổi, danh sách yêu cầu đổi (`kind=replacement`) | (không có) |
+| `employees` | (không có) | Yêu cầu thẻ nhân viên (`target=EMPLOYEE`): họ tên, mã nhân viên, số điện thoại |
+| `vehicles` | (không có) | Thẻ gán cho xe: yêu cầu thẻ cho xe của đội xe (`target=VEHICLE`) |
+| `bulk` | (không có) | Nhập, xuất danh sách: xuất CSV danh sách thẻ; nhập nhiều yêu cầu từ CSV |
+| `history` | Lịch sử ra vào bằng thẻ của mình | Lịch sử ra vào của mọi thẻ thuộc doanh nghiệp (mở từ Theo dõi thẻ) |
 
 Khách hàng không tự kích hoạt thẻ, không tự cấp quyền; mọi yêu cầu vào hàng chờ của bãi (TQ-32).

@@ -129,6 +129,9 @@ router.get("/incidents", handle(async (req) => {
   if (INCIDENT_STATUS_LABELS[status]) conditions.push(eq(cardIncidentReportsTable.status, status));
   const lotId = positiveInt(req.query.lotId);
   if (lotId) conditions.push(eq(cardIncidentReportsTable.lotId, lotId));
+  // Lost Cards and Damaged Cards are separate menu entries; a stolen card is handled as a lost one.
+  if (req.query.reportType === "LOST") conditions.push(inArray(cardIncidentReportsTable.reportType, ["LOST", "STOLEN"]));
+  else if (req.query.reportType === "DAMAGED") conditions.push(eq(cardIncidentReportsTable.reportType, "DAMAGED"));
   const q = text(req.query.q, 80);
   if (q) conditions.push(or(sql`${cardIncidentReportsTable.reportCode} ilike ${`%${q}%`}`, sql`${cardIncidentReportsTable.cardId} in (select id from cards where card_code ilike ${`%${q}%`} or card_serial ilike ${`%${q}%`})`)!);
   const where = and(...conditions)!;
@@ -138,13 +141,17 @@ router.get("/incidents", handle(async (req) => {
     .leftJoin(parkingLotsTable, eq(parkingLotsTable.id, cardIncidentReportsTable.lotId))
     .leftJoin(usersTable, eq(usersTable.id, cardIncidentReportsTable.reportedByUserId))
     .where(where).orderBy(sql`case when ${cardIncidentReportsTable.status} = 'OPEN' then 0 else 1 end`, desc(cardIncidentReportsTable.id)).limit(pageSize).offset(offset);
-  const [{ open }] = await db.select({ open: sql<number>`count(*)::int` }).from(cardIncidentReportsTable).where(and(scope, eq(cardIncidentReportsTable.status, "OPEN")));
+  const [{ open, openLost, openDamaged }] = await db.select({
+    open: sql<number>`count(*)::int`,
+    openLost: sql<number>`count(*) filter (where ${cardIncidentReportsTable.reportType} in ('LOST', 'STOLEN'))::int`,
+    openDamaged: sql<number>`count(*) filter (where ${cardIncidentReportsTable.reportType} = 'DAMAGED')::int`,
+  }).from(cardIncidentReportsTable).where(and(scope, eq(cardIncidentReportsTable.status, "OPEN")));
   return {
     items: rows.map((row) => ({
       ...row.incident, cardCode: row.cardCode, cardStatus: row.cardStatus, cardStatusLabel: CARD_STATUS_LABELS[row.cardStatus], lotName: row.lotName,
       reporterName: row.reporterName, typeLabel: INCIDENT_TYPE_LABELS[row.incident.reportType], statusLabel: INCIDENT_STATUS_LABELS[row.incident.status],
     })),
-    total: Number(total), open: Number(open), page, pageSize, statusLabels: INCIDENT_STATUS_LABELS,
+    total: Number(total), open: Number(open), openByType: { LOST: Number(openLost), DAMAGED: Number(openDamaged) }, page, pageSize, statusLabels: INCIDENT_STATUS_LABELS,
   };
 }));
 

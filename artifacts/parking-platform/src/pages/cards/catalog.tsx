@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "wouter";
 import { Plus, Trash2 } from "lucide-react";
 import {
   api, Button, DataTable, Feedback, Field, Hint, LoadState, Modal, Page, Panel, SelectInput, StatusBadge, Tabs, TextArea, TextInput,
@@ -479,23 +480,39 @@ export function ProfilesTab({ sites }: { sites: CardSite[] }) {
   </Panel>;
 }
 
+// Card Master Data, in the order of the menu: Card Types, Card Technologies (with the UID formats each technology
+// reads), Card Products, Card Providers, Card Policies. Fee schedules live under Card Fees & Deposits and access
+// profiles under Access Entitlements › Entitlement Rules; their old tab links here still open them.
+const MASTER_TABS = [
+  { key: "types", label: "Loại thẻ" }, { key: "technologies", label: "Công nghệ thẻ" }, { key: "products", label: "Sản phẩm thẻ" },
+  { key: "providers", label: "Nhà cung cấp" }, { key: "policies", label: "Chính sách thẻ" },
+];
+
 export default function CardCatalogPage() {
-  const { isSuper } = useCardsRole();
+  const { isSuper, base } = useCardsRole();
   const master = useLoad<Master>("/cards/master");
   const { sites } = useSites();
-  // Master data is maintained by Super Admin; Partner and Site Admin come here for policies, fees and access profiles.
+  // Master data is maintained by Super Admin; Partner and Site Admin come here mostly for the policies.
   const [tab, setTab] = useQueryParam("tab", isSuper ? "types" : "policies");
-  const tabs = [...CATALOGS.map((def) => ({ key: def.key, label: def.label })), { key: "policies", label: "Chính sách" }, { key: "fees", label: "Biểu phí" }, { key: "profiles", label: "Hồ sơ quyền ra vào" }];
-  const def = CATALOGS.find((item) => item.key === tab);
+  const current = tab === "formats" ? "technologies" : tab;
+  const catalog = (key: string) => CATALOGS.find((item) => item.key === key)!;
+  const show = (key: string) => master.data && <CatalogTab key={key} def={catalog(key)} master={master.data} canEdit={isSuper} onChanged={master.reload} />;
   return <Page testId="page-cards-catalog" title="Danh mục và chính sách thẻ"
-    description="Dữ liệu gốc của module thẻ: loại thẻ, công nghệ, định dạng mã, nhà cung cấp, sản phẩm thẻ, chính sách, biểu phí và hồ sơ quyền ra vào.">
-    <Tabs tabs={tabs} value={tab} onChange={setTab} />
+    description="Dữ liệu gốc của module thẻ: loại thẻ, công nghệ và định dạng mã, sản phẩm thẻ, nhà cung cấp và chính sách cấp, sử dụng thẻ."
+    actions={<span className="flex flex-wrap gap-2">
+      <Button asChild variant="outline"><Link href={`${base}/finance?tab=fees`}>Biểu phí thẻ</Link></Button>
+      <Button asChild variant="outline"><Link href={`${base}/entitlements?tab=rules`}>Hồ sơ quyền ra vào</Link></Button>
+    </span>}>
+    <Tabs tabs={MASTER_TABS} value={current} onChange={setTab} />
     <LoadState loading={master.loading && !master.data} error={master.error} onRetry={master.reload} />
     {master.data && <>
-      {def && <CatalogTab key={def.key} def={def} master={master.data} canEdit={isSuper} onChanged={master.reload} />}
-      {tab === "policies" && <PoliciesTab master={master.data} sites={sites} />}
-      {tab === "fees" && <FeesTab master={master.data} sites={sites} />}
-      {tab === "profiles" && <ProfilesTab sites={sites} />}
+      {current === "types" && show("types")}
+      {current === "technologies" && <div className="space-y-5">{show("technologies")}{show("formats")}</div>}
+      {current === "products" && show("products")}
+      {current === "providers" && show("providers")}
+      {current === "policies" && <PoliciesTab master={master.data} sites={sites} />}
+      {current === "fees" && <FeesTab master={master.data} sites={sites} />}
+      {current === "profiles" && <ProfilesTab sites={sites} />}
     </>}
   </Page>;
 }

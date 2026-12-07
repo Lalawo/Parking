@@ -208,9 +208,9 @@ function LostTab() {
 export default function CardVerifyPage() {
   const { sites } = useSites();
   const [tab, setTab] = useQueryParam("tab", "verify");
-  return <Page testId="page-cards-verify" eyebrow="VẬN HÀNH LÀN" title="Xác minh thẻ và biển số"
+  return <Page testId="page-cards-verify" title="Xác minh thẻ và biển số"
     description="Quẹt thẻ để kiểm tra quyền ra vào tại làn, tra cứu thẻ, kiểm tra biển số, báo mất thẻ. Kết quả do Parking Access Engine quyết định, nhân viên chỉ ghi đè khi có lý do.">
-    <Tabs tabs={[{ key: "verify", label: "Xác minh tại làn" }, { key: "lookup", label: "Tra cứu thẻ" }, { key: "plate", label: "Kiểm tra biển số" }, { key: "lost", label: "Báo mất thẻ" }]} value={tab} onChange={setTab} />
+    <Tabs tabs={[{ key: "lookup", label: "Tra cứu thẻ" }, { key: "verify", label: "Xác minh tại làn" }, { key: "plate", label: "Kiểm tra xe và biển số" }, { key: "lost", label: "Báo mất thẻ" }]} value={tab} onChange={setTab} />
     {tab === "verify" && <VerifyTab sites={sites} />}
     {tab === "lookup" && <LookupTab sites={sites} />}
     {tab === "plate" && <PlateTab sites={sites} />}

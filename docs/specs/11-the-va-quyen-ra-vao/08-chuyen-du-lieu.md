@@ -41,7 +41,7 @@ Cổng vẫn nhận thẻ cũ: nếu UID không có trong `cards` nhưng trùng 
 | 4 | Super Admin | Bấm **Chạy chuyển dữ liệu**. | Báo cáo: số thẻ PR 1 đã chuyển, danh sách bỏ qua và lý do, số thẻ tạo từ vé tháng, số vé đã liên kết, danh sách vé lỗi, số bãi được lập lại gói đồng bộ, phần còn lại. |
 | 5 | Site Admin | Xử lý từng vé lỗi trong báo cáo (thường là thẻ đang gán cho người khác, thẻ bị khóa hoặc chính sách bắt buộc duyệt cấp thẻ), rồi Super Admin chạy lại bước 4. | "Phần còn lại" về 0, hoặc chỉ còn vé được ghi nhận lý do giữ nguyên. |
 | 6 | Site Admin | Kiểm tra mẫu: mở Card 360 vài thẻ đã chuyển; dùng "Xác minh thẻ tại làn" với một thẻ vé tháng. | Thẻ `ACTIVE`, có lần gán và quyền vé tháng; xác minh ra `GRANTED`, không còn cảnh báo `LEGACY_PASS_CREDENTIAL`. |
-| 7 | Super Admin | Bật công tắc "Card & Pass" cho các portal cần dùng (Quyền module portal). Mặc định công tắc đang **tắt** cho Đối tác, Site Admin, Nhân viên, Kỹ thuật. | Menu "Thẻ và quyền ra vào" hiện ở portal đã bật. Xác thực tại cổng chạy cả khi công tắc tắt. |
+| 7 | Super Admin | Bật công tắc "Card & Pass" cho các portal cần dùng (Quyền module portal). Mặc định công tắc đang **tắt** cho Đối tác, Site Admin, Nhân viên, Kỹ thuật. | Menu thẻ (Card & Access Management, Card Management, Card Operations, Access Operations) hiện ở portal đã bật. Xác thực tại cổng chạy cả khi công tắc tắt. |
 | 8 | Kỹ thuật | Theo dõi "Đồng bộ thẻ xuống Local Core". | Bãi có phiên bản gói mới; khi Local Core bản mới được phát hành, gói được xác nhận. |
 
 ## 5. Hoàn tác

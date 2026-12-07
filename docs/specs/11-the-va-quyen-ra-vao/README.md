@@ -189,13 +189,15 @@ Chi tiết từng mục và đường dẫn: [06 · Màn hình](06-man-hinh.md).
 
 | Portal | Nhóm menu | Nội dung |
 |---|---|---|
-| Super Admin | 05 · Thẻ và quyền ra vào (Card & Access Management) | 12 mục: tổng quan, danh mục và chính sách, kho, phân bổ, cấp, gán, quyền gửi xe, vòng đời, giám sát ra vào, phí và cọc, báo cáo và nhật ký, đầu đọc. Cấp 3 là tab trong trang. Vé tháng tách sang nhóm 06. |
-| Đối tác | 08 · Card Management | 15 mục: kho đối tác, yêu cầu cấp phát, nhận thẻ, phân bổ cho bãi, kho tại các bãi, giám sát cấp, gán, đổi thẻ, quyền, báo mất, lịch sử, phí, chính sách, báo cáo. |
-| Site Admin | 04 · Thẻ và quyền ra vào (Card Operations, một cấp) | 22 mục, gồm thẻ khách hàng, thẻ theo xe, thẻ doanh nghiệp, thẻ nhân viên, thẻ cư dân, khách vãng lai, đổi thẻ, thu hồi, khóa và mở khóa, ngoại lệ ra vào, đầu đọc. |
-| Nhân viên làn | 05 · Access Operations | Tra cứu thẻ, xác minh tại làn, kiểm tra biển số, lượt vào ra, ngoại lệ, báo mất, lịch sử trong ca. |
-| Kỹ thuật | 03 · Lane & Device Setup, 04 · Cloud Sync & Offline Recovery | Đầu đọc thẻ tại làn; đồng bộ thẻ xuống Local Core. |
-| Khách hàng cá nhân | Thẻ gửi xe | Thẻ của tôi, yêu cầu cấp và đổi thẻ, lịch sử ra vào. |
-| Doanh nghiệp | Thẻ của doanh nghiệp | Theo dõi thẻ, yêu cầu thẻ nhân viên và xe, nhập xuất danh sách, lịch sử ra vào. |
+| Super Admin | 05 · Card & Access Management | Menu ba cấp: Card Dashboard; 8 thư mục Card Master Data, Card Inventory, Card Distribution, Card Issuance, Card Assignment, Access Entitlements, Card Lifecycle, Card Access Monitoring (tổng 32 mục con, mỗi mục mở một tab riêng); Card Fees & Deposits; Card Reports & Audit Logs. Đầu đọc thẻ ở nhóm 08 (thiết bị). Vé tháng tách sang nhóm 06. |
+| Đối tác | 08 · Card Management | 12 mục: Card Dashboard, Card Inventory, Request Card Allocation, Receive Card Stock, Distribute Cards to Sites, Site Card Inventory, Card Issuance Monitoring, Card Assignment Monitoring, Lost / Damaged Cards, Card Replacement Monitoring, Access History, Card Reports. |
+| Site Admin | 04 · Card Operations | 16 mục: Card Dashboard, Card Inventory, Card Issuance, Card Assignment, Customer Cards, Vehicle Cards, Business Cards, Employee Cards, Resident Cards, Visitor Access, Card Replacement, Card Return & Recovery, Card Lock / Unlock, Access History, Access Exceptions, Card Reports. Đầu đọc thẻ ở nhóm 08. |
+| Nhân viên làn | 05 · Access Operations | 7 mục: Card Lookup, Verify Card, Vehicle & Plate Verification, Entry / Exit Events, Access Exception, Report Lost Card, Shift Access History. |
+| Kỹ thuật | 03 · Device Configuration, 06 · Synchronization Management | Đầu đọc thẻ tại làn; đồng bộ thẻ xuống Local Core. |
+| Khách hàng cá nhân | Thẻ gửi xe | 5 mục: View Cards, Request Card, Report Lost Card, Request Replacement, View Access History. |
+| Doanh nghiệp | Thẻ của doanh nghiệp | 4 mục: Employee Card Requests, Vehicle Card Assignments, Bulk Import/Export, Card Monitoring. |
+
+Tên mục menu giữ tiếng Anh theo đặc tả, rê chuột hiện tên tiếng Việt; tên tiếng Việt là tiêu đề màn hình, kèm đường dẫn menu phía trên. Các màn hình không còn mục menu riêng (ví dụ phí và cọc của Đối tác, Site Admin) mở từ bảng "Màn hình khác của module thẻ" trên Tổng quan thẻ.
 
 Đường dẫn cũ `/lot/card-pass/cards` và trang kho thẻ cũ `/vehicle-cards` của Super Admin, Đối tác chuyển hướng sang kho thẻ mới.
 
@@ -205,7 +207,8 @@ Chi tiết từng mục và đường dẫn: [06 · Màn hình](06-man-hinh.md).
 |---|---|
 | `role-policy.ts`: tài nguyên `cards` và hàm `cardsAccess` | Quyền theo vai trò cho `/api/cards/*` ([04](04-phan-quyen.md)). |
 | `role-policy.ts`: khách hàng cá nhân và doanh nghiệp được đọc `/platform-admin/runtime/features` | Trước đây hai cổng khách hàng báo "Không thể xác minh quyền truy cập" khi mở trang; nay đọc được danh sách trang đang bật như các portal khác. |
-| `DashboardLayout.tsx` | Mục menu có tham số (`?tab=`) được tô sáng đúng; cổng khách hàng bỏ qua các kiểm tra chỉ dành cho nhân sự. |
+| `DashboardLayout.tsx`, `portal-nav-match.ts` | Menu hỗ trợ thư mục con (cấp 2 mở, thu lại được); mục menu có tham số (`?tab=`) được tô sáng đúng một mục; breadcrumb và tiêu đề trang dùng chung khối so khớp menu; cổng khách hàng bỏ qua các kiểm tra chỉ dành cho nhân sự. |
+| `roles-access.tsx` | Bảng phân quyền menu hiện cả thư mục và tham số tab để phân biệt các mục cùng trang. |
 | `routes/local-core.ts` | Gói đồng bộ thẻ và xác nhận; nhật ký `OFFLINE_DECISION`; trả `400` thay vì lỗi máy chủ khi mã lượt dọn heartbeat không phải số nguyên. |
 | `parking-sessions.ts` | Xe ra bằng quyền gửi xe có `covers_parking_fee` được miễn phí, phiếu ghi rõ quyền đã dùng (TQ-65). |
 | `api-access.integration.test.mjs` | Sửa lỗi treo của chính bộ kiểm thử: sau `SIGKILL`, `exitCode` vẫn là `null` nên bước dọn dẹp chờ mãi một sự kiện đã xảy ra. |
@@ -215,6 +218,8 @@ Chi tiết từng mục và đường dẫn: [06 · Màn hình](06-man-hinh.md).
 | Bộ | Kết quả |
 |---|---|
 | Kịch bản nghiệp vụ trên DB thật (AC1–AC8, phân bổ, cấp, gán, quyền, vòng đời, cổng, đồng bộ, cổng khách hàng, phân quyền, yêu cầu nháp) | 177/177 đạt |
+| Kịch bản cho menu mới (07/12/2026): tab phân bổ và số đếm, lọc báo mất/hỏng, lịch sử duyệt cấp thẻ, đếm gói quyền, lọc yêu cầu của khách và doanh nghiệp, phân quyền các API mới | 60/60 đạt |
+| Bấm thử từng mục menu trên trình duyệt (07/12/2026) | Super Admin 42/42, Đối tác 12/12, Site Admin 16/16, nhân viên làn 7/7, khách cá nhân 5/5, doanh nghiệp 4/4: mỗi mục mở đúng tab, chỉ một mục tô sáng, đường dẫn menu và tiêu đề đúng, không lỗi API hay lỗi console |
 | `test:security` (phân quyền theo vai trò) | 21/21 đạt |
 | `test:local-core` | 33/33 đạt |
 | Rà giao diện 7 vai trò (Super Admin, Đối tác, Site Admin, nhân viên làn, kỹ thuật, khách cá nhân, doanh nghiệp) | Mọi trang thẻ mở được, không lỗi API, menu tô sáng đúng |

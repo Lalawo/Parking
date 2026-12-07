@@ -24,7 +24,7 @@ type EntitlementRow = {
   coversParkingFee: boolean; requirePlateMatch: boolean; maxVehicles: number | null; maxConcurrent: number | null; maxUses: number | null; usedCount: number; zone: string | null;
   plates: string[]; cardCodes: string[]; extraSiteNames: string[]; viewable: boolean; manageable: boolean;
 };
-type EntitlementList = { items: EntitlementRow[]; total: number; page: number; pageSize: number; typeLabels: Record<string, string>; statusLabels: Record<string, string> };
+type EntitlementList = { items: EntitlementRow[]; total: number; page: number; pageSize: number; typeLabels: Record<string, string>; statusLabels: Record<string, string>; byType: Record<string, number> };
 type EntitlementDetail = Omit<EntitlementRow, "siteId" | "plates" | "cardCodes" | "extraSiteNames" | "viewable" | "manageable" | "ticketNumber"> & {
   lotId: number; targetTypeLabel: string; notes: string | null; accessProfileId: number | null;
   sites: Array<{ lotId: number; lotName: string }>;
@@ -297,6 +297,15 @@ function ListTab({ sites, bySite }: { sites: CardSite[]; bySite: boolean }) {
       </form>
       {isAdmin && !bySite && <Button type="button" data-testid="button-new-entitlement" onClick={() => setCreating(true)}>Cấp quyền gửi xe</Button>}
     </div>
+    {!bySite && list.data && <div className="flex flex-wrap gap-2 text-xs" data-testid="entitlement-plan-chips" aria-label="Gói quyền gửi xe">
+      <button type="button" onClick={() => apply({ type: "" })} className={`rounded-full border px-2.5 py-1 ${!filters.type ? "border-emerald-600 bg-emerald-50 font-semibold" : "bg-card"}`}>
+        Mọi gói: <strong>{fmtNumber(Object.values(list.data.byType ?? {}).reduce((sum, value) => sum + value, 0))}</strong>
+      </button>
+      {Object.entries(list.data.typeLabels).map(([key, label]) => <button key={key} type="button" data-testid={`chip-plan-${key}`} onClick={() => apply({ type: filters.type === key ? "" : key })}
+        className={`rounded-full border px-2.5 py-1 ${filters.type === key ? "border-emerald-600 bg-emerald-50 font-semibold" : "bg-card"} ${list.data?.byType?.[key] ? "" : "text-muted-foreground"}`}>
+        {label}: <strong>{fmtNumber(list.data?.byType?.[key] ?? 0)}</strong>
+      </button>)}
+    </div>}
     <Feedback error={list.error} notice={notice} />
     {ready
       ? <DataTable testId="table-entitlements" rows={list.data?.items ?? []} rowKey={(row) => row.id} loading={list.loading} minWidth={1240} empty="Không có quyền gửi xe nào trong bộ lọc này." columns={[
@@ -332,8 +341,9 @@ export default function CardEntitlementsPage() {
   const { isAdmin } = useCardsRole();
   const { sites } = useSites();
   const [tab, setTab] = useQueryParam("tab", "list");
-  const tabs = [{ key: "list", label: "Quyền gửi xe" }, { key: "sites", label: "Theo bãi áp dụng" }, { key: "rules", label: "Quy tắc ra vào" }, ...(isAdmin ? [{ key: "history", label: "Lịch sử thay đổi" }] : [])];
-  return <Page testId="page-cards-entitlements" title="Quyền gửi xe"
+  // Same order as the Access Entitlements folder of the menu: plans, rules, site access, history.
+  const tabs = [{ key: "list", label: "Gói quyền gửi xe" }, { key: "rules", label: "Quy tắc ra vào" }, { key: "sites", label: "Quyền theo bãi" }, ...(isAdmin ? [{ key: "history", label: "Lịch sử thay đổi" }] : [])];
+  return <Page testId="page-cards-entitlements" title="Quyền gửi xe và ra vào"
     description={'Quyền quyết định barrier có mở hay không: loại quyền, thời hạn, bãi và làn được dùng, khung giờ, số xe và biển số được phép. "Thẻ tháng" là một vé tháng được liên kết với thẻ, không phải một loại thẻ.'}>
     <Tabs tabs={tabs} value={tab} onChange={setTab} />
     {tab === "list" && <ListTab key="list" sites={sites} bySite={false} />}

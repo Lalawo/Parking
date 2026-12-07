@@ -4,6 +4,8 @@ import { Link, useLocation, useSearch } from "wouter";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/auth-store";
+import { PORTAL_NAV_GROUPS } from "@/store/portal-routes";
+import { findActiveMenuEntry } from "@/store/portal-nav-match";
 
 /**
  * Shared building blocks for the Card & Access Management screens (docs/specs/11).
@@ -208,14 +210,35 @@ export function StatusBadge({ status, label, testId }: { status: string | null |
 
 // ───────────── Layout ─────────────
 
-export function Page({ eyebrow = "THẺ & QUYỀN RA VÀO", title, description, actions, children, testId }: {
+/**
+ * The menu entry a card screen was opened from, so every submenu screen carries its own menu path and heading
+ * (e.g. "Card & Access Management › Card Inventory › Stock Balances" over "Tồn kho thẻ").
+ */
+function useMenuTrail() {
+  const role = useAuthStore((state) => state.user?.role);
+  const [location] = useLocation();
+  const search = useSearch();
+  return useMemo(() => {
+    const groups = role ? PORTAL_NAV_GROUPS[role as keyof typeof PORTAL_NAV_GROUPS] ?? [] : [];
+    const entry = findActiveMenuEntry(groups, location, search);
+    if (!entry) return null;
+    const group = entry.groupLabel.replace(/^\d+\s*·\s*/, "");
+    return {
+      trail: entry.direct ? [group, entry.item.folder, entry.item.name].filter(Boolean).join(" › ") : group,
+      heading: entry.direct ? entry.item.hint ?? null : null,
+    };
+  }, [role, location, search]);
+}
+
+export function Page({ eyebrow, title, description, actions, children, testId }: {
   eyebrow?: string; title: string; description?: ReactNode; actions?: ReactNode; children: ReactNode; testId?: string;
 }) {
+  const menu = useMenuTrail();
   return <div className="space-y-5" data-testid={testId}>
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-[.15em] text-emerald-700">{eyebrow}</p>
-        <h1 className="mt-1 text-2xl font-black">{title}</h1>
+        <p className="text-xs font-semibold uppercase tracking-[.15em] text-emerald-700" data-testid="text-page-menu-trail">{eyebrow ?? menu?.trail ?? "THẺ & QUYỀN RA VÀO"}</p>
+        <h1 className="mt-1 text-2xl font-black" data-testid="text-page-heading">{menu?.heading ?? title}</h1>
         {description && <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

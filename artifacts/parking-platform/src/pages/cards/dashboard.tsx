@@ -21,10 +21,32 @@ type Dashboard = {
 type Summary = { pendingReview: number; manualOverridesToday: number; topRefusalReasons: Array<{ reasonCode: string; reasonLabel: string; total: number }> };
 
 const SCOPE_LABEL = { GLOBAL: "Toàn hệ thống", PARTNER: "Các bãi của đối tác", SITE: "Bãi đang chọn" };
+
+/** Screens of the module that have no menu entry of their own in this portal (the menus follow the design tree exactly). */
+const SHORTCUTS: Record<string, Array<{ label: string; path: string }>> = {
+  super_admin: [
+    { label: "Kiểm kê kho thẻ", path: "/inventory?tab=stocktake" }, { label: "Chờ nhận về kho", path: "/distribution?tab=receive" },
+    { label: "Cấp thẻ mới", path: "/issuance?tab=issue" }, { label: "Thẻ cư dân, khách vãng lai", path: "/assignments?tab=RESIDENT" },
+    { label: "Khóa và mở khóa thẻ", path: "/lifecycle?tab=locks" }, { label: "Ngoại lệ ra vào chờ xử lý", path: "/access?tab=review" },
+    { label: "Đầu đọc thẻ tại làn", path: "/readers" },
+  ],
+  partner_admin: [
+    { label: "Quyền gửi xe và ra vào", path: "/entitlements" }, { label: "Phí thẻ và tiền đặt cọc", path: "/finance" },
+    { label: "Danh mục và chính sách thẻ", path: "/catalog" }, { label: "Lịch sử phân bổ", path: "/distribution?tab=history" },
+    { label: "Thu hồi, khóa và hủy thẻ", path: "/lifecycle?tab=returns" }, { label: "Ngoại lệ ra vào chờ xử lý", path: "/access?tab=review" },
+  ],
+  lot_admin: [
+    { label: "Nhận thẻ về bãi", path: "/distribution?tab=receive" }, { label: "Yêu cầu cấp phát thẻ", path: "/distribution?tab=requests" },
+    { label: "Quyền gửi xe và ra vào", path: "/entitlements" }, { label: "Thẻ mất, thẻ hỏng", path: "/lifecycle?tab=lost" },
+    { label: "Hủy thẻ", path: "/lifecycle?tab=cancel" }, { label: "Phí thẻ và tiền đặt cọc", path: "/finance" },
+    { label: "Chính sách và hồ sơ quyền", path: "/catalog" }, { label: "Đồng bộ thiết bị", path: "/access?tab=sync" }, { label: "Đầu đọc thẻ tại làn", path: "/readers" },
+  ],
+};
 const DISTRIBUTION_LABELS: Record<string, string> = { SUBMITTED: "Chờ duyệt", APPROVED: "Chờ xuất kho", IN_TRANSIT: "Đang vận chuyển", RECEIVED: "Đã nhận, chờ hoàn tất" };
 
 export default function CardDashboardPage() {
-  const { base, isSite } = useCardsRole();
+  const { base, isSite, role } = useCardsRole();
+  const shortcuts = SHORTCUTS[role] ?? [];
   const { sites } = useSites();
   const [siteId, setSiteId] = useSiteChoice(sites);
   const query = siteId ? `?lotId=${siteId}` : "";
@@ -104,6 +126,12 @@ export default function CardDashboardPage() {
           </div>
         </Panel>
       </div>
+
+      {shortcuts.length > 0 && <Panel title="Màn hình khác của module thẻ" description="Các màn hình mở từ bên trong trang nghiệp vụ, không có mục riêng trên menu." testId="panel-card-shortcuts">
+        <div className="flex flex-wrap gap-2">
+          {shortcuts.map((shortcut) => <Button key={shortcut.path} asChild size="sm" variant="outline"><Link href={`${base}${shortcut.path}`}>{shortcut.label}</Link></Button>)}
+        </div>
+      </Panel>}
 
       {data.byLot.length > 1 && <Panel title="Theo bãi xe" description="Phiên bản gói đồng bộ là bản quyền thẻ gần nhất đã tạo cho Local Core của bãi.">
         <DataTable rows={data.byLot} rowKey={(row) => row.siteId} minWidth={820} columns={[

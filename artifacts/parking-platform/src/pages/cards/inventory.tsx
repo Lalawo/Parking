@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { ClipboardList, PackagePlus, Search, Upload } from "lucide-react";
 import { askText } from "@/components/prompt-dialog";
 import {
-  api, Button, CardLink, DataTable, Feedback, Field, Hint, LoadState, Modal, Page, Pager, Panel, SelectInput, StatusBadge, Tabs, TextArea, TextInput,
+  api, Button, CardLink, DataTable, Feedback, Field, Hint, LoadState, Modal, Page, Pager, Panel, SelectInput, Stat, StatusBadge, Tabs, TextArea, TextInput,
   fmtDate, fmtDateTime, fmtNumber, labelsToOptions, qs, todayVn, useAction, useCardsRole, useLoad, useQueryParam, useSites,
 } from "./shared";
 
@@ -77,12 +77,36 @@ function CardsTab({ warehouses, master }: { warehouses: Warehouse[]; master: Mas
 }
 
 function WarehousesTab({ warehouses, loading }: { warehouses: Warehouse[]; loading: boolean }) {
+  const { base } = useCardsRole();
+  return <div className="space-y-4">
+    <Hint>Kho có ba cấp: kho nền tảng (Super Admin), kho đối tác và kho bãi. Thẻ chỉ đổi kho khi phiếu phân bổ được bên nhận xác nhận. Thẻ đã cấp vẫn thuộc kho bãi đã cấp nó.</Hint>
+    <DataTable testId="table-warehouses" rows={warehouses} rowKey={(row) => row.id} loading={loading} minWidth={820} empty="Chưa có kho nào trong phạm vi." columns={[
+      { header: "Kho", cell: (row) => <div><p className="font-medium">{row.name}</p><p className="font-mono text-[11px] text-muted-foreground">{row.code}</p></div> },
+      { header: "Cấp kho", cell: (row) => row.typeLabel },
+      { header: "Sẵn sàng cấp", cell: (row) => fmtNumber(row.inStock), className: "text-right" },
+      { header: "Đã giữ chỗ", cell: (row) => fmtNumber(row.byStatus.RESERVED ?? 0), className: "text-right" },
+      { header: "Đang dùng", cell: (row) => fmtNumber((row.byStatus.ACTIVE ?? 0) + (row.byStatus.ISSUED ?? 0)), className: "text-right" },
+      { header: "Khóa/mất/hỏng", cell: (row) => fmtNumber((row.byStatus.SUSPENDED ?? 0) + (row.byStatus.LOST ?? 0) + (row.byStatus.DAMAGED ?? 0)), className: "text-right" },
+      { header: "Tổng", cell: (row) => <strong>{fmtNumber(row.total)}</strong>, className: "text-right" },
+      { header: "", className: "text-right", cell: (row) => <Button asChild size="sm" variant="outline"><Link href={`${base}/inventory?tab=balances&warehouse=${row.id}`}>Tồn kho</Link></Button> },
+    ]} />
+  </div>;
+}
+
+const LEVEL_LABELS: Record<string, string> = { PLATFORM: "Kho nền tảng", PARTNER: "Kho đối tác", SITE: "Kho bãi" };
+
+/** Stock Balances: available, reserved, issued and other cards per warehouse and card product (card_stock_balances). */
+function BalancesTab({ warehouses }: { warehouses: Warehouse[] }) {
+  const [level, setLevel] = useQueryParam("level", "");
+  const [warehouseId, setWarehouseId] = useQueryParam("warehouse", "");
   const stock = useLoad<{ items: Array<{ warehouseId: number; productId: number; productName: string; cardTypeName: string; status: string; total: number; statusLabel: string }> }>("/cards/stock");
-  const [selected, setSelected] = useState<number | null>(null);
+  const levels = [...new Set(warehouses.map((warehouse) => warehouse.locationType))];
+  const inLevel = useMemo(() => warehouses.filter((warehouse) => !level || warehouse.locationType === level), [warehouses, level]);
   const balances = useMemo(() => {
-    const rows = (stock.data?.items ?? []).filter((row) => !selected || row.warehouseId === selected);
+    const allowed = new Set(inLevel.filter((warehouse) => !warehouseId || String(warehouse.id) === warehouseId).map((warehouse) => warehouse.id));
     const grouped = new Map<string, { key: string; warehouseId: number; productName: string; cardTypeName: string; available: number; reserved: number; issued: number; other: number }>();
-    for (const row of rows) {
+    for (const row of stock.data?.items ?? []) {
+      if (!allowed.has(row.warehouseId)) continue;
       const key = `${row.warehouseId}:${row.productId}`;
       const entry = grouped.get(key) ?? { key, warehouseId: row.warehouseId, productName: row.productName, cardTypeName: row.cardTypeName, available: 0, reserved: 0, issued: 0, other: 0 };
       if (row.status === "IN_STOCK") entry.available += row.total;
@@ -91,29 +115,33 @@ function WarehousesTab({ warehouses, loading }: { warehouses: Warehouse[]; loadi
       else entry.other += row.total;
       grouped.set(key, entry);
     }
-    return [...grouped.values()];
-  }, [stock.data, selected]);
+    return [...grouped.values()].sort((a, b) => a.warehouseId - b.warehouseId || a.productName.localeCompare(b.productName, "vi"));
+  }, [stock.data, inLevel, warehouseId]);
+  const sum = (key: "available" | "reserved" | "issued" | "other") => balances.reduce((total, row) => total + row[key], 0);
+  const warehouseOf = (id: number) => warehouses.find((warehouse) => warehouse.id === id);
   return <div className="space-y-4">
-    <Hint>Kho có ba cấp: kho nền tảng (Super Admin), kho đối tác và kho bãi. Thẻ chỉ đổi kho khi phiếu phân bổ được bên nhận xác nhận. Thẻ đã cấp vẫn thuộc kho bãi đã cấp nó.</Hint>
-    <DataTable testId="table-warehouses" rows={warehouses} rowKey={(row) => row.id} loading={loading} minWidth={820} empty="Chưa có kho nào trong phạm vi." columns={[
-      { header: "Kho", cell: (row) => <button type="button" className="text-left" onClick={() => setSelected(selected === row.id ? null : row.id)}><p className={`font-medium ${selected === row.id ? "text-emerald-700" : ""}`}>{row.name}</p><p className="font-mono text-[11px] text-muted-foreground">{row.code}</p></button> },
-      { header: "Cấp kho", cell: (row) => row.typeLabel },
-      { header: "Sẵn sàng cấp", cell: (row) => fmtNumber(row.inStock), className: "text-right" },
-      { header: "Đã giữ chỗ", cell: (row) => fmtNumber(row.byStatus.RESERVED ?? 0), className: "text-right" },
-      { header: "Đang dùng", cell: (row) => fmtNumber((row.byStatus.ACTIVE ?? 0) + (row.byStatus.ISSUED ?? 0)), className: "text-right" },
-      { header: "Khóa/mất/hỏng", cell: (row) => fmtNumber((row.byStatus.SUSPENDED ?? 0) + (row.byStatus.LOST ?? 0) + (row.byStatus.DAMAGED ?? 0)), className: "text-right" },
-      { header: "Tổng", cell: (row) => <strong>{fmtNumber(row.total)}</strong>, className: "text-right" },
+    <div className="flex flex-wrap items-center gap-2">
+      {levels.length > 1 && <div className="w-52"><SelectInput testId="select-balance-level" ariaLabel="Cấp kho" value={level} onChange={(next) => { setWarehouseId(""); setLevel(next); }} placeholder="Mọi cấp kho"
+        options={levels.map((value) => ({ value, label: LEVEL_LABELS[value] ?? value }))} /></div>}
+      {inLevel.length > 1 && <div className="w-64"><SelectInput testId="select-balance-warehouse" ariaLabel="Kho" value={warehouseId} onChange={setWarehouseId} placeholder="Mọi kho"
+        options={inLevel.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.name} (${warehouse.typeLabel})` }))} /></div>}
+    </div>
+    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Stat label="Sẵn sàng cấp" value={fmtNumber(sum("available"))} tone="good" />
+      <Stat label="Đã giữ chỗ cho phiếu" value={fmtNumber(sum("reserved"))} />
+      <Stat label="Đã cấp, đang dùng hoặc tạm khóa" value={fmtNumber(sum("issued"))} />
+      <Stat label="Mất, hỏng, thu hồi, đã hủy" value={fmtNumber(sum("other"))} tone={sum("other") ? "warn" : undefined} />
+    </section>
+    <LoadState loading={false} error={stock.error} onRetry={stock.reload} />
+    <DataTable testId="table-stock-balances" rows={balances} rowKey={(row) => row.key} loading={stock.loading} minWidth={860} empty="Chưa có thẻ trong kho theo bộ lọc này." columns={[
+      { header: "Kho", cell: (row) => <div><p className="font-medium">{warehouseOf(row.warehouseId)?.name ?? `#${row.warehouseId}`}</p><p className="text-[11px] text-muted-foreground">{warehouseOf(row.warehouseId)?.typeLabel}</p></div> },
+      { header: "Sản phẩm thẻ", cell: (row) => <div><p className="font-medium">{row.productName}</p><p className="text-[11px] text-muted-foreground">{row.cardTypeName}</p></div> },
+      { header: "Sẵn sàng", cell: (row) => <strong>{fmtNumber(row.available)}</strong>, className: "text-right" },
+      { header: "Giữ chỗ", cell: (row) => fmtNumber(row.reserved), className: "text-right" },
+      { header: "Đã cấp", cell: (row) => fmtNumber(row.issued), className: "text-right" },
+      { header: "Khác", cell: (row) => fmtNumber(row.other), className: "text-right" },
+      { header: "Tổng", cell: (row) => fmtNumber(row.available + row.reserved + row.issued + row.other), className: "text-right" },
     ]} />
-    <Panel title="Tồn kho theo sản phẩm thẻ" description={selected ? `Kho: ${warehouses.find((warehouse) => warehouse.id === selected)?.name}. Bấm lại tên kho để bỏ lọc.` : "Bấm tên một kho ở bảng trên để lọc."}>
-      <DataTable rows={balances} rowKey={(row) => row.key} loading={stock.loading} minWidth={760} empty="Chưa có thẻ trong kho." columns={[
-        { header: "Kho", cell: (row) => warehouses.find((warehouse) => warehouse.id === row.warehouseId)?.name ?? `#${row.warehouseId}` },
-        { header: "Sản phẩm thẻ", cell: (row) => <div><p className="font-medium">{row.productName}</p><p className="text-[11px] text-muted-foreground">{row.cardTypeName}</p></div> },
-        { header: "Sẵn sàng", cell: (row) => fmtNumber(row.available), className: "text-right" },
-        { header: "Giữ chỗ", cell: (row) => fmtNumber(row.reserved), className: "text-right" },
-        { header: "Đã cấp", cell: (row) => fmtNumber(row.issued), className: "text-right" },
-        { header: "Khác", cell: (row) => fmtNumber(row.other), className: "text-right" },
-      ]} />
-    </Panel>
   </div>;
 }
 
@@ -299,22 +327,27 @@ function LedgerTab({ warehouses }: { warehouses: Warehouse[] }) {
 }
 
 export default function CardInventoryPage() {
-  const { base, isAdmin, isSite } = useCardsRole();
+  const { base, isAdmin, isSite, isSuper } = useCardsRole();
   const [tab, setTab] = useQueryParam("tab", "cards");
   const warehouses = useLoad<Warehouses>("/cards/warehouses");
   const master = useLoad<Master>("/cards/master");
   const items = warehouses.data?.items ?? [];
+  // Same order as the Card Inventory folder of the menu: batches, card list, warehouses, stock balances, stock ledger.
   const tabs = [
-    { key: "cards", label: "Danh sách thẻ" }, { key: "warehouses", label: "Kho và tồn kho" }, { key: "batches", label: "Lô nhập" },
-    ...(isAdmin ? [{ key: "stocktake", label: "Kiểm kê" }, { key: "ledger", label: "Sổ giao dịch kho" }] : []),
+    { key: "batches", label: "Lô thẻ" }, { key: "cards", label: "Danh sách thẻ" }, { key: "warehouses", label: "Kho thẻ" }, { key: "balances", label: "Tồn kho" },
+    ...(isAdmin ? [{ key: "ledger", label: "Giao dịch kho" }, { key: "stocktake", label: "Kiểm kê" }] : []),
   ];
   return <Page testId="page-cards-inventory" title={isSite ? "Kho thẻ của bãi" : "Kho thẻ"}
     description="Thẻ vật lý chưa cấp và đã cấp, theo từng kho. Kho thẻ tách khỏi việc cấp thẻ và gán thẻ: thẻ trong kho chưa thuộc về khách hàng hay xe nào."
-    actions={isAdmin && <Button asChild variant="outline"><Link href={`${base}/distribution`}>Phân bổ thẻ</Link></Button>}>
+    actions={isAdmin && <span className="flex flex-wrap gap-2">
+      {isSite && <Button asChild variant="outline"><Link href={`${base}/distribution?tab=receive`}>Nhận thẻ về bãi</Link></Button>}
+      <Button asChild variant="outline"><Link href={`${base}/distribution${isSuper ? "?tab=orders" : ""}`}>{isSite ? "Yêu cầu cấp phát thẻ" : "Phân bổ thẻ"}</Link></Button>
+    </span>}>
     <Tabs tabs={tabs} value={tab} onChange={setTab} />
     <LoadState loading={false} error={warehouses.error} onRetry={warehouses.reload} />
     {tab === "cards" && <CardsTab warehouses={items} master={master.data} />}
     {tab === "warehouses" && <WarehousesTab warehouses={items} loading={warehouses.loading} />}
+    {tab === "balances" && <BalancesTab warehouses={items} />}
     {tab === "batches" && <BatchesTab warehouses={items} master={master.data} onImported={warehouses.reload} />}
     {tab === "stocktake" && isAdmin && <StocktakeTab warehouses={items} />}
     {tab === "ledger" && isAdmin && <LedgerTab warehouses={items} />}

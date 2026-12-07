@@ -18,6 +18,8 @@ const STATUS_LABELS: Record<string, string> = {
   COMPLETED: "Hoàn tất", REJECTED: "Từ chối", CANCELLED: "Đã hủy",
 };
 const TYPE_LABELS: Record<string, string> = { ALLOCATION_REQUEST: "Yêu cầu cấp phát", DISTRIBUTION: "Phiếu phân bổ" };
+const OPEN_STATUSES = ["DRAFT", "SUBMITTED", "APPROVED", "IN_TRANSIT", "RECEIVED"];
+const CLOSED_STATUSES = ["COMPLETED", "REJECTED", "CANCELLED"];
 
 async function loadOrder(ex: Executor, id: number, lock = false) {
   const query = ex.select().from(cardDistributionOrdersTable).where(eq(cardDistributionOrdersTable.id, id));
@@ -40,8 +42,18 @@ router.get("/distribution", handle(async (req) => {
     : req.query.direction === "out" ? sql`${cardDistributionOrdersTable.fromWarehouseId} in (${visible})`
       : or(sql`${cardDistributionOrdersTable.toWarehouseId} in (${visible})`, sql`${cardDistributionOrdersTable.fromWarehouseId} in (${visible})`)!;
   const status = typeof req.query.status === "string" && STATUS_LABELS[req.query.status] ? eq(cardDistributionOrdersTable.status, req.query.status) : sql`true`;
-  const where = and(direction, status)!;
+  // The menu splits documents into allocation requests, distribution orders and closed history (06-man-hinh.md).
+  const orderType = req.query.orderType === "ALLOCATION_REQUEST" || req.query.orderType === "DISTRIBUTION" ? eq(cardDistributionOrdersTable.orderType, req.query.orderType) : sql`true`;
+  const stage = req.query.stage === "open" ? inArray(cardDistributionOrdersTable.status, OPEN_STATUSES)
+    : req.query.stage === "closed" ? inArray(cardDistributionOrdersTable.status, CLOSED_STATUSES) : sql`true`;
+  const where = and(direction, status, orderType, stage)!;
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(cardDistributionOrdersTable).where(where);
+  const anySide = or(sql`${cardDistributionOrdersTable.toWarehouseId} in (${visible})`, sql`${cardDistributionOrdersTable.fromWarehouseId} in (${visible})`)!;
+  const [counts] = await db.select({
+    requests: sql<number>`count(*) filter (where ${cardDistributionOrdersTable.orderType} = 'ALLOCATION_REQUEST' and ${inArray(cardDistributionOrdersTable.status, OPEN_STATUSES)})::int`,
+    orders: sql<number>`count(*) filter (where ${cardDistributionOrdersTable.orderType} = 'DISTRIBUTION' and ${inArray(cardDistributionOrdersTable.status, OPEN_STATUSES)})::int`,
+    receive: sql<number>`count(*) filter (where ${cardDistributionOrdersTable.status} = 'IN_TRANSIT' and ${cardDistributionOrdersTable.toWarehouseId} in (${visible}))::int`,
+  }).from(cardDistributionOrdersTable).where(anySide);
   const orders = await db.select().from(cardDistributionOrdersTable).where(where).orderBy(desc(cardDistributionOrdersTable.id)).limit(pageSize).offset(offset);
   const warehouseIds = [...new Set(orders.flatMap((order) => [order.fromWarehouseId, order.toWarehouseId]))];
   const warehouses = warehouseIds.length ? await db.select().from(cardWarehousesTable).where(inArray(cardWarehousesTable.id, warehouseIds)) : [];
@@ -58,6 +70,7 @@ router.get("/distribution", handle(async (req) => {
       };
     }),
     total: Number(total), page, pageSize, statusLabels: STATUS_LABELS,
+    tabCounts: { requests: Number(counts?.requests ?? 0), orders: Number(counts?.orders ?? 0), receive: Number(counts?.receive ?? 0) },
   };
 }));
 

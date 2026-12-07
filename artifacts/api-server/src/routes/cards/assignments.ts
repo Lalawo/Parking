@@ -118,7 +118,8 @@ router.get("/entitlements", handle(async (req) => {
     actor.lotIds.length ? sql`exists (select 1 from entitlement_sites s where s.entitlement_id = ${parkingEntitlementsTable.id} and s.lot_id in (${sql.join(actor.lotIds.map((id) => sql`${id}`), sql`, `)}))` : sql`false`)!];
   const status = typeof req.query.status === "string" ? req.query.status : "";
   if (ENTITLEMENT_STATUS_LABELS[status]) conditions.push(eq(parkingEntitlementsTable.status, status));
-  if (typeof req.query.type === "string" && (ENTITLEMENT_TYPES as readonly string[]).includes(req.query.type)) conditions.push(eq(parkingEntitlementsTable.entitlementType, req.query.type));
+  const typeCondition = typeof req.query.type === "string" && (ENTITLEMENT_TYPES as readonly string[]).includes(req.query.type) ? eq(parkingEntitlementsTable.entitlementType, req.query.type) : null;
+  if (typeCondition) conditions.push(typeCondition);
   const lotId = positiveInt(req.query.lotId);
   if (lotId) conditions.push(or(eq(parkingEntitlementsTable.lotId, lotId), sql`exists (select 1 from entitlement_sites s where s.entitlement_id = ${parkingEntitlementsTable.id} and s.lot_id = ${lotId})`)!);
   const expiringDays = positiveInt(req.query.expiringDays);
@@ -132,6 +133,9 @@ router.get("/entitlements", handle(async (req) => {
   }
   const where = and(...conditions)!;
   const [{ total }] = await db.select({ total: sql<number>`count(*)::int` }).from(parkingEntitlementsTable).where(where);
+  // Entitlement Plans: how many rights of each plan match the other filters, so the list can be narrowed by plan.
+  const typeCounts = await db.select({ type: parkingEntitlementsTable.entitlementType, total: sql<number>`count(*)::int` })
+    .from(parkingEntitlementsTable).where(and(...conditions.filter((condition) => condition !== typeCondition))!).groupBy(parkingEntitlementsTable.entitlementType);
   const rows = await db.select({ entitlement: parkingEntitlementsTable, lotName: parkingLotsTable.name, ticketNumber: ticketsTable.ticketNumber })
     .from(parkingEntitlementsTable).innerJoin(parkingLotsTable, eq(parkingLotsTable.id, parkingEntitlementsTable.lotId))
     .leftJoin(ticketsTable, eq(ticketsTable.id, parkingEntitlementsTable.ticketId))
@@ -161,6 +165,7 @@ router.get("/entitlements", handle(async (req) => {
       };
     }),
     total: Number(total), page, pageSize, typeLabels: ENTITLEMENT_TYPE_LABELS, statusLabels: ENTITLEMENT_STATUS_LABELS,
+    byType: Object.fromEntries(typeCounts.map((row) => [row.type, Number(row.total)])),
   };
 }));
 

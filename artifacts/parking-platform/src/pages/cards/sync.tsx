@@ -7,7 +7,7 @@ import { SyncPanel } from "./access";
  */
 export default function CardSyncPage() {
   const { sites } = useSites();
-  return <Page testId="page-cards-sync" eyebrow="ĐỒNG BỘ THIẾT BỊ" title="Đồng bộ thẻ xuống Local Core"
+  return <Page testId="page-cards-sync" title="Đồng bộ thẻ xuống Local Core"
     description="Phiên bản gói thẻ của từng bãi, thời điểm Local Core tải và xác nhận áp dụng, hạn dùng khi mất kết nối. Gói mới do quản trị bãi, đối tác hoặc Super Admin tạo; thay đổi khóa, báo mất, thu hồi tự tạo gói mới.">
     <SyncPanel sites={sites} />
   </Page>;

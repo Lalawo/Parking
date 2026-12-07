@@ -46,7 +46,7 @@ Công tắc module: với ĐT, SITE, NV, KT mọi endpoint `/cards/*` chịu cô
 
 | Phương thức | Đường dẫn | Vai trò | Mô tả |
 |---|---|---|---|
-| GET | `/cards/distribution?direction=in\|out&status=` | Quản trị | Phiếu về kho của tôi, phiếu xuất từ kho của tôi |
+| GET | `/cards/distribution?direction=in\|out&status=&orderType=ALLOCATION_REQUEST\|DISTRIBUTION&stage=open\|closed` | Quản trị | Phiếu về kho của tôi, phiếu xuất từ kho của tôi; lọc loại phiếu và nhóm trạng thái (đang mở, đã đóng). Trả thêm `tabCounts { requests, orders, receive }` cho số trên tab (`receive` = phiếu đang vận chuyển về kho trong phạm vi) |
 | GET | `/cards/distribution/:id` | Quản trị (bên xuất hoặc bên nhận) | Chi tiết phiếu và từng thẻ |
 | POST | `/cards/distribution` | Quản trị | Tạo yêu cầu cấp phát (cấp dưới) hoặc phiếu phân bổ (cấp trên) |
 | POST | `/cards/distribution/:id/submit` | Bên lập | Gửi duyệt |
@@ -68,6 +68,7 @@ Công tắc module: với ĐT, SITE, NV, KT mọi endpoint `/cards/*` chịu cô
 | POST | `/cards/requests/:id/approve`, `/reject`, `/cancel` | Quản trị | Duyệt, từ chối, hủy yêu cầu |
 | POST | `/cards/issuances` | Quản trị | Cấp thẻ trong một giao dịch: phiếu cấp, lần gán, quyền gửi xe (mới, vé tháng có sẵn hoặc quyền có sẵn), phí, cọc |
 | GET | `/cards/issuances` | Quản trị | Phiếu cấp đã lập |
+| GET | `/cards/approvals?decision=&lotId=&q=` | Quản trị (theo phạm vi bãi) | Lịch sử quyết định duyệt cấp thẻ: mã yêu cầu, bãi, đối tượng, quyết định, người duyệt và vai trò, thời điểm, ghi chú, trạng thái yêu cầu; trả `decisionLabels` |
 
 ## 5. Thẻ, Card 360, vòng đời (routes/cards/cards.ts)
 
@@ -78,7 +79,7 @@ Công tắc module: với ĐT, SITE, NV, KT mọi endpoint `/cards/*` chịu cô
 | POST | `/cards/:id/lock`, `/unlock` | Quản trị | Khóa tạm (giữ trạng thái trước), mở khóa |
 | POST | `/cards/:id/report-lost` | Quản trị (`LOST` ngay), NV (tạm khóa `SUSPENDED`, chờ xác nhận) | Báo mất hoặc mất cắp |
 | POST | `/cards/:id/report-damaged` | Quản trị | Báo hỏng |
-| GET | `/cards/incidents` | Quản trị, NV (bãi của mình) | Báo mất, hỏng; lọc trạng thái |
+| GET | `/cards/incidents?status=&reportType=LOST\|DAMAGED` | Quản trị, NV (bãi của mình) | Báo mất, hỏng; lọc trạng thái và loại (`LOST` gồm cả mất cắp). Trả `openByType { LOST, DAMAGED }` |
 | POST | `/cards/incidents/:id/confirm`, `/reject` | Quản trị | Xác nhận (thẻ `LOST`/`DAMAGED`) hoặc bác bỏ (trả trạng thái trước) |
 | GET | `/cards/:id/replacement-quote` | Quản trị | Phí đổi theo từng lý do, tiền cọc đang giữ |
 | POST | `/cards/:id/replace` | Quản trị | Đổi thẻ: đóng lần gán cũ, cấp thẻ mới, chuyển quyền và cọc, thu phí |
@@ -97,7 +98,7 @@ Công tắc module: với ĐT, SITE, NV, KT mọi endpoint `/cards/*` chịu cô
 |---|---|---|---|
 | GET | `/cards/assignments?targetType=&status=CURRENT\|ALL` | Quản trị, NV | Lần gán theo đối tượng (khách, xe, doanh nghiệp, nhân viên, cư dân, khách vãng lai, nhân sự bãi) |
 | POST | `/cards/assignments/:id/revoke` | Quản trị | Thu hồi một lần gán phụ hoặc tạm thời |
-| GET | `/cards/entitlements` | Quản trị, NV | Quyền gửi xe. Mỗi dòng trả `siteId` (bãi chính), `viewable`, `manageable`, tên các bãi bổ sung |
+| GET | `/cards/entitlements` | Quản trị, NV | Quyền gửi xe. Mỗi dòng trả `siteId` (bãi chính), `viewable`, `manageable`, tên các bãi bổ sung; trả thêm `byType` (số quyền theo loại, áp mọi bộ lọc trừ loại) |
 | GET | `/cards/entitlements/:id` | Quản trị, NV | Chi tiết quyền: bãi, xe, thẻ, lịch, lịch sử, lượt dùng |
 | POST | `/cards/entitlements` | Quản trị | Tạo quyền gửi xe |
 | PATCH | `/cards/entitlements/:id` | Quản trị | Sửa thời hạn, giới hạn, hồ sơ quyền, bãi bổ sung, lịch |
@@ -139,7 +140,7 @@ Công tắc module: với ĐT, SITE, NV, KT mọi endpoint `/cards/*` chịu cô
 | GET | `/customer-portal/cards` | KH (thẻ của mình), DN (thẻ của doanh nghiệp, nhân viên, đội xe) | Thẻ kèm UID che bớt, quyền gửi xe, `canReportLost` |
 | GET | `/customer-portal/cards/history` | KH, DN | Lịch sử ra vào bằng thẻ |
 | GET | `/customer-portal/cards/sites` | KH, DN | Bãi có thể gửi yêu cầu |
-| GET, POST | `/customer-portal/cards/requests` | KH, DN | Xem, gửi yêu cầu cấp hoặc đổi thẻ (bãi duyệt, khách không tự kích hoạt) |
+| GET, POST | `/customer-portal/cards/requests?kind=new\|replacement&target=EMPLOYEE\|VEHICLE\|BUSINESS` | KH, DN | Xem, gửi yêu cầu cấp hoặc đổi thẻ (bãi duyệt, khách không tự kích hoạt); GET lọc theo loại yêu cầu và loại đối tượng cho từng tab |
 | POST | `/customer-portal/cards/requests/:id/cancel` | KH, DN | Hủy yêu cầu đang chờ |
 | POST | `/customer-portal/cards/:id/report-lost` | KH, DN | Báo mất: thẻ tạm khóa ngay, bãi xác nhận |
 | GET | `/customer-portal/cards/export.csv` | DN | Xuất danh sách thẻ (chống công thức CSV) |

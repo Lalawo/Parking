@@ -40,12 +40,14 @@ function SiteFilter({ sites, value, onChange }: { sites: CardSite[]; value: stri
   return <div className="w-56"><SelectInput ariaLabel="Bãi xe" value={value} onChange={onChange} placeholder="Mọi bãi" options={sites.map((site) => ({ value: site.siteId, label: site.name }))} /></div>;
 }
 
-function IncidentsTab({ sites, onAction }: { sites: CardSite[]; onAction: (action: CardAction) => void }) {
+/** Lost Cards (lost and stolen reports) or Damaged Cards, each with its own report button and confirmation queue. */
+function IncidentsTab({ sites, onAction, kind }: { sites: CardSite[]; onAction: (action: CardAction) => void; kind: "LOST" | "DAMAGED" }) {
   const { isAdmin } = useCardsRole();
-  const [filters, setFilters] = useState({ status: "OPEN", lotId: "", q: "" });
+  // Lost reports from lanes and customers wait for confirmation; a damaged report is made by an admin and takes effect at once.
+  const [filters, setFilters] = useState({ status: kind === "LOST" ? "OPEN" : "ALL", lotId: "", q: "" });
   const [query, setQuery] = useState(filters);
   const [page, setPage] = useState(1);
-  const list = useLoad<{ items: Incident[]; total: number; open: number; statusLabels: Record<string, string> }>(`/cards/incidents${qs({ ...query, page, pageSize: 25 })}`);
+  const list = useLoad<{ items: Incident[]; total: number; open: number; statusLabels: Record<string, string> }>(`/cards/incidents${qs({ ...query, reportType: kind, page, pageSize: 25 })}`);
   const action = useAction(list.reload);
   const apply = (patch: Partial<typeof filters>) => { const next = { ...filters, ...patch }; setFilters(next); setQuery(next); setPage(1); };
   const decide = async (row: Incident, kind: "confirm" | "reject") => {
@@ -62,12 +64,13 @@ function IncidentsTab({ sites, onAction }: { sites: CardSite[]; onAction: (actio
         <TextInput className="w-56" value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} placeholder="Mã báo cáo, mã thẻ, serial" />
         <Button type="submit" variant="outline">Tìm</Button>
       </form>
-      {isAdmin && <span className="flex gap-2">
-        <Button type="button" data-testid="button-start-report-lost" onClick={() => onAction("reportLost")}>Báo mất thẻ</Button>
-        <Button type="button" variant="outline" data-testid="button-start-report-damaged" onClick={() => onAction("reportDamaged")}>Báo hỏng thẻ</Button>
-      </span>}
+      {isAdmin && (kind === "LOST"
+        ? <Button type="button" data-testid="button-start-report-lost" onClick={() => onAction("reportLost")}>Báo mất thẻ</Button>
+        : <Button type="button" data-testid="button-start-report-damaged" onClick={() => onAction("reportDamaged")}>Báo hỏng thẻ</Button>)}
     </div>
-    <Hint>Báo mất do nhân viên làn hoặc khách hàng gửi sẽ tạm khóa thẻ ngay và chờ xác nhận ở đây. Xác nhận: thẻ chuyển sang Báo mất hoặc Hỏng, sau đó đổi thẻ mới cho người dùng. Không xác nhận: thẻ được mở khóa.</Hint>
+    <Hint>{kind === "LOST"
+      ? "Báo mất (kể cả bị lấy cắp) do nhân viên làn hoặc khách hàng gửi sẽ tạm khóa thẻ ngay và chờ xác nhận ở đây. Xác nhận: thẻ chuyển sang Báo mất, không bao giờ mở được barrier nữa, sau đó đổi thẻ mới cho người dùng. Không xác nhận (thẻ đã tìm thấy): thẻ được mở khóa."
+      : "Báo hỏng khi thẻ không đọc được, gãy hoặc mờ. Báo hỏng do quản trị lập và có hiệu lực ngay: thẻ chuyển sang Hỏng và bị từ chối tại cổng. Sau đó đổi thẻ mới ở tab Đổi thẻ, quyền gửi xe chuyển sang thẻ mới."}</Hint>
     <Feedback error={action.error || list.error} notice={action.notice} />
     <DataTable testId="table-incidents" rows={list.data?.items ?? []} rowKey={(row) => row.id} loading={list.loading} minWidth={1150} empty="Không có báo cáo nào trong bộ lọc này." columns={[
       { header: "Mã báo cáo", cell: (row) => <div><p className="font-mono text-xs font-semibold">{row.reportCode}</p><p className="text-[11px] text-muted-foreground">{fmtDateTime(row.createdAt)}</p></div> },
@@ -195,27 +198,30 @@ const START_TEXT: Partial<Record<CardAction, { title: string; description: strin
 
 export default function CardLifecyclePage() {
   const { sites } = useSites();
-  const [tab, setTab] = useQueryParam("tab", "incidents");
+  const [rawTab, setTab] = useQueryParam("tab", "lost");
+  const tab = rawTab === "incidents" ? "lost" : rawTab;
   const [start, setStart] = useState<CardAction | null>(null);
   const [dialog, setDialog] = useState<{ action: CardAction; card: ActionTarget } | null>(null);
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const openIncidents = useLoad<{ open: number }>(`/cards/incidents?status=OPEN&pageSize=1&refresh=${refresh}`);
+  const openIncidents = useLoad<{ open: number; openByType: { LOST: number; DAMAGED: number } }>(`/cards/incidents?status=OPEN&pageSize=1&refresh=${refresh}`);
   const pick = (card: ActionTarget, action: CardAction) => { setStart(null); setDialog({ card, action }); };
+  // Same order as the Card Lifecycle folder of the menu; lock and unlock sits next to return.
   const tabs = [
-    { key: "incidents", label: "Báo mất, báo hỏng", count: openIncidents.data?.open }, { key: "replacements", label: "Đổi thẻ" }, { key: "returns", label: "Thu hồi thẻ" },
-    { key: "locks", label: "Khóa và mở khóa" }, { key: "cancel", label: "Hủy thẻ" },
+    { key: "lost", label: "Thẻ mất", count: openIncidents.data?.openByType.LOST }, { key: "damaged", label: "Thẻ hỏng", count: openIncidents.data?.openByType.DAMAGED },
+    { key: "replacements", label: "Đổi thẻ" }, { key: "returns", label: "Thu hồi thẻ" }, { key: "locks", label: "Khóa và mở khóa" }, { key: "cancel", label: "Hủy thẻ" },
   ];
   return <Page testId="page-cards-lifecycle" title="Vòng đời thẻ"
     description="Xử lý thẻ sau khi cấp: báo mất, báo hỏng, đổi thẻ, thu hồi, khóa, mở khóa và hủy thẻ. Mọi thao tác cần lý do và được ghi vào lịch sử của thẻ.">
     <Tabs tabs={tabs} value={tab} onChange={setTab} />
     <Feedback notice={notice} />
-    {tab === "incidents" && <IncidentsTab key={`incidents-${refresh}`} sites={sites} onAction={setStart} />}
+    {tab === "lost" && <IncidentsTab key={`lost-${refresh}`} kind="LOST" sites={sites} onAction={setStart} />}
+    {tab === "damaged" && <IncidentsTab key={`damaged-${refresh}`} kind="DAMAGED" sites={sites} onAction={setStart} />}
     {tab === "replacements" && <ReplacementsTab sites={sites} onAction={setStart} refresh={refresh} />}
     {tab === "returns" && <ReturnsTab sites={sites} onAction={setStart} refresh={refresh} />}
     {tab === "locks" && <CardStateTab sites={sites} refresh={refresh} defaultStatus="SUSPENDED" startLabel="Khóa thẻ" onStart={() => setStart("lock")} onRowAction={pick}
       statuses={[{ value: "SUSPENDED", label: "Đang tạm khóa" }, { value: "ACTIVE", label: "Đang sử dụng" }]}
-      note="Khóa tạm thời giữ nguyên lần gán và quyền gửi xe, chỉ chặn thẻ tại cổng. Thẻ bị khóa do báo mất chờ xác nhận được xử lý ở tab Báo mất, báo hỏng."
+      note="Khóa tạm thời giữ nguyên lần gán và quyền gửi xe, chỉ chặn thẻ tại cổng. Thẻ bị khóa do báo mất chờ xác nhận được xử lý ở tab Thẻ mất."
       actions={(card) => card.status === "SUSPENDED" ? [{ action: "unlock", label: "Mở khóa", variant: "default" }] : card.status === "ACTIVE" ? [{ action: "lock", label: "Khóa" }] : []} />}
     {tab === "cancel" && <CardStateTab sites={sites} refresh={refresh} defaultStatus="LOST" onRowAction={pick}
       statuses={[{ value: "LOST", label: "Báo mất" }, { value: "DAMAGED", label: "Hỏng" }, { value: "REPLACED", label: "Đã đổi thẻ khác" }, { value: "RETURNED", label: "Đã thu hồi, chờ nhập lại" }, { value: "DESTROYED", label: "Đã hủy" }]}
