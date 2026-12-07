@@ -38,7 +38,7 @@ const DEPLOYMENT_STEPS: Array<{ slug: string; title: string; detail: string; hre
   { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots", where: "Parking Lot Management" },
   { slug: "generate-parking-structure", title: "Generate Parking Structure", detail: "Sinh khu vực và làn Entry / Exit theo cấu hình.", href: "/super-admin/site-configuration", where: "Site Configuration Overview" },
   { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: "/super-admin/lot-templates", where: "Parking Model List" },
-  { slug: "device-assignment", title: "Device Assignment", detail: "Chọn thiết bị vật lý từ Device Inventory để gán vào Site, Parking Lot hoặc Lane.", href: "/super-admin/devices", where: "Device Inventory List" },
+  { slug: "device-assignment", title: "Device Assignment", detail: "Chọn thiết bị vật lý từ Device Inventory để gán vào Site, Parking Lot hoặc Lane.", href: "/super-admin/lane-equipment", where: "Lane Assignment" },
   { slug: "device-configuration", title: "Device Configuration", detail: "Cấu hình IP, giao thức, thông số camera, controller, barrier và kết nối.", href: "/super-admin/camera-config", where: "Camera Technical Configuration" },
   { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: "/super-admin/approvals", where: "Site Approval" },
 ];

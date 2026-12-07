@@ -17,6 +17,8 @@ type LaneOperationPanelProps = {
   onPlateNumberChange: (value: string) => void;
   onConfirmVehicle: () => void;
   onRejectVehicle: () => void;
+  /** Called once for each new plate the lane camera sends. */
+  onPlateDetected?: (plateNumber: string) => void;
 };
 
 type FeedCamera = { kind: "ANPR" | "OVERVIEW"; id: number | null; name: string | null; streamUrl: string | null };
@@ -106,6 +108,36 @@ function LiveCameraFeed({ kind, direction, laneName, lotId, laneKey }: Pick<Lane
   );
 }
 
+/** Polls the plate the lane's camera last sent and reports each new one once. */
+function useLanePlate(lotId: number | null, laneKey: string | null, onPlate?: (plate: string) => void) {
+  const token = useAuthStore((state) => state.token);
+  const [cameraAttached, setCameraAttached] = useState(false);
+  useEffect(() => {
+    if (!lotId || !laneKey || !token || !onPlate) return;
+    let alive = true;
+    let lastId: number | null | undefined;
+    const poll = async () => {
+      try {
+        const params = new URLSearchParams({ lotId: String(lotId), laneKey });
+        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/api/lane-equipment/lane-plate?${params}`, {
+          headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+        });
+        if (!response.ok || !alive) return;
+        const data = await response.json() as { cameraAttached?: boolean; plate: { id: number; plateNumber: string } | null };
+        setCameraAttached(Boolean(data.cameraAttached));
+        const id = data.plate?.id ?? null;
+        // The first answer only sets the baseline, so an old plate is not filled in when the screen opens.
+        if (lastId !== undefined && id !== null && id !== lastId && data.plate) onPlate(data.plate.plateNumber);
+        lastId = id ?? lastId ?? null;
+      } catch { /* keep polling */ }
+    };
+    void poll();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void poll(); }, 2_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [lotId, laneKey, token, onPlate]);
+  return cameraAttached;
+}
+
 export function LaneOperationPanel({
   direction,
   laneName,
@@ -117,8 +149,10 @@ export function LaneOperationPanel({
   onPlateNumberChange,
   onConfirmVehicle,
   onRejectVehicle,
+  onPlateDetected,
 }: LaneOperationPanelProps) {
   const [rejected, setRejected] = useState(false);
+  const cameraSendsPlates = useLanePlate(lotId, laneKey, onPlateDetected);
   const isEntry = direction === "entry";
 
   useEffect(() => setRejected(false), [plateNumber, hasVehicle]);
@@ -142,6 +176,12 @@ export function LaneOperationPanel({
           </div>
         ))}
       </div>
+
+      {cameraSendsPlates && (
+        <p className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400" data-testid="lane-plate-auto">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />Camera đã gắn: biển số sẽ tự điền khi xe tới.
+        </p>
+      )}
 
       <section className="rounded-xl border border-border bg-card p-4" aria-label={`Các bước ${isEntry ? "xe vào" : "xe ra"}`} data-testid={`lane-process-steps-${direction}`}>
         <h3 className="text-sm font-bold text-foreground">{isEntry ? "Quy trình xe vào" : "Quy trình xe ra"}</h3>
