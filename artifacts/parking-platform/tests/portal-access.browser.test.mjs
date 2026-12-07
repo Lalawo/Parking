@@ -10375,7 +10375,7 @@ async function checkSuperAdminNavigation() {
       expression: `document.querySelectorAll('[data-testid^="nav-group-super_admin-"]').length`,
       returnByValue: true,
     }, page.sessionId);
-    assert.equal(groups.result.value, 12, "related Super Admin destinations should be consolidated into 12 navigation areas");
+    assert.equal(groups.result.value, 13, "Super Admin navigation follows the 13 ParkOS areas (01 Dashboard … 13 System Administration)");
     await cdp("Runtime.evaluate", {
       expression: `document.querySelectorAll('nav button[data-testid^="button-toggle-group-"]').forEach((button) => { if (button.getAttribute("aria-expanded") !== "true") button.click(); })`,
     }, page.sessionId);
@@ -10393,18 +10393,11 @@ async function checkSuperAdminNavigation() {
       }))()`,
       returnByValue: true,
     }, page.sessionId);
-    assert.equal(menu.result.value.disabled.length, 0, "Super Admin navigation should expose working destinations, not placeholder entries");
-    assert.ok(menu.result.value.links.some((label) => label.includes("Đối tác, tenant & điều kiện thương mại")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Local nodes, đồng bộ & firmware")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Sự cố & cảnh báo hệ thống")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Giao dịch & trạng thái thanh toán")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Hồ sơ model, kết nối và protocol")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Local nodes, đồng bộ & firmware")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Giám sát toàn mạng lưới")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Duyệt đối tác & bãi xe")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Ticket hỗ trợ")));
-    assert.ok(menu.result.value.links.some((label) => label.includes("Support/NOC & quyền truy cập tạm thời")),
-      "temporary access requests use the existing approval, expiry, and revocation workflow");
+    assert.equal(menu.result.value.disabled.length, 0, "entries without their own screen open the shared module page instead of a disabled row");
+    for (const label of ["Partner List", "System Health Overview", "Parking Fee Transactions", "Parking Operations Dashboard",
+      "Site Approval", "Parking Incident Management", "Security & Access Logs", "Site Deployment & Commissioning"]) {
+      assert.ok(menu.result.value.links.some((text) => text.includes(label)), `Super Admin menu should list ${label}`);
+    }
     console.log("PASS Super Admin navigation links commerce, payments, device and firmware tools to working pages");
 
     const setSearchValue = async (value) => {

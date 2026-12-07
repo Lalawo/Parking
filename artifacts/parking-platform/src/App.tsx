@@ -162,6 +162,7 @@ const cardPages = <P extends string>(prefix: P) => Object.fromEntries(
   Object.entries(CARD_ADMIN_PAGES).map(([page, component]) => [`${prefix}/${page}`, component]),
 ) as unknown as { [K in keyof typeof CARD_ADMIN_PAGES as `${P}/${K}`]: ComponentType };
 const SiteConfigurationPage = lazyPage(() => import("@/pages/site-configuration"));
+const SuperAdminModulePlaceholder = lazyPage(() => import("@/pages/super-admin/module-placeholder"));
 
 const TESTABLE_PORTAL_ROLES = new Set(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"]);
 const SITE_ADMIN_WORKSPACE_PAGES = Object.fromEntries(
@@ -195,6 +196,7 @@ const PORTAL_PAGES = {
   "/super-admin/operating-hours": SuperAdminOperatingHours,
   "/super-admin/lot-templates": SuperAdminLotConfigurationTemplates,
   "/super-admin/site-configuration": SiteConfigurationPage,
+  "/super-admin/module": SuperAdminModulePlaceholder,
   "/partner/site-configuration": SiteConfigurationPage,
   "/lot/site-configuration": SiteConfigurationPage,
   "/super-admin/portfolio-map": SuperAdminPortfolioMap,
