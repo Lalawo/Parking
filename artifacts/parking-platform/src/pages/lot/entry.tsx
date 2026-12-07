@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { motion, AnimatePresence } from "framer-motion";
 import { format } from "date-fns";
@@ -89,6 +89,17 @@ export default function LotEntry() {
     setPhase("detected");
   }, [manualType]);
 
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  // A plate sent by the lane camera fills the form; the operator still checks it and presses "Đúng xe".
+  const onCameraPlate = useCallback((plateNumber: string) => {
+    if (phaseRef.current === "scanning") return;
+    setOperationError("");
+    setPlate(plateNumber);
+    setEntrySource("Camera ANPR");
+    setPhase("detected");
+  }, []);
+
   const confirmEntry = useCallback(async (laneKey: string) => {
     if (!laneGates.some((lane) => lane.laneKey === laneKey)) {
       setOperationError("Làn này không nằm trong phạm vi được phân công.");
@@ -175,6 +186,7 @@ export default function LotEntry() {
           onPlateNumberChange={setPlate}
           onConfirmVehicle={() => activeLaneKey && confirmEntry(activeLaneKey)}
           onRejectVehicle={() => setOperationError("")}
+          onPlateDetected={onCameraPlate}
         />
         <MonthlyPassGateCard
           lotId={lotId}

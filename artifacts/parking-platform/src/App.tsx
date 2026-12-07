@@ -162,12 +162,14 @@ const cardPages = <P extends string>(prefix: P) => Object.fromEntries(
   Object.entries(CARD_ADMIN_PAGES).map(([page, component]) => [`${prefix}/${page}`, component]),
 ) as unknown as { [K in keyof typeof CARD_ADMIN_PAGES as `${P}/${K}`]: ComponentType };
 const SiteConfigurationPage = lazyPage(() => import("@/pages/site-configuration"));
+const LaneEquipmentPage = lazyPage(() => import("@/pages/lane-equipment"));
 
 const TESTABLE_PORTAL_ROLES = new Set(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"]);
 const SITE_ADMIN_WORKSPACE_PAGES = Object.fromEntries(
   SITE_ADMIN_WORKSPACE_PATHS.map((path) => [path, SiteAdminWorkspace]),
 ) as unknown as Record<(typeof SITE_ADMIN_WORKSPACE_PATHS)[number], ComponentType>;
 SITE_ADMIN_WORKSPACE_PAGES["/lot/customers"] = CustomerVehicleLedger;
+SITE_ADMIN_WORKSPACE_PAGES["/lot/local/lane-mapping"] = LaneEquipmentPage;
 SITE_ADMIN_WORKSPACE_PAGES["/lot/vehicles"] = CustomerVehicleLedger;
 SITE_ADMIN_WORKSPACE_PAGES["/lot/vehicle-history"] = CustomerVehicleLedger;
 SITE_ADMIN_WORKSPACE_PAGES["/lot/cashier-shifts"] = CashierShiftSummary;
@@ -195,6 +197,7 @@ const PORTAL_PAGES = {
   "/super-admin/operating-hours": SuperAdminOperatingHours,
   "/super-admin/lot-templates": SuperAdminLotConfigurationTemplates,
   "/super-admin/site-configuration": SiteConfigurationPage,
+  "/super-admin/lane-equipment": LaneEquipmentPage,
   "/partner/site-configuration": SiteConfigurationPage,
   "/lot/site-configuration": SiteConfigurationPage,
   "/super-admin/portfolio-map": SuperAdminPortfolioMap,
@@ -291,6 +294,7 @@ const PORTAL_PAGES = {
   "/tech/operations-center": OperationsCenter,
   "/tech/installations": TechInstallations,
   "/tech/devices": TechDevices,
+  "/tech/lane-equipment": LaneEquipmentPage,
   "/tech/lot-setup": TechInstallations,
   "/tech/network-checks": TechNetworkChecks,
   "/tech/diagnostics": TechDiagnostics,
