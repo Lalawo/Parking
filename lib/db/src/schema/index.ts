@@ -55,3 +55,4 @@ export * from "./departments";
 export * from "./transaction-adjustments";
 export * from "./device-model-catalog";
 export * from "./platform-admin";
+export * from "./platform-master-data";

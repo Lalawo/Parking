@@ -1,0 +1,82 @@
+/**
+ * Rules for Super Admin master data records (see lib/db schema platform-master-data). The portal defines each module's
+ * fields; the server keeps the record envelope honest: module key, code, name, status and a bounded attribute object.
+ */
+
+export const MODULE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
+export const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const MAX_ATTRIBUTES_BYTES = 64 * 1024;
+
+export const SIMPLE_STATUSES = ["active", "inactive"] as const;
+export const WORKFLOW_STATUSES = ["draft", "in_review", "approved", "published", "retired"] as const;
+
+/** Modules whose records go through review and publishing (a Parking Model is versioned and published). */
+export const WORKFLOW_MODULES = new Set(["parking-model"]);
+
+const TRANSITIONS: Record<string, string[]> = {
+  draft: ["in_review"],
+  in_review: ["approved", "draft"],
+  approved: ["published", "draft"],
+  published: ["retired"],
+  retired: ["draft"],
+};
+
+export const isWorkflowModule = (moduleKey: string) => WORKFLOW_MODULES.has(moduleKey);
+export const initialStatus = (moduleKey: string) => isWorkflowModule(moduleKey) ? "draft" : "active";
+
+export function statusAllowed(moduleKey: string, status: string) {
+  return isWorkflowModule(moduleKey)
+    ? (WORKFLOW_STATUSES as readonly string[]).includes(status)
+    : (SIMPLE_STATUSES as readonly string[]).includes(status);
+}
+
+/** Whether a status change is allowed. Simple modules switch freely between active and inactive. */
+export function transitionAllowed(moduleKey: string, from: string, to: string) {
+  if (from === to) return true;
+  if (!isWorkflowModule(moduleKey)) return statusAllowed(moduleKey, to);
+  return TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+/** Editing the content of a record under review, approved or published starts a new draft version. */
+export function statusAfterEdit(moduleKey: string, current: string) {
+  return isWorkflowModule(moduleKey) && current !== "draft" ? "draft" : current;
+}
+
+export function normalizeCode(value: unknown) {
+  return typeof value === "string" ? value.trim().toUpperCase() : "";
+}
+
+export function normalizeName(value: unknown) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+/** Attributes must be a plain JSON object of bounded size with no prototype-polluting keys. */
+export function validateAttributes(value: unknown): { ok: true; attributes: Record<string, unknown> } | { ok: false; error: string } {
+  if (value === undefined || value === null) return { ok: true, attributes: {} };
+  if (!isPlainObject(value)) return { ok: false, error: "Thuộc tính phải là một đối tượng." };
+  const text = JSON.stringify(value);
+  if (text.length > MAX_ATTRIBUTES_BYTES) return { ok: false, error: "Dữ liệu quá lớn (tối đa 64 KB)." };
+  if (/"(__proto__|constructor|prototype)"\s*:/.test(text)) return { ok: false, error: "Tên trường không hợp lệ." };
+  return { ok: true, attributes: JSON.parse(text) as Record<string, unknown> };
+}
+
+export type RecordInput = { code: string; name: string; status: string; attributes: Record<string, unknown> };
+
+export function validateCreate(moduleKey: string, body: Record<string, unknown>): { ok: true; value: RecordInput } | { ok: false; error: string } {
+  if (!MODULE_KEY_PATTERN.test(moduleKey)) return { ok: false, error: "Mã module không hợp lệ." };
+  const code = normalizeCode(body.code);
+  if (!CODE_PATTERN.test(code)) return { ok: false, error: "Mã chỉ gồm chữ, số, dấu chấm, gạch ngang, gạch dưới (tối đa 64 ký tự)." };
+  const name = normalizeName(body.name);
+  if (!name || name.length > 200) return { ok: false, error: "Tên bắt buộc, tối đa 200 ký tự." };
+  const status = typeof body.status === "string" && body.status ? body.status : initialStatus(moduleKey);
+  if (isWorkflowModule(moduleKey) ? status !== "draft" : !statusAllowed(moduleKey, status)) {
+    return { ok: false, error: "Trạng thái không hợp lệ." };
+  }
+  const attributes = validateAttributes(body.attributes);
+  if (!attributes.ok) return attributes;
+  return { ok: true, value: { code, name, status, attributes: attributes.attributes } };
+}

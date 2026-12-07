@@ -360,7 +360,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
   { label: "05 · Parking Configuration", items: [
     ...navFolder("5.1 · Parking Model Management", Boxes, [
       soon("Parking Model Dashboard", LayoutDashboard, "Tổng quan mô hình gửi xe", ["/super-admin/lot-templates"]),
-      live("Parking Model List", "/super-admin/lot-templates", List, "Mẫu cấu hình theo Parking Mode"),
+      soon("Parking Model List", List, "Danh sách mô hình gửi xe", ["/super-admin/lot-templates"]),
       soon("Create / Edit Parking Model", FilePlus2, "Tạo / sửa mô hình gửi xe", ["/super-admin/lot-templates"]),
       soon("Parking Model Detail / 360", Boxes, "Hồ sơ mô hình gửi xe 360°", ["/super-admin/lot-templates"]),
       soon("Parking Model Version Management", History, "Quản lý phiên bản mô hình", ["/super-admin/lot-templates"]),

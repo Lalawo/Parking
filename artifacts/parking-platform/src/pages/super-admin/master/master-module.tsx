@@ -1,0 +1,524 @@
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link } from "wouter";
+import { Archive, CheckCircle2, History, Pencil, Plus, RotateCcw, Search, Send, XCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  api, Check, DataTable, downloadCsv, Feedback, Field, Hint, LoadState, Modal, Panel, SelectInput, Stat, Tabs, TextArea, TextInput,
+  useAction, useLoad, useQueryParam, useSites, type Column,
+} from "@/pages/cards/shared";
+import { PROVINCES } from "@/lib/provinces";
+import { SUPER_ADMIN_MODULE_PATH } from "@/store/portal-routes";
+import { MODULE_VIEWS, specOf, type FieldSpec, type ModuleSpec, type ModuleView } from "./specs";
+
+/**
+ * Working screens for the Super Admin master data modules: list with search and CSV, create / edit form (tabbed for
+ * the Parking Model), archive and restore, version history, review and publishing, dashboards and 360 pages.
+ */
+
+export type MasterRecord = {
+  id: number; moduleKey: string; code: string; name: string; status: string; attributes: Record<string, any>;
+  version: number; archivedAt: string | null; createdAt: string; updatedAt: string; updatedBy: number | null;
+};
+type HistoryRow = { id: number; recordId: number; version: number; action: string; snapshot: Record<string, any>; actorUserId: number | null; createdAt: string };
+
+const BASE = "/platform-admin/master-data";
+export const STATUS_LABELS: Record<string, string> = {
+  active: "Đang dùng", inactive: "Ngừng dùng", draft: "Nháp", in_review: "Chờ duyệt", approved: "Đã duyệt", published: "Đã phát hành", retired: "Ngừng phát hành",
+};
+const STATUS_TONE: Record<string, string> = {
+  active: "bg-emerald-100 text-emerald-800", published: "bg-emerald-100 text-emerald-800", approved: "bg-sky-100 text-sky-800",
+  in_review: "bg-amber-100 text-amber-800", draft: "bg-slate-100 text-slate-700", inactive: "bg-slate-100 text-slate-600", retired: "bg-slate-100 text-slate-600",
+};
+const ACTION_LABELS: Record<string, string> = {
+  created: "Tạo mới", updated: "Sửa", archived: "Lưu trữ", restored: "Khôi phục", "status.in_review": "Gửi duyệt", "status.approved": "Duyệt",
+  "status.published": "Phát hành", "status.draft": "Trả về nháp", "status.retired": "Ngừng phát hành", "status.active": "Bật dùng", "status.inactive": "Ngừng dùng",
+};
+const OPTION_LABELS: Record<string, string> = {
+  HOURLY: "Theo giờ", DAILY: "Theo ngày", MONTHLY: "Theo tháng", FLAT: "Cố định / theo lượt", SPECIAL: "Giá đặc biệt",
+  ENTRY: "Vào", EXIT: "Ra", ACCESS_RESTRICTION: "Hạn chế ra vào", GRACE_PERIOD: "Thời gian miễn phí", OVERSTAY: "Quá giờ", LOST_TICKET_CARD: "Mất vé / thẻ",
+  VALIDATION: "Kiểm tra quyền", BARRIER: "Barie", RULE: "Quy tắc", ALLOCATION: "Phân bổ", THRESHOLD: "Ngưỡng lấp đầy", MONITORING: "Giám sát",
+  HOLIDAY: "Ngày lễ", SUBSCRIPTION: "Đăng ký", RENEWAL: "Gia hạn", EXPIRATION: "Hết hạn", DIRECTION: "Chiều làn", CAPACITY: "Công suất làn",
+  ANPR: "ANPR", RFID: "Thẻ RFID", BARCODE: "Mã vạch / vé", QR: "Mã QR", MANUAL: "Thủ công",
+  CAMERA: "Camera", CONTROLLER: "Bộ điều khiển", GATEWAY: "Gateway", EDGE: "Edge",
+};
+const optionLabel = (value: string) => OPTION_LABELS[value] ?? value;
+const fmtDate = (value: string | null | undefined) => value ? new Date(value).toLocaleString("vi-VN") : "—";
+const fmtMoney = (value: unknown) => typeof value === "number" ? `${value.toLocaleString("vi-VN")} ₫` : "—";
+
+export function StatusPill({ status }: { status: string }) {
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[status] ?? "bg-slate-100"}`}>{STATUS_LABELS[status] ?? status}</span>;
+}
+
+// ───────────── Lookups (references, partners, lots) ─────────────
+
+type Lookups = {
+  records: Record<string, MasterRecord[]>;
+  partners: Array<{ id: number; name: string }>;
+  lots: Array<{ id: number; name: string }>;
+};
+
+function referencedModules(spec: ModuleSpec) {
+  const modules = new Set<string>();
+  const visit = (fields: FieldSpec[]) => fields.forEach((field) => {
+    if ((field.type === "ref" || field.type === "refs") && field.module) modules.add(field.module);
+    if (field.columns) visit(field.columns);
+  });
+  visit(spec.fields);
+  (spec.backrefs ?? []).forEach((backref) => modules.add(backref.module));
+  return [...modules];
+}
+const needs = (spec: ModuleSpec, type: FieldSpec["type"]) => spec.fields.some((field) => field.type === type || field.columns?.some((column) => column.type === type));
+
+/** Records of the modules a spec points to, partners and parking lots, loaded once per page. */
+export function useLookups(specs: ModuleSpec[]) {
+  const modules = useMemo(() => [...new Set(specs.flatMap(referencedModules))].sort().join(","), [specs]);
+  const wantPartners = specs.some((spec) => needs(spec, "partner"));
+  const [records, setRecords] = useState<Record<string, MasterRecord[]>>({});
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const keys = modules ? modules.split(",") : [];
+    Promise.all(keys.map((key) => api<MasterRecord[]>(`${BASE}/modules/${key}`).then((rows) => [key, rows] as const).catch(() => [key, []] as const)))
+      .then((entries) => { if (active) setRecords(Object.fromEntries(entries)); });
+    return () => { active = false; };
+  }, [modules, tick]);
+  const partnersLoad = useLoad<Array<{ id: number; companyName: string; partnerCode?: string }>>(wantPartners ? "/partners" : null);
+  const { sites } = useSites();
+  const lookups: Lookups = useMemo(() => ({
+    records,
+    partners: (partnersLoad.data ?? []).map((partner) => ({ id: partner.id, name: partner.companyName })),
+    lots: sites.map((site) => ({ id: site.siteId, name: site.name })),
+  }), [records, partnersLoad.data, sites]);
+  return { lookups, reloadLookups: useCallback(() => setTick((value) => value + 1), []) };
+}
+
+function refName(lookups: Lookups, module: string | undefined, id: unknown) {
+  const record = module ? lookups.records[module]?.find((row) => row.id === Number(id)) : undefined;
+  return record ? `${record.code} · ${record.name}` : id ? `#${id}` : "—";
+}
+
+export function displayValue(field: FieldSpec, value: unknown, lookups: Lookups): ReactNode {
+  if (value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length)) return <span className="text-muted-foreground">—</span>;
+  switch (field.type) {
+    case "boolean": return value ? "Có" : "Không";
+    case "money": return fmtMoney(value);
+    case "percent": return `${value}%`;
+    case "select": return optionLabel(String(value));
+    case "multiselect": return (value as string[]).map(optionLabel).join(", ");
+    case "ref": return refName(lookups, field.module, value);
+    case "refs": return (value as number[]).map((id) => refName(lookups, field.module, id)).join(", ");
+    case "partner": return lookups.partners.find((partner) => partner.id === Number(value))?.name ?? `#${value}`;
+    case "lot": return lookups.lots.find((lot) => lot.id === Number(value))?.name ?? `#${value}`;
+    case "rows": return `${(value as unknown[]).length} dòng`;
+    default: return String(value);
+  }
+}
+const plainValue = (field: FieldSpec, value: unknown, lookups: Lookups) => {
+  const shown = displayValue(field, value, lookups);
+  return typeof shown === "string" ? shown : "";
+};
+
+// ───────────── Form ─────────────
+
+function FieldInput({ field, value, onChange, lookups }: { field: FieldSpec; value: any; onChange: (value: any) => void; lookups: Lookups }) {
+  const testId = `input-master-${field.key}`;
+  switch (field.type) {
+    case "textarea": return <TextArea value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
+    case "number": case "money": case "percent":
+      return <TextInput type="number" inputMode="decimal" min={0} value={value ?? ""} data-testid={testId}
+        onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} />;
+    case "boolean": return <Check label={field.label} checked={Boolean(value)} onChange={onChange} />;
+    case "date": return <TextInput type="date" value={value ?? ""} onChange={(event) => onChange(event.target.value || undefined)} data-testid={testId} />;
+    case "time": return <TextInput type="time" value={value ?? ""} onChange={(event) => onChange(event.target.value || undefined)} data-testid={testId} />;
+    case "email": return <TextInput type="email" value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
+    case "phone": return <TextInput type="tel" value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
+    case "select":
+      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next || undefined)} placeholder="— Chọn —"
+        options={(field.options ?? []).map((option) => ({ value: option, label: optionLabel(option) }))} />;
+    case "province":
+      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next || undefined)} placeholder="— Chọn tỉnh/thành —"
+        options={PROVINCES.map((province) => ({ value: province, label: province }))} />;
+    case "partner":
+      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)} placeholder="— Chọn đối tác —"
+        options={lookups.partners.map((partner) => ({ value: partner.id, label: partner.name }))} />;
+    case "lot":
+      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)} placeholder="— Chọn bãi xe —"
+        options={lookups.lots.map((lot) => ({ value: lot.id, label: lot.name }))} />;
+    case "ref": {
+      const rows = (lookups.records[field.module ?? ""] ?? []).filter((row) => !row.archivedAt);
+      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)}
+        placeholder={rows.length ? "— Chọn —" : `Chưa có ${specOf(field.module ?? "")?.noun ?? "dữ liệu"}`}
+        options={rows.map((row) => ({ value: row.id, label: `${row.code} · ${row.name}` }))} />;
+    }
+    case "refs": case "multiselect": {
+      const choices = field.type === "refs"
+        ? (lookups.records[field.module ?? ""] ?? []).filter((row) => !row.archivedAt).map((row) => ({ value: row.id as string | number, label: `${row.code} · ${row.name}` }))
+        : (field.options ?? []).map((option) => ({ value: option as string | number, label: optionLabel(option) }));
+      const selected: Array<string | number> = Array.isArray(value) ? value : [];
+      if (!choices.length) return <p className="text-xs text-muted-foreground">Chưa có {specOf(field.module ?? "")?.noun ?? "lựa chọn"} nào. Tạo ở danh mục tương ứng trước.</p>;
+      return <div className="flex flex-wrap gap-1.5" data-testid={testId}>
+        {choices.map((choice) => {
+          const on = selected.includes(choice.value);
+          return <button key={choice.value} type="button" aria-pressed={on}
+            onClick={() => onChange(on ? selected.filter((item) => item !== choice.value) : [...selected, choice.value])}
+            className={`rounded-full border px-2.5 py-1 text-xs ${on ? "border-emerald-600 bg-emerald-50 font-semibold text-emerald-800" : "hover:bg-muted"}`}>{choice.label}</button>;
+        })}
+      </div>;
+    }
+    case "rows": {
+      const rows: Array<Record<string, any>> = Array.isArray(value) ? value : [];
+      const columns = field.columns ?? [];
+      const setRow = (index: number, key: string, next: any) => onChange(rows.map((row, at) => at === index ? { ...row, [key]: next } : row));
+      return <div className="space-y-2" data-testid={testId}>
+        {rows.map((row, index) => <div key={index} className="grid gap-2 rounded-lg border p-2 sm:grid-cols-[1fr_auto_100px_1fr_auto] sm:items-end">
+          {columns.map((column) => column.type === "boolean"
+            ? <div key={column.key} className="pb-2"><FieldInput field={column} value={row[column.key]} onChange={(next) => setRow(index, column.key, next)} lookups={lookups} /></div>
+            : <Field key={column.key} label={column.label} required={column.required}>
+              <FieldInput field={column} value={row[column.key]} onChange={(next) => setRow(index, column.key, next)} lookups={lookups} />
+            </Field>)}
+          <Button type="button" size="sm" variant="ghost" onClick={() => onChange(rows.filter((_, at) => at !== index))}>Xóa</Button>
+        </div>)}
+        <Button type="button" size="sm" variant="outline" onClick={() => onChange([...rows, { mandatory: true, quantity: 1 }])}><Plus className="mr-1 h-3.5 w-3.5" />Thêm dòng</Button>
+      </div>;
+    }
+    default: return <TextInput value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
+  }
+}
+
+function missingRequired(spec: ModuleSpec, attributes: Record<string, any>) {
+  const empty = (value: unknown) => value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length);
+  const missing = spec.fields.filter((field) => field.required && empty(attributes[field.key])).map((field) => field.label);
+  for (const field of spec.fields.filter((item) => item.type === "rows")) {
+    (attributes[field.key] ?? []).forEach((row: Record<string, unknown>, index: number) => {
+      (field.columns ?? []).filter((column) => column.required && empty(row[column.key]))
+        .forEach((column) => missing.push(`${field.label} dòng ${index + 1}: ${column.label}`));
+    });
+  }
+  return missing;
+}
+
+export function RecordForm({ spec, record, preset, lookups, open, onClose, onSaved }: {
+  spec: ModuleSpec; record: MasterRecord | null; preset?: { key: string; value: string }; lookups: Lookups;
+  open: boolean; onClose: () => void; onSaved: (record: MasterRecord) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [attributes, setAttributes] = useState<Record<string, any>>({});
+  const [tab, setTab] = useState(spec.tabs?.[0]?.key ?? "");
+  const action = useAction();
+  useEffect(() => {
+    if (!open) return;
+    setCode(record?.code ?? ""); setName(record?.name ?? "");
+    setAttributes(record ? { ...record.attributes } : preset ? { [preset.key]: preset.value } : {});
+    setTab(spec.tabs?.[0]?.key ?? "");
+    action.setError(""); action.setNotice("");
+  }, [open, record, preset?.key, preset?.value, spec]);
+  const visible = spec.fields.filter((field) => (!spec.tabs || field.tab === tab) && field.key !== preset?.key);
+  const save = async () => {
+    const missing = missingRequired(spec, attributes);
+    if (!code.trim() || !name.trim()) missing.unshift(!code.trim() ? (spec.codeLabel ?? "Mã") : (spec.nameLabel ?? "Tên"));
+    if (missing.length) { action.setError(`Còn thiếu: ${missing.join(", ")}.`); return; }
+    const saved = await action.run(() => record
+      ? api<MasterRecord>(`${BASE}/modules/${spec.module}/${record.id}`, { method: "PATCH", body: { name, attributes, expectedVersion: record.version } })
+      : api<MasterRecord>(`${BASE}/modules/${spec.module}`, { method: "POST", body: { code, name, attributes } }));
+    if (saved) onSaved(saved);
+  };
+  const tabIndex = spec.tabs?.findIndex((item) => item.key === tab) ?? -1;
+  return <Modal open={open} onClose={onClose} size={spec.tabs ? "xl" : "lg"}
+    title={record ? `Sửa ${spec.noun} ${record.code}` : `Tạo ${spec.noun}`}
+    description={record && spec.workflow && record.status !== "draft" ? "Lưu thay đổi sẽ tạo version nháp mới; cần duyệt và phát hành lại." : undefined}
+    footer={<div className="flex w-full flex-wrap items-center justify-between gap-2">
+      {spec.tabs ? <div className="flex gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={tabIndex <= 0} onClick={() => setTab(spec.tabs![tabIndex - 1].key)}>Tab trước</Button>
+        <Button type="button" variant="outline" size="sm" disabled={tabIndex >= spec.tabs.length - 1} onClick={() => setTab(spec.tabs![tabIndex + 1].key)}>Tab sau</Button>
+      </div> : <span />}
+      <div className="flex gap-2">
+        <Button type="button" variant="ghost" onClick={onClose}>Đóng</Button>
+        <Button type="button" onClick={() => void save()} disabled={action.busy} data-testid="button-master-save">{action.busy ? "Đang lưu…" : "Lưu"}</Button>
+      </div>
+    </div>}>
+    <div className="space-y-4">
+      {spec.tabs && <Tabs tabs={spec.tabs.map((item, index) => ({ key: item.key, label: `${String(index + 1).padStart(2, "0")}. ${item.label}` }))} value={tab} onChange={setTab} />}
+      {spec.tabs && <p className="text-xs text-muted-foreground">{spec.tabs.find((item) => item.key === tab)?.description}</p>}
+      {(!spec.tabs || tab === spec.tabs[0].key) && <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={spec.codeLabel ?? "Mã"} required hint={record ? "Mã không đổi được sau khi tạo." : "Chữ, số, dấu chấm, gạch ngang; tự viết hoa."}>
+          <TextInput value={code} disabled={Boolean(record)} onChange={(event) => setCode(event.target.value)} data-testid="input-master-code" />
+        </Field>
+        <Field label={spec.nameLabel ?? "Tên"} required><TextInput value={name} onChange={(event) => setName(event.target.value)} data-testid="input-master-name" /></Field>
+        {record && <Field label="Trạng thái / version"><p className="flex h-9 items-center gap-2 text-sm"><StatusPill status={record.status} /> v{record.version}</p></Field>}
+      </div>}
+      {spec.tabs && tab === "review" && <ReviewSummary spec={spec} attributes={attributes} />}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {visible.map((field) => field.type === "boolean"
+          ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} /></div>
+          : <Field key={field.key} label={field.label} required={field.required} hint={field.hint}
+            className={field.type === "textarea" || field.type === "rows" || field.type === "refs" || field.type === "multiselect" ? "sm:col-span-2" : ""}>
+            <FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} />
+          </Field>)}
+      </div>
+      <Feedback error={action.error} />
+    </div>
+  </Modal>;
+}
+
+/** "Review & Publish" tab: what is still empty in the other tabs. */
+function ReviewSummary({ spec, attributes }: { spec: ModuleSpec; attributes: Record<string, any> }) {
+  const empty = (value: unknown) => value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length);
+  return <div className="rounded-lg border p-3 text-sm">
+    <p className="font-semibold">Kiểm tra trước khi gửi duyệt</p>
+    <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+      {(spec.tabs ?? []).filter((item) => item.key !== "review" && item.key !== "basic").map((item) => {
+        const fields = spec.fields.filter((field) => field.tab === item.key);
+        const filled = fields.filter((field) => !empty(attributes[field.key])).length;
+        return <li key={item.key} className="flex items-center gap-2">
+          {filled === fields.length ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-amber-500" />}
+          {item.label}: {filled}/{fields.length} mục
+        </li>;
+      })}
+    </ul>
+    <p className="mt-2 text-xs text-muted-foreground">Sau khi lưu: Gửi duyệt → Duyệt → Phát hành (ở danh sách hoặc mục Approval & Publishing).</p>
+  </div>;
+}
+
+// ───────────── Workflow buttons ─────────────
+
+const NEXT_STEPS: Record<string, Array<{ to: string; label: string; icon: typeof Send }>> = {
+  draft: [{ to: "in_review", label: "Gửi duyệt", icon: Send }],
+  in_review: [{ to: "approved", label: "Duyệt", icon: CheckCircle2 }, { to: "draft", label: "Trả về", icon: RotateCcw }],
+  approved: [{ to: "published", label: "Phát hành", icon: Send }, { to: "draft", label: "Trả về", icon: RotateCcw }],
+  published: [{ to: "retired", label: "Ngừng phát hành", icon: XCircle }],
+  retired: [{ to: "draft", label: "Mở lại nháp", icon: RotateCcw }],
+};
+
+function StatusActions({ spec, record, onChanged }: { spec: ModuleSpec; record: MasterRecord; onChanged: () => void }) {
+  const action = useAction(onChanged);
+  const move = (to: string) => action.run(() => api(`${BASE}/modules/${spec.module}/${record.id}`, { method: "PATCH", body: { status: to, expectedVersion: record.version } }));
+  const steps = spec.workflow ? NEXT_STEPS[record.status] ?? []
+    : [{ to: record.status === "active" ? "inactive" : "active", label: record.status === "active" ? "Ngừng dùng" : "Dùng lại", icon: RotateCcw }];
+  return <span className="inline-flex flex-wrap gap-1">
+    {steps.map((step) => <Button key={step.to} type="button" size="sm" variant="outline" disabled={action.busy} onClick={() => void move(step.to)}
+      data-testid={`button-master-status-${record.id}-${step.to}`}><step.icon className="mr-1 h-3.5 w-3.5" />{step.label}</Button>)}
+    {action.error && <span className="text-xs text-destructive">{action.error}</span>}
+  </span>;
+}
+
+// ───────────── Views ─────────────
+
+function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
+  const { spec, preset } = view;
+  const [q, setQ] = useState("");
+  const [archived, setArchived] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("");
+  const { data, loading, error, reload } = useLoad<MasterRecord[]>(`${BASE}/modules/${spec.module}${archived ? "?archived=1" : ""}`);
+  const { lookups, reloadLookups } = useLookups([spec]);
+  const [editing, setEditing] = useState<MasterRecord | null>(null);
+  const [formOpen, setFormOpen] = useState(Boolean(view.create));
+  const [historyOf, setHistoryOf] = useState<MasterRecord | null>(null);
+  const action = useAction(reload);
+  const rows = useMemo(() => {
+    const needle = q.trim().toLocaleLowerCase("vi");
+    return (data ?? []).filter((row) => (!preset || row.attributes[preset.key] === preset.value)
+      && (!statusFilter || row.status === statusFilter)
+      && (!needle || `${row.code} ${row.name} ${spec.fields.map((field) => plainValue(field, row.attributes[field.key], lookups)).join(" ")}`.toLocaleLowerCase("vi").includes(needle)));
+  }, [data, preset, statusFilter, q, spec, lookups]);
+  const listFields = spec.fields.filter((field) => field.list && field.key !== preset?.key).slice(0, 5);
+  const columns: Array<Column<MasterRecord>> = [
+    { header: spec.codeLabel ?? "Mã", cell: (row) => <span className="font-mono text-xs font-semibold">{row.code}</span> },
+    { header: spec.nameLabel ?? "Tên", cell: (row) => <span className="font-semibold">{row.name}</span> },
+    ...listFields.map((field) => ({ header: field.label, cell: (row: MasterRecord) => displayValue(field, row.attributes[field.key], lookups) })),
+    { header: "Trạng thái", cell: (row) => <span className="whitespace-nowrap"><StatusPill status={row.status} /> <span className="text-[11px] text-muted-foreground">v{row.version}</span></span> },
+    { header: "", className: "text-right", cell: (row) => <span className="inline-flex flex-wrap justify-end gap-1">
+      {!archived && <StatusActions spec={spec} record={row} onChanged={reload} />}
+      {!archived && <Button type="button" size="sm" variant="outline" onClick={() => { setEditing(row); setFormOpen(true); }} data-testid={`button-master-edit-${row.id}`}><Pencil className="h-3.5 w-3.5" /></Button>}
+      <Button type="button" size="sm" variant="outline" title="Lịch sử" onClick={() => setHistoryOf(row)}><History className="h-3.5 w-3.5" /></Button>
+      <Button type="button" size="sm" variant="outline" title={archived ? "Khôi phục" : "Lưu trữ"} disabled={action.busy}
+        onClick={() => void action.run(() => api(`${BASE}/modules/${spec.module}/${row.id}/${archived ? "restore" : "archive"}`, { method: "POST" }), archived ? `Đã khôi phục ${row.code}.` : `Đã lưu trữ ${row.code}.`)}>
+        {archived ? <RotateCcw className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+      </Button>
+    </span> },
+  ];
+  const exportCsv = () => downloadCsv(`${spec.module}${preset ? `-${preset.value.toLowerCase()}` : ""}.csv`,
+    [spec.codeLabel ?? "Mã", spec.nameLabel ?? "Tên", ...spec.fields.map((field) => field.label), "Trạng thái", "Version", "Cập nhật"],
+    rows.map((row) => [row.code, row.name, ...spec.fields.map((field) => plainValue(field, row.attributes[field.key], lookups)), STATUS_LABELS[row.status] ?? row.status, row.version, fmtDate(row.updatedAt)]));
+  return <div className="space-y-4" data-testid={`master-list-${spec.module}`}>
+    {view.intro && <Hint>{view.intro}</Hint>}
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative min-w-[220px] flex-1">
+        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+        <TextInput className="pl-9" placeholder="Tìm theo mã, tên, nội dung…" value={q} onChange={(event) => setQ(event.target.value)} data-testid="input-master-search" />
+      </div>
+      <SelectInput className="w-44" value={statusFilter} onChange={setStatusFilter} placeholder="Mọi trạng thái" ariaLabel="Trạng thái"
+        options={(spec.workflow ? ["draft", "in_review", "approved", "published", "retired"] : ["active", "inactive"]).map((status) => ({ value: status, label: STATUS_LABELS[status] }))} />
+      <Check label="Đã lưu trữ" checked={archived} onChange={setArchived} />
+      <Button type="button" variant="outline" onClick={exportCsv} disabled={!rows.length}>Xuất CSV</Button>
+      <Button type="button" onClick={() => { setEditing(null); setFormOpen(true); }} data-testid="button-master-create"><Plus className="mr-1 h-4 w-4" />Tạo {spec.noun}</Button>
+    </div>
+    <Feedback error={action.error} notice={action.notice} />
+    <LoadState loading={loading} error={error} onRetry={reload} />
+    <DataTable columns={columns} rows={rows} rowKey={(row) => row.id} loading={loading} minWidth={760} testId="table-master-records"
+      empty={archived ? "Không có bản ghi lưu trữ." : `Chưa có ${spec.noun} nào. Bấm "Tạo ${spec.noun}" để thêm.`} />
+    <p className="text-xs text-muted-foreground">{rows.length} bản ghi</p>
+    <RecordForm spec={spec} record={editing} preset={preset} lookups={lookups} open={formOpen} onClose={() => setFormOpen(false)}
+      onSaved={(saved) => { setFormOpen(false); action.setNotice(`Đã lưu ${saved.code} (v${saved.version}).`); reload(); reloadLookups(); }} />
+    <HistoryModal spec={spec} record={historyOf} onClose={() => setHistoryOf(null)} lookups={lookups} />
+  </div>;
+}
+
+function HistoryModal({ spec, record, onClose, lookups }: { spec: ModuleSpec; record: MasterRecord | null; onClose: () => void; lookups: Lookups }) {
+  const { data, loading, error } = useLoad<{ record: MasterRecord; history: HistoryRow[] }>(record ? `${BASE}/modules/${spec.module}/${record.id}` : null);
+  return <Modal open={Boolean(record)} onClose={onClose} size="lg" title={`Lịch sử ${record?.code ?? ""}`}>
+    <LoadState loading={loading} error={error} />
+    <ol className="space-y-2">
+      {(data?.history ?? []).map((row) => <li key={row.id} className="rounded-lg border p-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold">v{row.version} · {ACTION_LABELS[row.action] ?? row.action}</span>
+          <span className="text-xs text-muted-foreground">{fmtDate(row.createdAt)}{row.actorUserId ? ` · người dùng #${row.actorUserId}` : ""}</span>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">{row.snapshot.name} · {STATUS_LABELS[row.snapshot.status] ?? row.snapshot.status}</p>
+        <details className="mt-1 text-xs"><summary className="cursor-pointer text-muted-foreground">Nội dung version này</summary>
+          <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+            {spec.fields.map((field) => <div key={field.key} className="flex gap-2"><dt className="text-muted-foreground">{field.label}:</dt><dd>{displayValue(field, row.snapshot.attributes?.[field.key], lookups)}</dd></div>)}
+          </dl>
+        </details>
+      </li>)}
+    </ol>
+  </Modal>;
+}
+
+function HistoryView({ spec }: { spec: ModuleSpec }) {
+  const { data, loading, error, reload } = useLoad<HistoryRow[]>(`${BASE}/modules/${spec.module}/history?limit=300`);
+  return <Panel title={`Lịch sử version · ${spec.noun}`} description="Mỗi lần tạo, sửa, đổi trạng thái hay lưu trữ đều tạo một version.">
+    <LoadState loading={loading} error={error} onRetry={reload} />
+    <DataTable rows={data ?? []} rowKey={(row) => row.id} loading={loading} minWidth={720} empty="Chưa có thay đổi nào."
+      columns={[
+        { header: "Thời điểm", cell: (row) => fmtDate(row.createdAt) },
+        { header: spec.codeLabel ?? "Mã", cell: (row) => <span className="font-mono text-xs">{row.snapshot.code}</span> },
+        { header: spec.nameLabel ?? "Tên", cell: (row) => row.snapshot.name },
+        { header: "Version", cell: (row) => `v${row.version}` },
+        { header: "Thao tác", cell: (row) => ACTION_LABELS[row.action] ?? row.action },
+        { header: "Trạng thái", cell: (row) => <StatusPill status={String(row.snapshot.status)} /> },
+        { header: "Người thực hiện", cell: (row) => row.actorUserId ? `#${row.actorUserId}` : "—" },
+      ]} />
+    <p className="mt-2 text-xs text-muted-foreground">{data?.length ?? 0} thay đổi gần nhất</p>
+  </Panel>;
+}
+
+function ApprovalView({ spec }: { spec: ModuleSpec }) {
+  const { data, loading, error, reload } = useLoad<MasterRecord[]>(`${BASE}/modules/${spec.module}`);
+  const [tab, setTab] = useState("in_review");
+  const rows = (data ?? []).filter((row) => row.status === tab);
+  const count = (status: string) => (data ?? []).filter((row) => row.status === status).length;
+  return <div className="space-y-4">
+    <Hint>Quy trình: Nháp → Gửi duyệt → Duyệt → Phát hành. Sửa một model đã phát hành sẽ tạo version nháp mới.</Hint>
+    <Tabs tabs={["in_review", "approved", "published", "draft", "retired"].map((status) => ({ key: status, label: STATUS_LABELS[status], count: status === "in_review" || status === "approved" ? count(status) : null }))} value={tab} onChange={setTab} />
+    <LoadState loading={loading} error={error} onRetry={reload} />
+    <DataTable rows={rows} rowKey={(row) => row.id} loading={loading} minWidth={720} empty="Không có model nào ở trạng thái này."
+      columns={[
+        { header: spec.codeLabel ?? "Mã", cell: (row) => <span className="font-mono text-xs font-semibold">{row.code}</span> },
+        { header: spec.nameLabel ?? "Tên", cell: (row) => row.name },
+        { header: "Version", cell: (row) => `v${row.version}` },
+        { header: "Cập nhật", cell: (row) => fmtDate(row.updatedAt) },
+        { header: "", className: "text-right", cell: (row) => <StatusActions spec={spec} record={row} onChanged={reload} /> },
+      ]} />
+  </div>;
+}
+
+function DetailView({ spec }: { spec: ModuleSpec }) {
+  const [id, setId] = useQueryParam("id");
+  const { data: rows } = useLoad<MasterRecord[]>(`${BASE}/modules/${spec.module}`);
+  const { lookups } = useLookups([spec]);
+  const record = rows?.find((row) => row.id === Number(id)) ?? null;
+  useEffect(() => { if (!id && rows?.length) setId(String(rows[0].id)); }, [id, rows, setId]);
+  const groups = spec.tabs ? spec.tabs.map((tab) => ({ title: tab.label, fields: spec.fields.filter((field) => field.tab === tab.key) })) : [{ title: "Thông tin", fields: spec.fields }];
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center gap-2">
+      <SelectInput className="max-w-md" value={id} onChange={setId} placeholder={rows?.length ? `— Chọn ${spec.noun} —` : `Chưa có ${spec.noun} nào`} ariaLabel={spec.noun}
+        options={(rows ?? []).map((row) => ({ value: row.id, label: `${row.code} · ${row.name}` }))} testId="select-master-detail" />
+    </div>
+    {record && <>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
+        <div className="min-w-0 flex-1"><p className="font-mono text-xs text-muted-foreground">{record.code}</p><p className="text-lg font-black">{record.name}</p></div>
+        <StatusPill status={record.status} /><span className="text-xs text-muted-foreground">v{record.version} · cập nhật {fmtDate(record.updatedAt)}</span>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {groups.filter((group) => group.fields.length).map((group) => <Panel key={group.title} title={group.title}>
+          <dl className="space-y-1.5 text-sm">
+            {group.fields.map((field) => <div key={field.key} className="grid grid-cols-[150px_1fr] gap-2">
+              <dt className="text-muted-foreground">{field.label}</dt>
+              <dd className="whitespace-pre-wrap">{field.type === "rows"
+                ? <RowsTable field={field} rows={record.attributes[field.key]} lookups={lookups} />
+                : displayValue(field, record.attributes[field.key], lookups)}</dd>
+            </div>)}
+          </dl>
+        </Panel>)}
+        {(spec.backrefs ?? []).map((backref) => {
+          const target = specOf(backref.module);
+          const linked = (lookups.records[backref.module] ?? []).filter((row) => Number(row.attributes[backref.field]) === record.id && !row.archivedAt);
+          const lotField = target?.fields.find((field) => field.type === "lot");
+          return <Panel key={backref.module} title={`${backref.title} (${linked.length})`}>
+            {linked.length ? <ul className="space-y-1 text-sm">{linked.map((row) => <li key={row.id} className="flex justify-between gap-2">
+              <span><span className="font-mono text-xs">{row.code}</span> · {row.name}</span>
+              {lotField && <span className="text-muted-foreground">{displayValue(lotField, row.attributes[lotField.key], lookups)}</span>}
+            </li>)}</ul> : <p className="text-sm text-muted-foreground">Chưa có.</p>}
+          </Panel>;
+        })}
+      </div>
+    </>}
+  </div>;
+}
+
+function RowsTable({ field, rows, lookups }: { field: FieldSpec; rows: unknown; lookups: Lookups }) {
+  const list = Array.isArray(rows) ? rows as Array<Record<string, unknown>> : [];
+  if (!list.length) return <span className="text-muted-foreground">—</span>;
+  return <table className="w-full text-xs"><tbody>{list.map((row, index) => <tr key={index} className="border-b last:border-0">
+    {(field.columns ?? []).map((column) => <td key={column.key} className="py-1 pr-2">{column.type === "boolean" ? (row[column.key] ? "Bắt buộc" : "Tùy chọn") : displayValue(column, row[column.key], lookups)}</td>)}
+  </tr>)}</tbody></table>;
+}
+
+function DashboardView({ view }: { view: Extract<ModuleView, { kind: "dashboard" }> }) {
+  const { data, loading, error, reload } = useLoad<Array<{ moduleKey: string; status: string; total: number }>>(`${BASE}/summary`);
+  const main = useLoad<MasterRecord[]>(`${BASE}/modules/${view.spec.module}`);
+  const { lookups } = useLookups([view.spec]);
+  const total = (module: string, status?: string) => (data ?? []).filter((row) => row.moduleKey === module && (!status || row.status === status)).reduce((sum, row) => sum + row.total, 0);
+  const listSlug = Object.entries(MODULE_VIEWS).find(([, item]) => item.kind === "list" && item.spec.module === view.spec.module && !item.preset && !item.create)?.[0];
+  const breakdownField = view.spec.fields.find((field) => field.type === "province") ?? view.spec.fields.find((field) => field.type === "ref" && field.list);
+  const breakdown = useMemo(() => {
+    if (!breakdownField) return [];
+    const counts = new globalThis.Map<string, number>();
+    for (const row of main.data ?? []) {
+      const key = plainValue(breakdownField, row.attributes[breakdownField.key], lookups) || "—";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [main.data, breakdownField, lookups]);
+  return <div className="space-y-4">
+    <LoadState loading={loading} error={error} onRetry={reload} />
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {view.spec.workflow
+        ? ["draft", "in_review", "approved", "published"].map((status) => <Stat key={status} label={`${view.spec.noun} · ${STATUS_LABELS[status]}`} value={total(view.spec.module, status)}
+          tone={status === "published" ? "good" : status === "in_review" ? "warn" : undefined} />)
+        : view.modules.map((spec) => <Stat key={spec.module} label={`Số ${spec.noun}`} value={total(spec.module)} hint={`${total(spec.module, "active")} đang dùng`} />)}
+    </div>
+    {view.spec.workflow && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {view.modules.filter((spec) => spec.module !== view.spec.module).map((spec) => <Stat key={spec.module} label={`Số ${spec.noun}`} value={total(spec.module)} />)}
+    </div>}
+    {breakdownField && <Panel title={`${view.spec.noun} theo ${breakdownField.label.toLowerCase()}`}>
+      {breakdown.length ? <ul className="grid gap-1.5 sm:grid-cols-2">{breakdown.map(([label, count]) => <li key={label} className="flex items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="h-2 rounded-full bg-emerald-500" style={{ width: `${Math.max(8, (count / Math.max(...breakdown.map((item) => item[1]))) * 120)}px` }} />
+        <span className="w-8 text-right font-semibold tabular-nums">{count}</span>
+      </li>)}</ul> : <p className="text-sm text-muted-foreground">Chưa có dữ liệu.</p>}
+    </Panel>}
+    {listSlug && <Link href={`${SUPER_ADMIN_MODULE_PATH}?page=${listSlug}`} className="inline-block text-sm font-semibold text-emerald-700 hover:underline">Mở danh sách {view.spec.noun} →</Link>}
+  </div>;
+}
+
+export function MasterModuleView({ view }: { view: ModuleView }) {
+  switch (view.kind) {
+    case "list": return <ListView key={`${view.spec.module}-${view.preset?.value ?? ""}-${view.create ? 1 : 0}`} view={view} />;
+    case "history": return <HistoryView spec={view.spec} />;
+    case "approval": return <ApprovalView spec={view.spec} />;
+    case "detail": return <DetailView spec={view.spec} />;
+    case "dashboard": return <DashboardView view={view} />;
+  }
+}
