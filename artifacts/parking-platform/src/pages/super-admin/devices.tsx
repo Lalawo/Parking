@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link } from "wouter";
+import { useCreateFromUrl } from "./use-create-from-url";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getListDevicesQueryKey,
@@ -527,11 +528,12 @@ export default function SuperAdminDevices() {
     });
   }, [devices, search, statusFilter, typeFilter]);
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setMutationError(null);
     setEditingDevice(null);
     setDialogOpen(true);
-  };
+  }, []);
+  useCreateFromUrl(openCreate);
 
   const openEdit = (device: Device) => {
     setMutationError(null);

@@ -36,6 +36,8 @@ export type ModuleSpec = {
   backrefs?: Array<{ module: string; field: string; title: string }>;
   /** Reviewed, versioned and published (Parking Model). */
   workflow?: boolean;
+  /** A case worked to an outcome: Mở → Đang xử lý → Đã xử lý / Từ chối → Đóng. The server lists these modules too. */
+  case?: boolean;
 };
 
 /** A menu entry's view of a module. `preset` fixes one attribute (e.g. the pricing type of "Hourly Pricing"). */
@@ -45,6 +47,8 @@ export type ModuleView =
   | { kind: "history"; spec: ModuleSpec }
   | { kind: "approval"; spec: ModuleSpec }
   | { kind: "dashboard"; spec: ModuleSpec; modules: ModuleSpec[] };
+
+import { PROVINCES } from "@/lib/provinces";
 
 const DEVICE_CATEGORIES = ["Camera", "ANPR engine", "Barrier", "Controller", "Gateway", "Edge computer", "Card reader", "QR / barcode scanner", "Display / LED", "Loop sensor", "Khác"];
 const POSITIONS = ["Làn vào", "Làn ra", "Làn vào/ra", "Quầy", "Phòng máy", "Khu vực đỗ"];
@@ -372,6 +376,177 @@ const list = (spec: ModuleSpec, extra: Partial<Extract<ModuleView, { kind: "list
 const preset = (spec: ModuleSpec, key: string, value: string) => list(spec, { preset: { key, value } });
 
 /** Menu entry slug (?page=) → what it opens. Entries not listed keep the "being built" page. */
+// ───────────── Batch 3: territory, customers, cases, device ownership, backup ─────────────
+
+export const TERRITORY: ModuleSpec = {
+  module: "territory", noun: "địa bàn", codeLabel: "Mã địa bàn", nameLabel: "Tên địa bàn",
+  fields: [
+    { key: "region", label: "Vùng", type: "select", options: ["Miền Bắc", "Miền Trung", "Tây Nguyên", "Miền Nam"], required: true, list: true },
+    { key: "provinces", label: "Tỉnh / thành thuộc địa bàn", type: "multiselect", options: [...PROVINCES], required: true, list: true },
+    { key: "managerName", label: "Người phụ trách", type: "text", required: true, list: true },
+    { key: "managerEmail", label: "Email người phụ trách", type: "email" },
+    { key: "managerPhone", label: "Điện thoại", type: "phone" },
+    { key: "targetLots", label: "Chỉ tiêu số bãi", type: "number" },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
+export const CUSTOMER: ModuleSpec = {
+  module: "customer", noun: "khách hàng", codeLabel: "Mã khách hàng", nameLabel: "Tên khách hàng / doanh nghiệp",
+  fields: [
+    { key: "customerType", label: "Loại khách hàng", type: "select", options: ["INDIVIDUAL", "BUSINESS"], required: true, list: true },
+    { key: "phone", label: "Điện thoại", type: "phone", required: true, list: true },
+    { key: "email", label: "Email", type: "email" },
+    { key: "idNumber", label: "CCCD / Mã số thuế", type: "text" },
+    { key: "contactPerson", label: "Người liên hệ (doanh nghiệp)", type: "text" },
+    { key: "address", label: "Địa chỉ", type: "text" },
+    { key: "province", label: "Tỉnh / thành", type: "province", list: true },
+    { key: "partnerId", label: "Đối tác quản lý", type: "partner" },
+    { key: "lotId", label: "Bãi xe chính", type: "lot", list: true },
+    { key: "plates", label: "Biển số xe", type: "textarea", hint: "Mỗi dòng một biển số.", list: true },
+    { key: "vehicleCount", label: "Số xe đăng ký", type: "number" },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
+export const VIOLATION: ModuleSpec = {
+  module: "violation", noun: "vi phạm", codeLabel: "Mã vi phạm", nameLabel: "Mô tả ngắn", case: true,
+  fields: [
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "plateNumber", label: "Biển số", type: "text", required: true, list: true },
+    { key: "violationType", label: "Loại vi phạm", type: "select", required: true, list: true,
+      options: ["Đỗ sai vị trí", "Quá giờ cho phép", "Chiếm chỗ ưu tiên", "Đi ngược chiều", "Không thanh toán", "Gây hư hỏng", "Khác"] },
+    { key: "occurredAt", label: "Ngày xảy ra", type: "date", required: true, list: true },
+    { key: "fine", label: "Phí phạt", type: "money", list: true },
+    { key: "evidence", label: "Bằng chứng (ảnh, camera, mô tả)", type: "textarea" },
+    { key: "handledBy", label: "Người xử lý", type: "text" },
+    { key: "resolution", label: "Kết quả xử lý", type: "textarea" },
+  ],
+};
+
+export const MANUAL_GATE: ModuleSpec = {
+  module: "manual-gate-event", noun: "lượt mở cổng thủ công", codeLabel: "Mã lượt", nameLabel: "Diễn giải", case: true,
+  fields: [
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "laneName", label: "Làn", type: "text", required: true, list: true },
+    { key: "direction", label: "Chiều", type: "select", options: ["Vào", "Ra"], required: true, list: true },
+    { key: "plateNumber", label: "Biển số", type: "text", list: true },
+    { key: "reason", label: "Lý do", type: "select", required: true, list: true,
+      options: ["Camera không nhận biển", "Thẻ / vé lỗi", "Mất điện / mất mạng", "Xe ưu tiên, cứu hỏa, cứu thương", "Sự cố barie", "Khác"] },
+    { key: "occurredAt", label: "Ngày", type: "date", required: true, list: true },
+    { key: "operator", label: "Nhân viên mở cổng", type: "text", required: true },
+    { key: "collectedFee", label: "Phí đã thu", type: "money" },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
+export const SESSION_EXCEPTION: ModuleSpec = {
+  module: "session-exception", noun: "ngoại lệ phiên", codeLabel: "Mã ngoại lệ", nameLabel: "Mô tả ngắn", case: true,
+  fields: [
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "sessionRef", label: "Mã phiên / vé", type: "text", list: true },
+    { key: "plateNumber", label: "Biển số", type: "text", list: true },
+    { key: "exceptionType", label: "Loại ngoại lệ", type: "select", required: true, list: true,
+      options: ["Có vào, không có ra", "Có ra, không có vào", "Sai biển số", "Phí bất thường", "Trùng phiên", "Khác"] },
+    { key: "detectedAt", label: "Ngày phát hiện", type: "date", required: true, list: true },
+    { key: "amountAdjust", label: "Số tiền điều chỉnh", type: "money" },
+    { key: "resolution", label: "Cách xử lý", type: "textarea" },
+  ],
+};
+
+export const DEVICE_WARRANTY: ModuleSpec = {
+  module: "device-warranty", noun: "hồ sơ sở hữu thiết bị", codeLabel: "Số serial", nameLabel: "Tên thiết bị",
+  fields: [
+    { key: "deviceCategory", label: "Nhóm thiết bị", type: "select", options: DEVICE_CATEGORIES, required: true, list: true },
+    { key: "brandId", label: "Hãng", type: "ref", module: "device-brand" },
+    { key: "ownerType", label: "Chủ sở hữu", type: "select", options: ["Nền tảng ParkOS", "Đối tác", "Thuê / leasing", "Chủ đầu tư tòa nhà"], required: true, list: true },
+    { key: "partnerId", label: "Đối tác", type: "partner", list: true },
+    { key: "lotId", label: "Đang lắp tại bãi", type: "lot", list: true },
+    { key: "vendor", label: "Nhà cung cấp", type: "text" },
+    { key: "contractNo", label: "Số hợp đồng / hóa đơn", type: "text" },
+    { key: "purchaseDate", label: "Ngày mua", type: "date" },
+    { key: "warrantyUntil", label: "Bảo hành đến", type: "date", list: true },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
+export const DEVICE_TRANSFER: ModuleSpec = {
+  module: "device-transfer", noun: "phiếu điều chuyển", codeLabel: "Mã phiếu", nameLabel: "Diễn giải", case: true,
+  fields: [
+    { key: "deviceSerial", label: "Số serial thiết bị", type: "text", required: true, list: true },
+    { key: "deviceCategory", label: "Nhóm thiết bị", type: "select", options: DEVICE_CATEGORIES, list: true },
+    { key: "fromLotId", label: "Từ bãi", type: "lot", list: true },
+    { key: "toLotId", label: "Đến bãi", type: "lot", required: true, list: true },
+    { key: "reason", label: "Lý do", type: "select", required: true,
+      options: ["Thay thế thiết bị hỏng", "Mở rộng bãi", "Thu hồi về kho", "Điều chuyển theo hợp đồng", "Khác"] },
+    { key: "transferDate", label: "Ngày điều chuyển", type: "date", list: true },
+    { key: "handledBy", label: "Kỹ thuật phụ trách", type: "text" },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
+export const RECONCILIATION: ModuleSpec = {
+  module: "reconciliation", noun: "kỳ đối soát", codeLabel: "Mã đối soát", nameLabel: "Diễn giải", case: true,
+  fields: [
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "method", label: "Kênh thanh toán", type: "select", options: ["Tiền mặt", "QR", "Thẻ ngân hàng", "Ví điện tử", "Chuyển khoản", "Tất cả"], required: true, list: true },
+    { key: "periodFrom", label: "Từ ngày", type: "date", required: true, list: true },
+    { key: "periodTo", label: "Đến ngày", type: "date", required: true },
+    { key: "systemAmount", label: "Số tiền theo hệ thống", type: "money", required: true, list: true },
+    { key: "actualAmount", label: "Số tiền thực nhận", type: "money", required: true, list: true },
+    { key: "difference", label: "Chênh lệch", type: "money", hint: "Thực nhận trừ hệ thống.", list: true },
+    { key: "note", label: "Giải trình chênh lệch", type: "textarea" },
+  ],
+};
+
+export const PARTNER_SETTLEMENT: ModuleSpec = {
+  module: "partner-settlement", noun: "kỳ quyết toán", codeLabel: "Mã quyết toán", nameLabel: "Diễn giải", case: true,
+  fields: [
+    { key: "partnerId", label: "Đối tác", type: "partner", required: true, list: true },
+    { key: "periodFrom", label: "Từ ngày", type: "date", required: true, list: true },
+    { key: "periodTo", label: "Đến ngày", type: "date", required: true },
+    { key: "grossRevenue", label: "Doanh thu gộp", type: "money", required: true, list: true },
+    { key: "commissionRate", label: "Tỷ lệ hoa hồng", type: "percent" },
+    { key: "platformFee", label: "Phí nền tảng", type: "money", list: true },
+    { key: "payable", label: "Số phải trả đối tác", type: "money", required: true, list: true },
+    { key: "dueDate", label: "Hạn thanh toán", type: "date" },
+    { key: "paymentRef", label: "Mã chứng từ chi", type: "text" },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
+export const SITE_COMMISSIONING: ModuleSpec = {
+  module: "site-commissioning", noun: "hồ sơ nghiệm thu", codeLabel: "Mã nghiệm thu", nameLabel: "Diễn giải", case: true,
+  fields: [
+    { key: "siteId", label: "Site", type: "ref", module: "site", required: true, list: true },
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "plannedDate", label: "Ngày nghiệm thu dự kiến", type: "date", list: true },
+    { key: "ownerName", label: "Người phụ trách triển khai", type: "text", required: true, list: true },
+    { key: "devicesInstalled", label: "Đã lắp đủ thiết bị", type: "boolean" },
+    { key: "lanesTested", label: "Đã chạy thử từng làn vào / ra", type: "boolean" },
+    { key: "anprTested", label: "Đã kiểm tra nhận diện biển số", type: "boolean" },
+    { key: "paymentTested", label: "Đã thử thanh toán (tiền mặt, QR)", type: "boolean" },
+    { key: "syncTested", label: "Đã kiểm tra đồng bộ Local Core ↔ Cloud", type: "boolean" },
+    { key: "staffTrained", label: "Đã đào tạo nhân viên bãi", type: "boolean" },
+    { key: "acceptanceSigned", label: "Đã ký biên bản nghiệm thu", type: "boolean", list: true },
+    { key: "note", label: "Tồn đọng / ghi chú", type: "textarea" },
+  ],
+};
+
+export const BACKUP_POLICY: ModuleSpec = {
+  module: "backup-policy", noun: "chính sách sao lưu", codeLabel: "Mã chính sách", nameLabel: "Tên chính sách",
+  fields: [
+    { key: "scope", label: "Phạm vi dữ liệu", type: "select", required: true, list: true,
+      options: ["Cơ sở dữ liệu trung tâm", "Local Core tại bãi", "Ảnh ANPR / camera", "Nhật ký hệ thống", "Cấu hình thiết bị"] },
+    { key: "schedule", label: "Tần suất", type: "select", options: ["Mỗi giờ", "Hằng ngày", "Hằng tuần", "Hằng tháng"], required: true, list: true },
+    { key: "runAt", label: "Giờ chạy", type: "time" },
+    { key: "retentionDays", label: "Giữ bản sao (ngày)", type: "number", required: true, list: true },
+    { key: "target", label: "Nơi lưu", type: "select", options: ["Lưu trữ đám mây", "Máy chủ dự phòng", "NAS tại bãi"], list: true },
+    { key: "encrypted", label: "Mã hóa bản sao", type: "boolean", list: true },
+    { key: "note", label: "Ghi chú", type: "textarea" },
+  ],
+};
+
 export const MODULE_VIEWS: Record<string, ModuleView> = {
   // 04 · Site & Parking Lot
   "site-dashboard": { kind: "dashboard", spec: SITE, modules: [SITE, SITE_LOT_ASSIGNMENT] },
@@ -457,4 +632,20 @@ export const MODULE_VIEWS: Record<string, ModuleView> = {
   "gateway-profiles": preset(DEVICE_PROFILE, "profileType", "GATEWAY"),
   "edge-profiles": preset(DEVICE_PROFILE, "profileType", "EDGE"),
   "configuration-version-management": { kind: "history", spec: DEVICE_PROFILE },
+  // Batch 3
+  "territory-management": list(TERRITORY),
+  "customer-dashboard": { kind: "dashboard", spec: CUSTOMER, modules: [CUSTOMER] },
+  "individual-customer": preset(CUSTOMER, "customerType", "INDIVIDUAL"),
+  "business-customer": preset(CUSTOMER, "customerType", "BUSINESS"),
+  "customer-360": { kind: "detail", spec: CUSTOMER },
+  "manual-entry-exit": list(MANUAL_GATE, { intro: "Ghi lại mỗi lần mở barie thủ công: làn, chiều, lý do, người mở. Đóng hồ sơ sau khi đã đối chiếu phí và hình ảnh." }),
+  "violation-management": list(VIOLATION),
+  "parking-session-exception-management": list(SESSION_EXCEPTION, { intro: "Phiên gửi xe bất thường cần xử lý tay. Điều chỉnh tiền thực hiện ở Refund Management." }),
+  "device-ownership-warranty": list(DEVICE_WARRANTY),
+  "device-transfer-reassignment": list(DEVICE_TRANSFER, { intro: "Lập phiếu điều chuyển, xử lý, rồi cập nhật bãi của thiết bị ở Device Inventory List." }),
+  "reconciliation": list(RECONCILIATION, { intro: "Đối chiếu tiền theo hệ thống với tiền thực nhận theo bãi, kênh và kỳ. Chênh lệch cần giải trình trước khi đóng." }),
+  "partner-settlement": list(PARTNER_SETTLEMENT),
+  "finance-partner-settlement": list(PARTNER_SETTLEMENT),
+  "site-deployment-commissioning": list(SITE_COMMISSIONING, { intro: "Bước 7: chạy thử và nghiệm thu. Đánh dấu từng hạng mục, đóng hồ sơ khi đã ký biên bản." }),
+  "backup-data-synchronization": list(BACKUP_POLICY, { intro: "Chính sách sao lưu theo phạm vi dữ liệu. Tình trạng đồng bộ Local Core xem ở Synchronization Dashboard." }),
 };

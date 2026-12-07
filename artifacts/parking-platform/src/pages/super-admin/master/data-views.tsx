@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api, DataTable, downloadCsv, Hint, LoadState, Panel, SelectInput, Stat, TextInput, useQueryParam } from "@/pages/cards/shared";
 import { PROVINCES } from "@/lib/provinces";
+import { PORTAL_NAV_GROUPS, PORTAL_ROUTE_ACCESS } from "@/store/portal-routes";
 
 /**
  * Read views for Super Admin menu entries whose data already exists elsewhere on the platform (parking lots,
@@ -45,7 +46,7 @@ const LABELS: Record<string, string> = {
   online: "Trực tuyến", offline: "Mất kết nối", error: "Lỗi", maintenance: "Bảo trì", inactive: "Ngừng", suspended: "Tạm ngừng", rejected: "Từ chối",
   lpr_camera: "Camera ANPR", barrier: "Barie", ticket_machine: "Máy phát vé", qr_scanner: "Đầu đọc QR", sensor: "Cảm biến",
   entry: "Vào", exit: "Ra", open: "Đang mở", acknowledged: "Đã nhận", resolved: "Đã xử lý", critical: "Nghiêm trọng", high: "Cao", medium: "Trung bình", low: "Thấp",
-  info: "Thông tin", warning: "Cảnh báo", warn: "Cảnh báo",
+  info: "Thông tin", warning: "Cảnh báo", warn: "Cảnh báo", approved: "Đã duyệt", lost: "Mất vé / thẻ", damaged: "Vé / thẻ hỏng",
 };
 const label = (value: unknown) => value === null || value === undefined || value === "" ? "—" : LABELS[String(value)] ?? String(value);
 const TONE: Record<string, string> = {
@@ -225,6 +226,43 @@ function KeyValues({ entries }: { entries: Array<[string, ReactNode]> }) {
 }
 
 // ───────────── slug → view ─────────────
+
+// Permissions: the portal's own route access map, so the matrix shows exactly what is enforced on page entry.
+const ROLE_COLUMNS: Array<{ role: string; label: string }> = [
+  { role: "super_admin", label: "Super Admin" }, { role: "partner_admin", label: "Đối tác" }, { role: "lot_admin", label: "Site Admin" },
+  { role: "technical_admin", label: "Kỹ thuật" }, { role: "staff", label: "Nhân viên" }, { role: "support_noc", label: "NOC" },
+  { role: "individual_customer", label: "KH cá nhân" }, { role: "business_customer_admin", label: "KH doanh nghiệp" },
+];
+const PAGE_NAMES: Record<string, string> = (() => {
+  const names: Record<string, string> = {};
+  for (const groups of Object.values(PORTAL_NAV_GROUPS)) for (const navGroup of groups) for (const item of navGroup.items) {
+    if (item.path && !item.query && !names[item.path]) names[item.path] = item.name;
+  }
+  return names;
+})();
+const ACCESS_ROWS: Row[] = Object.entries(PORTAL_ROUTE_ACCESS as Record<string, readonly string[]>).map(([path, roles]) => ({
+  id: path, path, page: PAGE_NAMES[path] ?? path, portal: path.split("/")[1] ?? "", roles: [...roles],
+}));
+const roleCol = (role: string, title: string): Col => c(title, (row) => row.roles.includes(role) ? <span className="font-bold text-emerald-700">✓</span> : <span className="text-muted-foreground">·</span>,
+  (row) => row.roles.includes(role) ? "x" : "");
+const rbac = (roles: typeof ROLE_COLUMNS, filter: (row: Row) => boolean, extra: Partial<DataViewSpec> = {}): DataViewSpec => ({
+  sources: {}, rows: () => ACCESS_ROWS.filter(filter),
+  columns: [text("Trang", "page"), c("Đường dẫn", (row) => <span className="font-mono text-[11px]">{row.path}</span>, (row) => row.path), ...roles.map((role) => roleCol(role.role, role.label))],
+  stats: (rows) => roles.slice(0, 4).map((role) => ({ label: `${role.label} vào được`, value: rows.filter((row) => row.roles.includes(role.role)).length, hint: `trên ${rows.length} trang` })),
+  ...extra,
+});
+
+const lostCases: DataViewSpec = {
+  sources: { cases: "/platform-admin/master-data/lost-damaged-cases" }, rows: (data) => arr(data.cases),
+  columns: [at("Mở lúc", "createdAt"), text("Bãi xe", "lotName"), text("Biển số", "plateNumber"), status("Loại", "type"), text("Lý do", "reason"),
+    status("Trạng thái", "status"), text("Kết quả duyệt", "reviewReason"), at("Duyệt lúc", "reviewedAt")],
+  stats: (rows) => [{ label: "Hồ sơ", value: rows.length }, { label: "Chờ duyệt", value: rows.filter((row) => row.status === "pending").length, tone: "warn" },
+    { label: "Quá 24 giờ chưa duyệt", value: rows.filter((row) => row.status === "pending" && hoursSince(row.createdAt) > 24).length, tone: "bad" },
+    { label: "Đã duyệt", value: rows.filter((row) => row.status === "approved").length, tone: "good" }],
+  breakdowns: [{ title: "Theo bãi", key: (row) => row.lotName ?? "—" }, { title: "Theo loại", key: (row) => label(row.type) }],
+  note: "Site Admin mở và duyệt hồ sơ mất / hỏng vé tại bãi của mình. Trang này cho nền tảng theo dõi mọi bãi, nhất là hồ sơ chờ lâu. Mức phí mất vé đặt ở Lost Ticket / Card Rules.",
+  links: [{ href: "/super-admin/module?page=lost-ticket-card-rules", label: "Lost Ticket / Card Rules" }, { href: "/super-admin/cards/lifecycle", label: "Vòng đời thẻ" }],
+};
 
 export const DATA_VIEWS: Record<string, DataViewSpec> = {
   // 01 · Dashboard
@@ -456,6 +494,17 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
   "operational-reports": sessions(() => true, { breakdowns: [{ title: "Lượt theo ngày", key: (row) => dayKey(row.entryTime) }, { title: "Lượt theo bãi", key: lotName }] }),
   "card-issuance-reports": cardReport("Cấp thẻ"),
   "card-usage-reports": cardReport("Sử dụng thẻ"),
+  // Batch 3
+  "permission-management-rbac": rbac(ROLE_COLUMNS, () => true, {
+    note: "Ma trận quyền vào trang theo vai trò, đọc từ cấu hình đang áp dụng. Phạm vi dữ liệu (đối tác, bãi, làn) do API kiểm tra thêm. Gán người vào vai trò ở Role Management.",
+    links: [{ href: "/super-admin/roles", label: "Role Management" }, { href: "/super-admin/organization-site-roles", label: "Partner Users & Roles" }],
+  }),
+  "partner-permissions": rbac(ROLE_COLUMNS.filter((role) => role.role === "partner_admin" || role.role === "lot_admin" || role.role === "staff"),
+    (row) => ["partner_admin", "lot_admin", "staff"].some((role) => row.roles.includes(role)), {
+      note: "Các trang mà đối tác và nhân sự của đối tác (Site Admin, nhân viên bãi) được vào. Mỗi đối tác chỉ thấy dữ liệu của chính mình.",
+      links: [{ href: "/super-admin/organization-site-roles", label: "Gán người dùng đối tác vào bãi" }, { href: "/super-admin/system-config/portal-modules", label: "Bật / tắt module theo portal" }],
+    }),
+  "lost-card-lost-ticket-management": lostCases,
 };
 
 function cardReport(title: string): DataViewSpec {

@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from "express";
 import { and, asc, count, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { db, platformMasterRecordHistoryTable, platformMasterRecordsTable, systemLogsTable } from "@workspace/db";
+import {
+  db, lostDamagedTicketCasesTable, parkingLotsTable, parkingSessionsTable, platformMasterRecordHistoryTable, platformMasterRecordsTable, systemLogsTable,
+} from "@workspace/db";
 import {
   MODULE_KEY_PATTERN, normalizeName, statusAfterEdit, statusAllowed, transitionAllowed, validateAttributes, validateCreate,
 } from "../lib/master-data";
@@ -63,6 +65,33 @@ async function loadRecord(moduleKey: string, id: number) {
 }
 
 /** Record counts per module and status, for the dashboards. */
+/**
+ * Lost and damaged ticket cases across all parking lots, read only. Site Admins open and review them on their lot;
+ * the platform sees every lot so it can follow up on slow or unusual cases.
+ */
+router.get("/lost-damaged-cases", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  const rows = await db.select({
+    id: lostDamagedTicketCasesTable.id,
+    lotId: lostDamagedTicketCasesTable.lotId,
+    lotName: parkingLotsTable.name,
+    sessionId: lostDamagedTicketCasesTable.sessionId,
+    plateNumber: parkingSessionsTable.plateNumber,
+    entryTime: parkingSessionsTable.entryTime,
+    type: lostDamagedTicketCasesTable.type,
+    reason: lostDamagedTicketCasesTable.reason,
+    status: lostDamagedTicketCasesTable.status,
+    reviewReason: lostDamagedTicketCasesTable.reviewReason,
+    createdAt: lostDamagedTicketCasesTable.createdAt,
+    reviewedAt: lostDamagedTicketCasesTable.reviewedAt,
+  }).from(lostDamagedTicketCasesTable)
+    .innerJoin(parkingLotsTable, eq(parkingLotsTable.id, lostDamagedTicketCasesTable.lotId))
+    .innerJoin(parkingSessionsTable, eq(parkingSessionsTable.id, lostDamagedTicketCasesTable.sessionId))
+    .orderBy(desc(lostDamagedTicketCasesTable.createdAt))
+    .limit(500);
+  res.json(rows);
+});
+
 router.get("/summary", async (req, res) => {
   if (!superAdminOnly(req, res)) return;
   const rows = await db.select({

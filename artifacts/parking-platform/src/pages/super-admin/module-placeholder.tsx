@@ -39,14 +39,14 @@ function liveName(path: PortalRoutePath) {
 /** Site and Parking Lot deployment, in order. `href` is where each step is done today. */
 const DEPLOYMENT_STEPS: Array<{ slug: string; title: string; detail: string; href: string; where: string }> = [
   { slug: "create-site", title: "Create Site", detail: "Nhập Partner, địa chỉ, thông tin địa điểm và người quản lý.", href: moduleHref("create-site"), where: "Create Site" },
-  { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots", where: "Parking Lot Management" },
+  { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots?create=1", where: "Create Parking Lot" },
   { slug: "generate-parking-structure", title: "Generate Parking Structure", detail: "Sinh khu vực và làn Entry / Exit theo cấu hình.", href: "/super-admin/site-configuration", where: "Site Configuration Overview" },
   { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: "/super-admin/lot-templates", where: "Mẫu cấu hình theo MODE" },
   { slug: "device-assignment", title: "Device Assignment", detail: "Chọn thiết bị vật lý từ Device Inventory để gán vào Site, Parking Lot hoặc Lane.", href: "/super-admin/lane-equipment", where: "Lane Assignment" },
   { slug: "device-configuration", title: "Device Configuration", detail: "Cấu hình IP, giao thức, thông số camera, controller, barrier và kết nối.", href: "/super-admin/camera-config", where: "Camera Technical Configuration" },
-  { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: "/super-admin/approvals", where: "Site Approval" },
+  { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: moduleHref("site-deployment-commissioning"), where: "Site Deployment & Commissioning" },
 ];
-const DEPLOYMENT_PAGES: Record<string, number> = { "create-site": 0, "create-parking-lot": 1, "site-deployment-commissioning": -1 };
+const DEPLOYMENT_PAGES: Record<string, number> = { "create-site": 0, "create-parking-lot": 1, "site-deployment-commissioning": 6 };
 
 function DeploymentWorkflow({ current }: { current: number }) {
   return <Panel title="Quy trình triển khai Site và Parking Lot" description="7 bước, theo thứ tự. Mỗi bước mở trang đang dùng cho việc đó." testId="panel-site-deployment-workflow">

@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { useCallback, useMemo, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useListPartners, useCreatePartner, useUpdatePartner, useListPartnerContracts, useCreatePartnerContract,
@@ -10,6 +10,7 @@ import { ArrowLeft, Building2, CarFront, ChevronRight, Plus, Search, Download, U
 import { CleanupPreviewDialog } from "@/components/cleanup-preview-dialog";
 import { serializeCsv } from "@/lib/safe-csv";
 import { PartnerOnboardingWizard } from "./partner-onboarding-wizard";
+import { useCreateFromUrl } from "./use-create-from-url";
 
 type PartnerRow = {
   id:number; organizationId?:number|null; partnerCode?:string|null; partnerType?:string; companyName:string; taxCode:string;
@@ -48,6 +49,7 @@ export default function SuperAdminPartnersDirectory() {
   const [tab, setTab] = useState<"overview"|"contracts"|"sites"|"users"|"contacts"|"documents"|"history">("overview");
   const [notice, setNotice] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  useCreateFromUrl(useCallback(() => setShowCreate(true), []));
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState<Partial<PartnerRow>>({});
   const [contactDraft, setContactDraft] = useState({name:"",title:"",email:"",phone:"",isPrimary:false});

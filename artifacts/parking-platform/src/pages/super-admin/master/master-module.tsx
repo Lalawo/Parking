@@ -24,14 +24,18 @@ type HistoryRow = { id: number; recordId: number; version: number; action: strin
 const BASE = "/platform-admin/master-data";
 export const STATUS_LABELS: Record<string, string> = {
   active: "Đang dùng", inactive: "Ngừng dùng", draft: "Nháp", in_review: "Chờ duyệt", approved: "Đã duyệt", published: "Đã phát hành", retired: "Ngừng phát hành",
+  open: "Mới mở", in_progress: "Đang xử lý", resolved: "Đã xử lý", rejected: "Từ chối", closed: "Đã đóng",
 };
 const STATUS_TONE: Record<string, string> = {
   active: "bg-emerald-100 text-emerald-800", published: "bg-emerald-100 text-emerald-800", approved: "bg-sky-100 text-sky-800",
   in_review: "bg-amber-100 text-amber-800", draft: "bg-slate-100 text-slate-700", inactive: "bg-slate-100 text-slate-600", retired: "bg-slate-100 text-slate-600",
+  open: "bg-amber-100 text-amber-800", in_progress: "bg-sky-100 text-sky-800", resolved: "bg-emerald-100 text-emerald-800",
+  rejected: "bg-rose-100 text-rose-800", closed: "bg-slate-100 text-slate-600",
 };
 const ACTION_LABELS: Record<string, string> = {
   created: "Tạo mới", updated: "Sửa", archived: "Lưu trữ", restored: "Khôi phục", "status.in_review": "Gửi duyệt", "status.approved": "Duyệt",
   "status.published": "Phát hành", "status.draft": "Trả về nháp", "status.retired": "Ngừng phát hành", "status.active": "Bật dùng", "status.inactive": "Ngừng dùng",
+  "status.open": "Mở lại", "status.in_progress": "Nhận xử lý", "status.resolved": "Đã xử lý", "status.rejected": "Từ chối", "status.closed": "Đóng",
 };
 const OPTION_LABELS: Record<string, string> = {
   HOURLY: "Theo giờ", DAILY: "Theo ngày", MONTHLY: "Theo tháng", FLAT: "Cố định / theo lượt", SPECIAL: "Giá đặc biệt",
@@ -40,6 +44,7 @@ const OPTION_LABELS: Record<string, string> = {
   HOLIDAY: "Ngày lễ", SUBSCRIPTION: "Đăng ký", RENEWAL: "Gia hạn", EXPIRATION: "Hết hạn", DIRECTION: "Chiều làn", CAPACITY: "Công suất làn",
   ANPR: "ANPR", RFID: "Thẻ RFID", BARCODE: "Mã vạch / vé", QR: "Mã QR", MANUAL: "Thủ công",
   CAMERA: "Camera", CONTROLLER: "Bộ điều khiển", GATEWAY: "Gateway", EDGE: "Edge",
+  INDIVIDUAL: "Cá nhân", BUSINESS: "Doanh nghiệp",
 };
 const optionLabel = (value: string) => OPTION_LABELS[value] ?? value;
 const fmtDate = (value: string | null | undefined) => value ? new Date(value).toLocaleString("vi-VN") : "—";
@@ -289,11 +294,19 @@ const NEXT_STEPS: Record<string, Array<{ to: string; label: string; icon: typeof
   published: [{ to: "retired", label: "Ngừng phát hành", icon: XCircle }],
   retired: [{ to: "draft", label: "Mở lại nháp", icon: RotateCcw }],
 };
+const CASE_STEPS: Record<string, Array<{ to: string; label: string; icon: typeof Send }>> = {
+  open: [{ to: "in_progress", label: "Nhận xử lý", icon: Send }, { to: "rejected", label: "Từ chối", icon: XCircle }],
+  in_progress: [{ to: "resolved", label: "Đã xử lý", icon: CheckCircle2 }, { to: "rejected", label: "Từ chối", icon: XCircle }],
+  resolved: [{ to: "closed", label: "Đóng", icon: CheckCircle2 }, { to: "in_progress", label: "Xử lý lại", icon: RotateCcw }],
+  rejected: [{ to: "open", label: "Mở lại", icon: RotateCcw }],
+  closed: [{ to: "open", label: "Mở lại", icon: RotateCcw }],
+};
+export const CASE_STATUSES = ["open", "in_progress", "resolved", "rejected", "closed"];
 
 function StatusActions({ spec, record, onChanged }: { spec: ModuleSpec; record: MasterRecord; onChanged: () => void }) {
   const action = useAction(onChanged);
   const move = (to: string) => action.run(() => api(`${BASE}/modules/${spec.module}/${record.id}`, { method: "PATCH", body: { status: to, expectedVersion: record.version } }));
-  const steps = spec.workflow ? NEXT_STEPS[record.status] ?? []
+  const steps = spec.workflow ? NEXT_STEPS[record.status] ?? [] : spec.case ? CASE_STEPS[record.status] ?? []
     : [{ to: record.status === "active" ? "inactive" : "active", label: record.status === "active" ? "Ngừng dùng" : "Dùng lại", icon: RotateCcw }];
   return <span className="inline-flex flex-wrap gap-1">
     {steps.map((step) => <Button key={step.to} type="button" size="sm" variant="outline" disabled={action.busy} onClick={() => void move(step.to)}
@@ -348,7 +361,7 @@ function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
         <TextInput className="pl-9" placeholder="Tìm theo mã, tên, nội dung…" value={q} onChange={(event) => setQ(event.target.value)} data-testid="input-master-search" />
       </div>
       <SelectInput className="w-44" value={statusFilter} onChange={setStatusFilter} placeholder="Mọi trạng thái" ariaLabel="Trạng thái"
-        options={(spec.workflow ? ["draft", "in_review", "approved", "published", "retired"] : ["active", "inactive"]).map((status) => ({ value: status, label: STATUS_LABELS[status] }))} />
+        options={(spec.workflow ? ["draft", "in_review", "approved", "published", "retired"] : spec.case ? CASE_STATUSES : ["active", "inactive"]).map((status) => ({ value: status, label: STATUS_LABELS[status] }))} />
       <Check label="Đã lưu trữ" checked={archived} onChange={setArchived} />
       <Button type="button" variant="outline" onClick={exportCsv} disabled={!rows.length}>Xuất CSV</Button>
       <Button type="button" onClick={() => { setEditing(null); setFormOpen(true); }} data-testid="button-master-create"><Plus className="mr-1 h-4 w-4" />Tạo {spec.noun}</Button>
@@ -494,7 +507,10 @@ function DashboardView({ view }: { view: Extract<ModuleView, { kind: "dashboard"
   return <div className="space-y-4">
     <LoadState loading={loading} error={error} onRetry={reload} />
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      {view.spec.workflow
+      {view.spec.case
+        ? ["open", "in_progress", "resolved", "closed"].map((status) => <Stat key={status} label={`${view.spec.noun} · ${STATUS_LABELS[status]}`} value={total(view.spec.module, status)}
+          tone={status === "open" ? "warn" : status === "resolved" ? "good" : undefined} />)
+        : view.spec.workflow
         ? ["draft", "in_review", "approved", "published"].map((status) => <Stat key={status} label={`${view.spec.noun} · ${STATUS_LABELS[status]}`} value={total(view.spec.module, status)}
           tone={status === "published" ? "good" : status === "in_review" ? "warn" : undefined} />)
         : view.modules.map((spec) => <Stat key={spec.module} label={`Số ${spec.noun}`} value={total(spec.module)} hint={`${total(spec.module, "active")} đang dùng`} />)}

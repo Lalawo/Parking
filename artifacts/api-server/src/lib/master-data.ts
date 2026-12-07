@@ -10,8 +10,26 @@ export const MAX_ATTRIBUTES_BYTES = 64 * 1024;
 export const SIMPLE_STATUSES = ["active", "inactive"] as const;
 export const WORKFLOW_STATUSES = ["draft", "in_review", "approved", "published", "retired"] as const;
 
+export const CASE_STATUSES = ["open", "in_progress", "resolved", "rejected", "closed"] as const;
+
 /** Modules whose records go through review and publishing (a Parking Model is versioned and published). */
 export const WORKFLOW_MODULES = new Set(["parking-model"]);
+
+/**
+ * Modules whose records are cases worked to an outcome: violations, manual gate openings, session exceptions,
+ * device transfers, reconciliations, partner settlements and site commissioning.
+ */
+export const CASE_MODULES = new Set([
+  "violation", "manual-gate-event", "session-exception", "device-transfer", "reconciliation", "partner-settlement", "site-commissioning",
+]);
+
+const CASE_TRANSITIONS: Record<string, string[]> = {
+  open: ["in_progress", "rejected"],
+  in_progress: ["resolved", "rejected", "open"],
+  resolved: ["closed", "in_progress"],
+  rejected: ["open"],
+  closed: ["open"],
+};
 
 const TRANSITIONS: Record<string, string[]> = {
   draft: ["in_review"],
@@ -22,19 +40,20 @@ const TRANSITIONS: Record<string, string[]> = {
 };
 
 export const isWorkflowModule = (moduleKey: string) => WORKFLOW_MODULES.has(moduleKey);
-export const initialStatus = (moduleKey: string) => isWorkflowModule(moduleKey) ? "draft" : "active";
+export const isCaseModule = (moduleKey: string) => CASE_MODULES.has(moduleKey);
+export const initialStatus = (moduleKey: string) => isWorkflowModule(moduleKey) ? "draft" : isCaseModule(moduleKey) ? "open" : "active";
 
 export function statusAllowed(moduleKey: string, status: string) {
-  return isWorkflowModule(moduleKey)
-    ? (WORKFLOW_STATUSES as readonly string[]).includes(status)
-    : (SIMPLE_STATUSES as readonly string[]).includes(status);
+  const statuses: readonly string[] = isWorkflowModule(moduleKey) ? WORKFLOW_STATUSES : isCaseModule(moduleKey) ? CASE_STATUSES : SIMPLE_STATUSES;
+  return statuses.includes(status);
 }
 
 /** Whether a status change is allowed. Simple modules switch freely between active and inactive. */
 export function transitionAllowed(moduleKey: string, from: string, to: string) {
   if (from === to) return true;
-  if (!isWorkflowModule(moduleKey)) return statusAllowed(moduleKey, to);
-  return TRANSITIONS[from]?.includes(to) ?? false;
+  if (isWorkflowModule(moduleKey)) return TRANSITIONS[from]?.includes(to) ?? false;
+  if (isCaseModule(moduleKey)) return CASE_TRANSITIONS[from]?.includes(to) ?? false;
+  return statusAllowed(moduleKey, to);
 }
 
 /** Editing the content of a record under review, approved or published starts a new draft version. */
@@ -73,7 +92,8 @@ export function validateCreate(moduleKey: string, body: Record<string, unknown>)
   const name = normalizeName(body.name);
   if (!name || name.length > 200) return { ok: false, error: "Tên bắt buộc, tối đa 200 ký tự." };
   const status = typeof body.status === "string" && body.status ? body.status : initialStatus(moduleKey);
-  if (isWorkflowModule(moduleKey) ? status !== "draft" : !statusAllowed(moduleKey, status)) {
+  const fixedStart = isWorkflowModule(moduleKey) || isCaseModule(moduleKey);
+  if (fixedStart ? status !== initialStatus(moduleKey) : !statusAllowed(moduleKey, status)) {
     return { ok: false, error: "Trạng thái không hợp lệ." };
   }
   const attributes = validateAttributes(body.attributes);

@@ -31,3 +31,15 @@ test("parking model review and publishing follow the workflow", () => {
   assert.ok(transitionAllowed("site", "active", "inactive"));
   assert.equal(transitionAllowed("site", "active", "published"), false);
 });
+
+test("cases are opened, worked and closed in order", () => {
+  assert.equal(validateCreate("violation", { code: "V1", name: "Đỗ sai vị trí" }).value.status, "open");
+  assert.equal(validateCreate("violation", { code: "V1", name: "Đỗ sai vị trí", status: "closed" }).ok, false, "a case starts open");
+  assert.ok(transitionAllowed("violation", "open", "in_progress"));
+  assert.ok(transitionAllowed("reconciliation", "in_progress", "resolved"));
+  assert.ok(transitionAllowed("partner-settlement", "resolved", "closed"));
+  assert.ok(transitionAllowed("violation", "closed", "open"), "a closed case can be reopened");
+  assert.equal(transitionAllowed("violation", "open", "closed"), false, "a case is resolved before it closes");
+  assert.equal(transitionAllowed("violation", "open", "active"), false);
+  assert.equal(statusAfterEdit("violation", "in_progress"), "in_progress", "editing a case keeps its status");
+});
