@@ -1,7 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useSearch } from "wouter";
 import { ArrowRight, CheckCircle2, Construction } from "lucide-react";
 import { Page, Panel } from "@/pages/cards/shared";
+import { MasterModuleView } from "./master/master-module";
+import { MODULE_VIEWS } from "./master/specs";
+import { DATA_VIEWS, DataView } from "./master/data-views";
 import { PORTAL_NAV_GROUPS, SUPER_ADMIN_MODULE_PATH, type PortalNavItem, type PortalRoutePath } from "@/store/portal-routes";
 
 /**
@@ -29,32 +32,21 @@ function liveName(path: PortalRoutePath) {
     const item = group.items.find((candidate) => candidate.path === path && !candidate.query);
     if (item) return { name: item.name, hint: item.hint, group: group.label.replace(/^\d+\s*·\s*/, "") };
   }
-  return { name: path, hint: undefined, group: "" };
+  const known: Partial<Record<PortalRoutePath, string>> = { "/super-admin/lot-templates": "Mẫu cấu hình theo MODE" };
+  return { name: known[path] ?? path, hint: undefined, group: "" };
 }
 
 /** Site and Parking Lot deployment, in order. `href` is where each step is done today. */
 const DEPLOYMENT_STEPS: Array<{ slug: string; title: string; detail: string; href: string; where: string }> = [
   { slug: "create-site", title: "Create Site", detail: "Nhập Partner, địa chỉ, thông tin địa điểm và người quản lý.", href: moduleHref("create-site"), where: "Create Site" },
-  { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots", where: "Parking Lot Management" },
+  { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots?create=1", where: "Create Parking Lot" },
   { slug: "generate-parking-structure", title: "Generate Parking Structure", detail: "Sinh khu vực và làn Entry / Exit theo cấu hình.", href: "/super-admin/site-configuration", where: "Site Configuration Overview" },
-  { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: "/super-admin/lot-templates", where: "Parking Model List" },
+  { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: "/super-admin/lot-templates", where: "Mẫu cấu hình theo MODE" },
   { slug: "device-assignment", title: "Device Assignment", detail: "Chọn thiết bị vật lý từ Device Inventory để gán vào Site, Parking Lot hoặc Lane.", href: "/super-admin/lane-equipment", where: "Lane Assignment" },
   { slug: "device-configuration", title: "Device Configuration", detail: "Cấu hình IP, giao thức, thông số camera, controller, barrier và kết nối.", href: "/super-admin/camera-config", where: "Camera Technical Configuration" },
-  { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: "/super-admin/approvals", where: "Site Approval" },
+  { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: moduleHref("site-deployment-commissioning"), where: "Site Deployment & Commissioning" },
 ];
-const DEPLOYMENT_PAGES: Record<string, number> = { "create-site": 0, "create-parking-lot": 1, "site-deployment-commissioning": -1 };
-
-/** Tabs of the Parking Model form, in order. */
-const PARKING_MODEL_TABS: Array<{ title: string; content: string; fields: string[] }> = [
-  { title: "Basic Information", content: "Model Code, Name, Description, Status", fields: ["Model Code", "Model Name", "Description", "Status"] },
-  { title: "Parking Operation", content: "Loại hình bãi, quy tắc vận hành, phí, sức chứa", fields: ["Loại hình bãi", "Quy tắc vận hành", "Biểu phí áp dụng", "Sức chứa"] },
-  { title: "Vehicle Configuration", content: "Loại phương tiện, điều kiện tiếp nhận", fields: ["Loại phương tiện", "Điều kiện tiếp nhận"] },
-  { title: "Lane & Access", content: "Làn vào/ra, Access Control Method, kiểm tra quyền", fields: ["Số làn vào", "Số làn ra", "Access Control Method", "Kiểm tra quyền"] },
-  { title: "Parking Workflow", content: "Quy trình vào, ra, thanh toán, ngoại lệ, offline", fields: ["Quy trình vào", "Quy trình ra", "Thanh toán", "Xử lý ngoại lệ", "Chế độ offline"] },
-  { title: "Device Requirements", content: "Thiết bị bắt buộc/tùy chọn, số lượng, vị trí", fields: ["Thiết bị bắt buộc", "Thiết bị tùy chọn", "Số lượng", "Vị trí lắp đặt"] },
-  { title: "Review & Publish", content: "Kiểm tra, version, phê duyệt, phát hành", fields: ["Kiểm tra cấu hình", "Version", "Phê duyệt", "Phát hành"] },
-];
-const PARKING_MODEL_PAGES = new Set(["create-edit-parking-model", "parking-model-detail-360"]);
+const DEPLOYMENT_PAGES: Record<string, number> = { "create-site": 0, "create-parking-lot": 1, "site-deployment-commissioning": 6 };
 
 function DeploymentWorkflow({ current }: { current: number }) {
   return <Panel title="Quy trình triển khai Site và Parking Lot" description="7 bước, theo thứ tự. Mỗi bước mở trang đang dùng cho việc đó." testId="panel-site-deployment-workflow">
@@ -74,34 +66,6 @@ function DeploymentWorkflow({ current }: { current: number }) {
   </Panel>;
 }
 
-function ParkingModelForm() {
-  const [tab, setTab] = useState(0);
-  const active = PARKING_MODEL_TABS[tab];
-  return <Panel title="Form Parking Model" description="Bố cục 7 tab của form tạo / sửa Parking Model. Chưa lưu được: dữ liệu mô hình chưa có API." testId="panel-parking-model-form">
-    <div className="flex flex-wrap gap-1.5 pb-2" role="tablist" aria-label="Các tab form Parking Model">
-      {PARKING_MODEL_TABS.map((item, index) => <button key={item.title} type="button" role="tab" aria-selected={index === tab}
-        onClick={() => setTab(index)} data-testid={`tab-parking-model-${index + 1}`}
-        className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold ${index === tab ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
-        {String(index + 1).padStart(2, "0")}. {item.title}
-      </button>)}
-    </div>
-    <div role="tabpanel" className="mt-3 rounded-xl border p-4">
-      <p className="text-sm font-bold">{String(tab + 1).padStart(2, "0")}. {active.title}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{active.content}</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {active.fields.map((field) => <label key={field} className="block text-xs font-semibold">
-          {field}
-          <input disabled placeholder="Chưa nhập được" className="mt-1 block h-9 w-full cursor-not-allowed rounded-lg border bg-muted/40 px-3 text-sm" />
-        </label>)}
-      </div>
-      <div className="mt-4 flex justify-between">
-        <button type="button" disabled={tab === 0} onClick={() => setTab(tab - 1)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Tab trước</button>
-        <button type="button" disabled={tab === PARKING_MODEL_TABS.length - 1} onClick={() => setTab(tab + 1)} className="rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Tab sau</button>
-      </div>
-    </div>
-  </Panel>;
-}
-
 export default function SuperAdminModulePlaceholder() {
   const search = useSearch();
   const slug = new URLSearchParams(search).get("page") ?? "";
@@ -116,6 +80,25 @@ export default function SuperAdminModulePlaceholder() {
   const siblings = groups.find((candidate) => candidate.label === group)!.items
     .filter((candidate) => candidate.folder === folder && candidate !== item);
   const deploymentStep = DEPLOYMENT_PAGES[slug];
+  const view = MODULE_VIEWS[slug];
+  const dataView = DATA_VIEWS[slug];
+  const isBuilt = (candidate: PortalNavItem) => {
+    if (candidate.path !== SUPER_ADMIN_MODULE_PATH) return true;
+    const key = new URLSearchParams(candidate.query ?? "").get("page") ?? "";
+    return Boolean(MODULE_VIEWS[key] || DATA_VIEWS[key]);
+  };
+
+  if (view) return <Page title={item.hint ?? item.name} testId="page-super-admin-module">
+    {deploymentStep !== undefined && <DeploymentWorkflow current={deploymentStep} />}
+    <MasterModuleView view={view} />
+    {related.length > 0 && <p className="text-xs text-muted-foreground">Liên quan: {related.map((path, index) => <span key={path}>{index ? " · " : ""}<Link href={path} className="font-semibold text-emerald-700 hover:underline">{liveName(path).name}</Link></span>)}</p>}
+  </Page>;
+
+  if (dataView) return <Page title={item.hint ?? item.name} testId="page-super-admin-module">
+    {deploymentStep !== undefined && <DeploymentWorkflow current={deploymentStep} />}
+    <DataView key={slug} spec={dataView} />
+    {related.length > 0 && <p className="text-xs text-muted-foreground">Liên quan: {related.map((path, index) => <span key={path}>{index ? " · " : ""}<Link href={path} className="font-semibold text-emerald-700 hover:underline">{liveName(path).name}</Link></span>)}</p>}
+  </Page>;
 
   return <Page title={item.hint ?? item.name} testId="page-super-admin-module"
     description={<>Màn hình <b>{item.name}</b> đang được xây dựng. Trong lúc chờ, các trang bên dưới đang làm phần việc này.</>}>
@@ -125,7 +108,6 @@ export default function SuperAdminModulePlaceholder() {
     </div>
 
     {deploymentStep !== undefined && <DeploymentWorkflow current={deploymentStep} />}
-    {PARKING_MODEL_PAGES.has(slug) && <ParkingModelForm />}
 
     {related.length > 0 && <Panel title="Dùng trang hiện có" description="Các trang đang chạy, làm được một phần hoặc toàn bộ việc này." testId="panel-module-related">
       <div className="grid gap-2 sm:grid-cols-2">
@@ -149,7 +131,7 @@ export default function SuperAdminModulePlaceholder() {
         {siblings.map((sibling) => <li key={`${sibling.path}?${sibling.query ?? ""}`}>
           <Link href={`${sibling.path}${sibling.query ? `?${sibling.query}` : ""}`} className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted">
             <span className="truncate">{sibling.name}</span>
-            {sibling.path === SUPER_ADMIN_MODULE_PATH
+            {!isBuilt(sibling)
               ? <span className="shrink-0 rounded border px-1.5 text-[10px] text-muted-foreground">đang xây dựng</span>
               : <span className="shrink-0 rounded border border-emerald-300 px-1.5 text-[10px] text-emerald-700">đang chạy</span>}
           </Link>

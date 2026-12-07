@@ -332,7 +332,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
   { label: "03 · Partner Management", items: [
     soon("Partner Dashboard", LayoutDashboard, "Tổng quan đối tác", ["/super-admin/partners"]),
     live("Partner List", "/super-admin/partners", Building2, "Danh sách đối tác, tenant & điều kiện thương mại"),
-    soon("Create Partner", FilePlus2, "Tạo đối tác mới", ["/super-admin/partners", "/super-admin/approvals"]),
+    live("Create Partner", "/super-admin/partners", FilePlus2, "Tạo đối tác mới", { query: "create=1" }),
     soon("Partner 360", Building2, "Hồ sơ đối tác 360°", ["/super-admin/partners"]),
     soon("Partner Business Information", FileText, "Thông tin pháp lý và kinh doanh của đối tác", ["/super-admin/partners"]),
     live("Partner Agreements & Documents", "/super-admin/subscriptions", Crown, "Hợp đồng, gói dịch vụ & thuê bao đối tác"),
@@ -349,7 +349,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     soon("Site 360", Building, "Hồ sơ địa điểm 360°", ["/super-admin/parking-lots"]),
     soon("Site Information", FileText, "Thông tin địa điểm", ["/super-admin/parking-lots"]),
     live("Parking Lot Management", "/super-admin/parking-lots", Car, "Danh sách bãi xe"),
-    soon("Create Parking Lot", PackagePlus, "Tạo bãi xe: Site, Parking Model, loại bãi", ["/super-admin/parking-lots", "/super-admin/lot-templates"]),
+    live("Create Parking Lot", "/super-admin/parking-lots", PackagePlus, "Tạo bãi xe: Site, Parking Model, loại bãi", { query: "create=1" }),
     soon("Parking Lot Detail / 360", Car, "Hồ sơ bãi xe 360°", ["/super-admin/parking-lots", "/parking-360-export"]),
     soon("Parking Lot Assignment", Link2, "Gán bãi xe cho đối tác và người quản lý", ["/super-admin/organization-site-roles"]),
     live("Site Configuration Overview", "/super-admin/site-configuration", Settings, "Cấu hình bãi (chọn nhanh)"),
@@ -360,7 +360,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
   { label: "05 · Parking Configuration", items: [
     ...navFolder("5.1 · Parking Model Management", Boxes, [
       soon("Parking Model Dashboard", LayoutDashboard, "Tổng quan mô hình gửi xe", ["/super-admin/lot-templates"]),
-      live("Parking Model List", "/super-admin/lot-templates", List, "Mẫu cấu hình theo Parking Mode"),
+      soon("Parking Model List", List, "Danh sách mô hình gửi xe", ["/super-admin/lot-templates"]),
       soon("Create / Edit Parking Model", FilePlus2, "Tạo / sửa mô hình gửi xe", ["/super-admin/lot-templates"]),
       soon("Parking Model Detail / 360", Boxes, "Hồ sơ mô hình gửi xe 360°", ["/super-admin/lot-templates"]),
       soon("Parking Model Version Management", History, "Quản lý phiên bản mô hình", ["/super-admin/lot-templates"]),
@@ -539,7 +539,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     ...navFolder("10.2 · Device Inventory", Package, [
       soon("Device Inventory Dashboard", LayoutDashboard, "Tổng quan kho thiết bị", ["/super-admin/devices"]),
       live("Device Inventory List", "/super-admin/devices", Cpu, "Thiết bị và cấu hình"),
-      soon("Register New Device", PackagePlus, "Đăng ký thiết bị mới", ["/super-admin/devices"]),
+      live("Register New Device", "/super-admin/devices", PackagePlus, "Đăng ký thiết bị mới", { query: "create=1" }),
       soon("Device Detail / 360", Cpu, "Hồ sơ thiết bị 360°", ["/super-admin/devices"]),
       soon("Device Ownership & Warranty", ShieldCheck, "Chủ sở hữu và bảo hành thiết bị", ["/super-admin/devices"]),
       soon("Device Status & History", History, "Trạng thái và lịch sử thiết bị", ["/super-admin/devices"]),
