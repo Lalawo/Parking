@@ -5,6 +5,8 @@ import {
   FolderKanban, Hand, History, House, KeyRound, Layers, LayoutDashboard, List, ListChecks, Lock, Map, MapPin, MonitorCheck, Package, PackageCheck,
   PackagePlus, Radio, RefreshCw, Repeat2, RotateCcw, ScanLine, ScrollText, Search, Settings, Shield, ShieldAlert, ShieldCheck, ShieldX, Tags,
   Ticket, Truck, Undo2, UserCheck, UserRound, Users, Wallet, Warehouse, Wrench,
+  ArrowRightLeft, Banknote, Barcode, Bell, Boxes, Building, CalendarClock, Database, Fingerprint, Gauge, Globe2, HardDrive, Link2,
+  MapPinned, Network, PieChart, Plug, QrCode, Receipt, Rocket, Router, Scale, Server, Sliders, Split, Timer, TrendingUp, UserCog,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -23,6 +25,7 @@ export const PORTAL_ROUTE_ACCESS = {
   "/super-admin/operating-hours": ["super_admin"],
   "/super-admin/lot-templates": ["super_admin"],
   "/super-admin/site-configuration": ["super_admin"],
+  "/super-admin/module": ["super_admin"],
   "/super-admin/lane-equipment": ["super_admin"],
   "/super-admin/portfolio-map": ["super_admin"],
   "/super-admin/staff": ["super_admin"],
@@ -285,193 +288,159 @@ export type PortalNavItem = {
   alsoQuery?: string[];
   /** The entry is the page's default tab: it is also active when the URL carries no query. */
   isDefault?: boolean;
+  /** Working pages that cover this entry until its own screen is built (shown on the shared module page). */
+  related?: PortalRoutePath[];
 };
 
 export type PortalNavGroup = { label: string; items: PortalNavItem[] };
 const navFolder = (folder: string, folderIcon: LucideIcon, items: PortalNavItem[]): PortalNavItem[] =>
   items.map((item) => ({ ...item, folder, folderIcon }));
-const planned = (name: string, icon: LucideIcon): PortalNavItem => ({
-  name, path: null, icon, status: "Chưa có trang",
+/**
+ * Super Admin entries whose screen is not built yet all open one page, /super-admin/module?page=<slug>. That page shows
+ * what the entry will hold and links the working pages that cover it today, so the menu never has a dead entry.
+ */
+export const SUPER_ADMIN_MODULE_PATH = "/super-admin/module" satisfies PortalRoutePath;
+const slugify = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/đ/g, "d").toLowerCase()
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** A menu entry that opens a working page. */
+const live = (name: string, path: PortalRoutePath, icon: LucideIcon, hint: string, extra: Partial<PortalNavItem> = {}): PortalNavItem => ({
+  name, path, icon, hint, ...extra,
 });
-
-const SUPER_ADMIN_PROMPT_NAV: PortalNavGroup[] = [
-  { label: "01 · Dashboard", items: [
-    { name: "National Overview", path: "/super-admin/dashboard", icon: LayoutDashboard },
-    ...["Business Performance", "Revenue Overview", "Parking Statistics", "Occupancy Overview", "Transaction Overview", "Device Health", "Alerts & Incidents"].map((name) => planned(name, BarChart3)),
-  ] },
-  { label: "02 · Province & Territory Management", items: [
-    ...["Province Dashboard", "Province List", "Province Detail", "Region Management", "Territory Management"].map((name) => planned(name, Map)),
-    { name: "Partner & Site Coverage", path: "/super-admin/portfolio-map", icon: Map },
-  ] },
-  { label: "03 · Partner Management", items: [
-    { name: "Partner Directory & 360", path: "/super-admin/partners", icon: Building2 },
-    ...["Create Partner", "Partner Users", "Partner Contracts", "Partner Sites", "Partner Performance", "Partner Settlement"].map((name) => planned(name, Building2)),
-  ] },
-  { label: "04 · Parking Site Management", items: [
-    { name: "Site Registry & Details", path: "/super-admin/parking-lots", icon: Map },
-    { name: "Site Approval", path: "/super-admin/approvals", icon: CheckCircle2 },
-    { name: "Operating Hours", path: "/super-admin/operating-hours", icon: Clock3 },
-    ...["Create Parking Site", "Site 360", "Site Location & Maps", "Site Classification", "Site Ownership", "Site Operator", "Site Status"].map((name) => planned(name, Map)),
-  ] },
-  { label: "05 · Facility & Layout Management", items: [
-    { name: "Site Configuration", path: "/super-admin/site-configuration", icon: Settings },
-    { name: "Facility Templates", path: "/super-admin/lot-templates", icon: Layers },
-    { name: "Zone Management", path: "/super-admin/zones", icon: Layers },
-    ...["Facility Types", "Facility Management", "Floor Management", "Parking Space Management", "Capacity Management", "Parking Layout"].map((name) => planned(name, Layers)),
-  ] },
-  { label: "06 · Lane & Access Management", items: [
-    ...["Lane List", "Lane Configuration", "Entry Lane", "Exit Lane", "Lane Mode", "Lane Access Rules", "Lane Status", "Lane Monitoring"].map((name) => planned(name, ArrowUpFromLine)),
-  ] },
-  { label: "07 · Device & ANPR Management", items: [
-    { name: "Device Inventory", path: "/super-admin/devices", icon: Cpu },
-    { name: "Camera & ANPR Configuration", path: "/super-admin/camera-config", icon: Camera },
-    { name: "Device Monitoring", path: "/super-admin/cameras-live", icon: MonitorCheck },
-    { name: "Device Gateway", path: "/super-admin/iot-gateways", icon: Radio },
-    { name: "Device Model Catalog", path: "/super-admin/device-catalog", icon: Wrench },
-    { name: "Local Core & Edge Installations", path: "/super-admin/local-installations", icon: Cpu },
-    ...["Barrier Management", "RFID Reader", "QR Scanner", "Device Assignment", "Device Maintenance"].map((name) => planned(name, Cpu)),
-  ] },
-  { label: "08 · Parking Operation Management", items: [
-    { name: "Live Parking & Operations Center", path: "/super-admin/operations-center", icon: Activity },
-    ...["Vehicle Entry", "Vehicle Exit", "Active Parking Sessions", "Parking History", "Manual Transactions", "Exception Management", "Lost Ticket", "Shift Monitoring"].map((name) => planned(name, Car)),
-  ] },
-  { label: "09 · Customer & Vehicle Management", items: [
-    { name: "Vehicle Registry & 360", path: "/super-admin/vehicles", icon: Car },
-    ...["Customer List", "Customer 360", "Business Customer", "Business Customer 360", "License Plate Management", "Customer-Vehicle Relationships", "Registered Vehicles"].map((name) => planned(name, Users)),
-  ] },
-  { label: "10 · Card & Access Management", items: [
-    { name: "Card & Access Dashboard", path: "/super-admin/cards/dashboard", icon: LayoutDashboard },
-    { name: "Card Master Data & Policies", path: "/super-admin/cards/catalog", icon: Layers },
-    { name: "Card Inventory", path: "/super-admin/cards/inventory", icon: Package },
-    { name: "Card Distribution", path: "/super-admin/cards/distribution", icon: Truck },
-    { name: "Card Issuance", path: "/super-admin/cards/issuance", icon: FilePlus2 },
-    { name: "Card Assignment", path: "/super-admin/cards/assignments", icon: UserCheck },
-    { name: "Access Entitlements", path: "/super-admin/cards/entitlements", icon: BadgeCheck },
-    { name: "Card Lifecycle", path: "/super-admin/cards/lifecycle", icon: RotateCcw },
-    { name: "Access Monitoring", path: "/super-admin/cards/access", icon: Activity },
-    { name: "Fees & Deposits", path: "/super-admin/cards/finance", icon: Wallet },
-    { name: "Reports & Audit Logs", path: "/super-admin/cards/audit", icon: ScrollText },
-    { name: "Card Readers", path: "/super-admin/cards/readers", icon: ScanLine },
-  ] },
-  { label: "11 · Ticket & Subscription Management", items: [
-    { name: "Ticket & Credential Registry", path: "/super-admin/tickets", icon: Ticket },
-    { name: "Monthly Pass Overview", path: "/super-admin/card-pass/dashboard", icon: Ticket },
-    { name: "Monthly Pass Types", path: "/super-admin/card-pass/catalog", icon: Layers },
-    { name: "Monthly Pass Policies", path: "/super-admin/card-pass/policies", icon: Shield },
-    { name: "Monthly Pass Registration Requests", path: "/super-admin/card-pass/requests", icon: ClipboardCheck },
-    { name: "Partner & Site Eligibility", path: "/super-admin/card-pass/partners-sites", icon: Building2 },
-    { name: "Monthly Pass Fees", path: "/super-admin/card-pass/fees", icon: CircleDollarSign },
-    { name: "Local Core Access Log", path: "/super-admin/card-pass/access-history", icon: ScrollText },
-    ...["Ticket Types", "Hourly Ticket", "Daily Ticket", "Quarterly Pass", "Annual Pass", "Subscription Plans", "Renewal Management"].map((name) => planned(name, Ticket)),
-  ] },
-  { label: "12 · Pricing & Fee Management", items: [
-    { name: "Pricing Profiles & Rules", path: "/super-admin/pricing", icon: CircleDollarSign },
-    ...["Vehicle Pricing", "Hourly Rates", "Daily Rates", "Monthly Rates", "Time Bands", "Holiday Pricing", "Grace Period", "Lost Ticket Fee", "Special Pricing"].map((name) => planned(name, CircleDollarSign)),
-  ] },
-  { label: "13 · Payment Management", items: [
-    { name: "Payment Transactions", path: "/super-admin/transactions", icon: CircleDollarSign },
-    { name: "Payment Providers", path: "/super-admin/payment-providers", icon: ShieldCheck },
-    ...["Payment Methods", "Cash", "QR Payment", "Bank Transfer", "E-wallet", "POS", "Refund Management", "Payment Reconciliation"].map((name) => planned(name, CircleDollarSign)),
-  ] },
-  { label: "14 · Revenue & Financial Management", items: [
-    { name: "Financial Overview & Adjustments", path: "/super-admin/financial", icon: FileText },
-    { name: "Adjustment Approval Policies", path: "/super-admin/financial/adjustments", icon: Shield },
-    ...["Site Revenue", "Partner Revenue", "Platform Fees", "Commission Management", "Invoices", "Receivables", "Payables", "Financial Reports"].map((name) => planned(name, FileText)),
-  ] },
-  { label: "15 · Partner & Site Settlement", items: [
-    ...["Settlement Rules", "Commission Rules", "Settlement Cycles", "Partner Statements", "Site Statements", "Settlement Requests", "Settlement Approval", "Settlement History"].map((name) => planned(name, CircleDollarSign)),
-  ] },
-  { label: "16 · Promotion & Discount Management", items: [
-    ...["Promotion Campaigns", "Discount Rules", "Coupon Management", "Free Parking", "Parking Validation", "Corporate Benefits"].map((name) => planned(name, Ticket)),
-  ] },
-  { label: "17 · Staff & Workforce Management", items: [
-    { name: "Staff Directory", path: "/super-admin/staff", icon: Users },
-    { name: "Departments", path: "/super-admin/departments", icon: Building2 },
-    ...["Platform Users", "Partner Users", "Site Users", "Role Assignment", "Shift Management", "Attendance", "Staff Performance"].map((name) => planned(name, Users)),
-  ] },
-  { label: "18 · Reports & Analytics", items: [
-    { name: "Export Center", path: "/parking-360-export", icon: ArrowDownToLine },
-    ...["National Reports", "Province Reports", "Partner Reports", "Site Reports", "Revenue Reports", "Vehicle Reports", "Occupancy Reports", "Subscription Reports", "Payment Reports", "Device Reports"].map((name) => planned(name, BarChart3)),
-  ] },
-  { label: "19 · Alerts & Incident Management", items: [
-    { name: "System & Device Monitoring", path: "/super-admin/monitoring", icon: AlertTriangle },
-    { name: "Support Incidents & SLA", path: "/super-admin/support-tickets", icon: Ticket },
-    ...["Device Offline", "Camera Failure", "Barrier Failure", "Network Failure", "Incident Assignment", "Incident Resolution", "Escalation Rules"].map((name) => planned(name, AlertTriangle)),
-  ] },
-  { label: "20 · System Configuration", items: [
-    { name: "Feature Flags", path: "/super-admin/system-config/feature-flags", icon: Settings },
-    { name: "Offline Synchronization", path: "/super-admin/system-config/offline-sync", icon: RefreshCw },
-    { name: "Notification Templates", path: "/super-admin/system-config/notifications", icon: Activity },
-    { name: "Release Management", path: "/super-admin/system-config/releases", icon: ClipboardCheck },
-    ...["Parking Categories", "Vehicle Types", "Facility Types", "Lane Types", "Device Types", "Ticket Types", "Payment Types", "Status Master", "Geographic Master", "Numbering Rules"].map((name) => planned(name, Settings)),
-  ] },
-  { label: "21 · User & Access Management", items: [
-    { name: "User Management", path: "/super-admin/accounts", icon: KeyRound },
-    { name: "Role Management", path: "/super-admin/roles", icon: Shield },
-    { name: "Organization & Site Access", path: "/super-admin/organization-site-roles", icon: Building2 },
-    { name: "Portal Module Permissions", path: "/super-admin/system-config/portal-modules", icon: ShieldCheck },
-    ...["Permission Management", "Data Scope", "Partner Access", "Site Access", "Login History", "Audit Logs", "Security Policies"].map((name) => planned(name, Shield)),
-  ] },
-  { label: "22 · Integration & API Management", items: [
-    { name: "API Clients", path: "/super-admin/integrations/clients", icon: KeyRound },
-    { name: "Webhooks", path: "/super-admin/integrations/webhooks", icon: Activity },
-    { name: "External Connectors", path: "/super-admin/integrations/connectors", icon: Radio },
-    { name: "Secret References", path: "/super-admin/integrations/secrets", icon: KeyRound },
-    { name: "Rate Limits", path: "/super-admin/integrations/rate-limits", icon: Activity },
-    ...["API Keys", "ANPR Integration", "Payment Integration", "ERP Integration", "Sync Monitoring", "Integration Logs"].map((name) => planned(name, Radio)),
-  ] },
-  { label: "23 · Platform Administration", items: [
-    { name: "System Health & Logs", path: "/super-admin/system-logs", icon: ShieldAlert },
-    ...["General Settings", "Branding", "Language", "Email/SMS", "File Management", "Background Jobs", "Backup & Recovery"].map((name) => planned(name, Settings)),
-  ] },
-  { label: "24 · Platform Subscription & Billing", items: [
-    { name: "Partner Plans & Billing", path: "/super-admin/subscriptions", icon: Crown },
-    ...["Site Plans", "Subscription Packages", "License Management", "Platform Billing", "Invoices", "Usage Monitoring", "Billing History"].map((name) => planned(name, CircleDollarSign)),
-  ] },
-];
-
-type ActivePortalNavItem = PortalNavItem & { path: PortalRoutePath };
-const SUPER_ADMIN_ROUTE_ITEMS = new globalThis.Map<PortalRoutePath, ActivePortalNavItem>(
-  SUPER_ADMIN_PROMPT_NAV.flatMap((group) => group.items)
-    .filter((item): item is ActivePortalNavItem => item.path !== null)
-    .map((item) => [item.path, item]),
-);
-const superAdminLink = (
-  name: string,
-  path: PortalRoutePath,
-  fallbackIcon: LucideIcon = LayoutDashboard,
-): PortalNavItem => ({
-  name,
-  path,
-  icon: SUPER_ADMIN_ROUTE_ITEMS.get(path)?.icon ?? fallbackIcon,
+/** A menu entry whose screen is still to be built: it opens the shared module page. `slug` only when the name repeats. */
+const soon = (name: string, icon: LucideIcon, hint: string, related: PortalRoutePath[] = [], slug?: string): PortalNavItem => ({
+  name, path: SUPER_ADMIN_MODULE_PATH, query: `page=${slug ?? slugify(name)}`, icon, hint, related,
 });
 
 const SUPER_ADMIN_NAV: PortalNavGroup[] = [
-  { label: "01 · Tổng quan & phân tích", items: [
-    superAdminLink("Tổng quan nền tảng", "/super-admin/dashboard"),
-    superAdminLink("Báo cáo & phân tích", "/reports"),
-    superAdminLink("Xuất dữ liệu toàn mạng lưới", "/parking-360-export"),
+  { label: "01 · Dashboard", items: [
+    live("Platform Overview", "/super-admin/dashboard", LayoutDashboard, "Tổng quan nền tảng"),
+    soon("Business Performance", TrendingUp, "Hiệu quả kinh doanh", ["/reports"]),
+    soon("Parking Operations Overview", Activity, "Tổng quan vận hành gửi xe", ["/super-admin/operations-center"]),
+    soon("Revenue Overview", CircleDollarSign, "Tổng quan doanh thu", ["/super-admin/financial", "/super-admin/transactions"]),
+    soon("Partner & Parking Lot Statistics", BarChart3, "Thống kê đối tác và bãi xe", ["/super-admin/partners", "/super-admin/parking-lots"]),
+    live("System Health Overview", "/super-admin/monitoring", MonitorCheck, "Sức khỏe hệ thống, sự cố & cảnh báo"),
   ] },
-  { label: "02 · Đối tác, tenant & điều kiện thương mại", items: [
-    superAdminLink("Đối tác, tenant & điều kiện thương mại", "/super-admin/partners", Building2),
-    superAdminLink("Gói dịch vụ & thuê bao đối tác", "/super-admin/subscriptions", CircleDollarSign),
+  { label: "02 · Province & Territory Management", items: [
+    soon("Province / City Dashboard", LayoutDashboard, "Tổng quan theo tỉnh/thành", ["/super-admin/portfolio-map"]),
+    soon("Province / City List", List, "Danh sách tỉnh/thành", ["/super-admin/portfolio-map"]),
+    soon("Province / City Detail", MapPin, "Chi tiết tỉnh/thành", ["/super-admin/portfolio-map"]),
+    soon("Territory Management", Globe2, "Quản lý địa bàn, vùng phụ trách", ["/super-admin/portfolio-map"]),
+    live("Partner Coverage", "/super-admin/portfolio-map", Map, "Bản đồ tỉnh/thành & vùng phủ đối tác"),
+    soon("Parking Lot Coverage", MapPinned, "Độ phủ bãi xe theo địa bàn", ["/super-admin/portfolio-map", "/super-admin/parking-lots"]),
+    soon("Regional Performance", BarChart3, "Hiệu quả theo vùng", ["/reports"]),
   ] },
-  { label: "03 · Bãi xe, địa bàn & quy hoạch", items: [
-    superAdminLink("Danh sách bãi xe", "/super-admin/parking-lots", Map),
-    superAdminLink("Bản đồ tỉnh/thành & vùng phủ", "/super-admin/portfolio-map", Map),
-    superAdminLink("Duyệt đối tác & bãi xe", "/super-admin/approvals", CheckCircle2),
-    superAdminLink("Giờ hoạt động bãi xe", "/super-admin/operating-hours", Clock3),
-    superAdminLink("Khu vực & sơ đồ bãi", "/super-admin/zones", Layers),
-    superAdminLink("Cấu hình bãi (chọn nhanh)", "/super-admin/site-configuration", Settings),
-    superAdminLink("Gắn camera & barie vào làn", "/super-admin/lane-equipment", Camera),
-    superAdminLink("Mẫu cấu hình theo Parking Mode", "/super-admin/lot-templates", Layers),
+  { label: "03 · Partner Management", items: [
+    soon("Partner Dashboard", LayoutDashboard, "Tổng quan đối tác", ["/super-admin/partners"]),
+    live("Partner List", "/super-admin/partners", Building2, "Danh sách đối tác, tenant & điều kiện thương mại"),
+    soon("Create Partner", FilePlus2, "Tạo đối tác mới", ["/super-admin/partners", "/super-admin/approvals"]),
+    soon("Partner 360", Building2, "Hồ sơ đối tác 360°", ["/super-admin/partners"]),
+    soon("Partner Business Information", FileText, "Thông tin pháp lý và kinh doanh của đối tác", ["/super-admin/partners"]),
+    live("Partner Agreements & Documents", "/super-admin/subscriptions", Crown, "Hợp đồng, gói dịch vụ & thuê bao đối tác"),
+    live("Partner Users & Roles", "/super-admin/organization-site-roles", UserCog, "Người dùng đối tác, tổ chức, bãi & phạm vi truy cập"),
+    soon("Partner Permissions", Shield, "Quyền của đối tác", ["/super-admin/organization-site-roles", "/super-admin/roles"]),
+    soon("Partner Parking Lot Portfolio", Map, "Danh mục bãi xe của đối tác", ["/super-admin/parking-lots", "/super-admin/portfolio-map"]),
+    soon("Partner Performance", TrendingUp, "Hiệu quả đối tác", ["/reports"]),
+    soon("Partner Settlement", Scale, "Quyết toán với đối tác", ["/super-admin/financial"]),
   ] },
-  { label: "04 · Danh mục & biểu giá", items: [
-    superAdminLink("Danh mục phương tiện", "/super-admin/vehicles", Car),
-    superAdminLink("Biểu giá, quy tắc & ưu đãi", "/super-admin/pricing", CircleDollarSign),
+  { label: "04 · Site & Parking Lot Management", items: [
+    soon("Site Dashboard", LayoutDashboard, "Tổng quan địa điểm (Site)", ["/super-admin/parking-lots"]),
+    soon("Site List", List, "Danh sách địa điểm (Site)", ["/super-admin/parking-lots"]),
+    soon("Create Site", FilePlus2, "Tạo địa điểm: đối tác, địa chỉ, người quản lý", ["/super-admin/parking-lots"]),
+    soon("Site 360", Building, "Hồ sơ địa điểm 360°", ["/super-admin/parking-lots"]),
+    soon("Site Information", FileText, "Thông tin địa điểm", ["/super-admin/parking-lots"]),
+    live("Parking Lot Management", "/super-admin/parking-lots", Car, "Danh sách bãi xe"),
+    soon("Create Parking Lot", PackagePlus, "Tạo bãi xe: Site, Parking Model, loại bãi", ["/super-admin/parking-lots", "/super-admin/lot-templates"]),
+    soon("Parking Lot Detail / 360", Car, "Hồ sơ bãi xe 360°", ["/super-admin/parking-lots", "/parking-360-export"]),
+    soon("Parking Lot Assignment", Link2, "Gán bãi xe cho đối tác và người quản lý", ["/super-admin/organization-site-roles"]),
+    live("Site Configuration Overview", "/super-admin/site-configuration", Settings, "Cấu hình bãi (chọn nhanh)"),
+    soon("Site Deployment & Commissioning", Rocket, "Triển khai, chạy thử và nghiệm thu bãi", ["/super-admin/site-configuration", "/super-admin/devices", "/super-admin/approvals"]),
+    live("Site Approval", "/super-admin/approvals", CheckCircle2, "Duyệt đối tác & bãi xe"),
+    soon("Parking Lot Status & History", History, "Trạng thái và lịch sử bãi xe", ["/super-admin/parking-lots"]),
+  ] },
+  { label: "05 · Parking Configuration", items: [
+    ...navFolder("5.1 · Parking Model Management", Boxes, [
+      soon("Parking Model Dashboard", LayoutDashboard, "Tổng quan mô hình gửi xe", ["/super-admin/lot-templates"]),
+      live("Parking Model List", "/super-admin/lot-templates", List, "Mẫu cấu hình theo Parking Mode"),
+      soon("Create / Edit Parking Model", FilePlus2, "Tạo / sửa mô hình gửi xe", ["/super-admin/lot-templates"]),
+      soon("Parking Model Detail / 360", Boxes, "Hồ sơ mô hình gửi xe 360°", ["/super-admin/lot-templates"]),
+      soon("Parking Model Version Management", History, "Quản lý phiên bản mô hình", ["/super-admin/lot-templates"]),
+      soon("Parking Model Approval & Publishing", BadgeCheck, "Phê duyệt và phát hành mô hình", ["/super-admin/lot-templates"]),
+    ]),
+    ...navFolder("5.2 · Parking Lot Type Master", Tags, [
+      soon("Parking Lot Type List", List, "Danh mục loại bãi xe"),
+      soon("Create / Edit Parking Lot Type", FilePlus2, "Tạo / sửa loại bãi xe"),
+      soon("Parking Lot Type Configuration", Sliders, "Cấu hình loại bãi xe"),
+    ]),
+    ...navFolder("5.3 · Parking Area Configuration", Layers, [
+      soon("Parking Area Type Master", Tags, "Danh mục loại khu vực", ["/super-admin/zones"]),
+      live("Parking Area Management", "/super-admin/zones", Layers, "Khu vực & sơ đồ bãi"),
+      soon("Area Layout & Capacity", Map, "Sơ đồ và sức chứa khu vực", ["/super-admin/zones"]),
+      soon("Area – Vehicle Type Assignment", Link2, "Gán loại xe cho khu vực", ["/super-admin/zones"]),
+    ]),
+    ...navFolder("5.4 · Vehicle Type Master", Car, [
+      soon("Vehicle Category", Tags, "Nhóm phương tiện"),
+      soon("Vehicle Type List", List, "Danh mục loại xe"),
+      soon("Vehicle Type Configuration", Sliders, "Cấu hình loại xe"),
+    ]),
+    ...navFolder("5.5 · Access Control Method Master", KeyRound, [
+      soon("Access Method List", List, "Danh mục phương thức kiểm soát ra vào"),
+      soon("ANPR", ScanLine, "Nhận diện biển số", ["/super-admin/camera-config"]),
+      soon("RFID Card", CreditCard, "Thẻ RFID", ["/super-admin/cards/catalog"]),
+      soon("Barcode / Ticket", Barcode, "Mã vạch / vé giấy", ["/super-admin/tickets"]),
+      soon("QR Code", QrCode, "Mã QR"),
+      soon("Manual Control", Hand, "Điều khiển thủ công"),
+      soon("Access Method Configuration", Sliders, "Cấu hình phương thức ra vào"),
+    ]),
+    ...navFolder("5.6 · Parking Fee Configuration", CircleDollarSign, [
+      live("Fee Type Master", "/super-admin/pricing", CircleDollarSign, "Biểu giá, quy tắc & ưu đãi"),
+      soon("Hourly Pricing", Clock3, "Giá theo giờ", ["/super-admin/pricing"]),
+      soon("Daily Pricing", CalendarDays, "Giá theo ngày", ["/super-admin/pricing"]),
+      soon("Monthly Pricing", CalendarClock, "Giá theo tháng", ["/super-admin/pricing", "/super-admin/card-pass/fees"]),
+      soon("Flat / Fixed Pricing", Receipt, "Giá cố định theo lượt", ["/super-admin/pricing"]),
+      soon("Special Pricing Rules", Sliders, "Quy tắc giá đặc biệt", ["/super-admin/pricing"]),
+    ]),
+    ...navFolder("5.7 · Parking Rules & Policies", ScrollText, [
+      soon("Entry Rules", ArrowDownToLine, "Quy tắc xe vào"),
+      soon("Exit Rules", ArrowUpFromLine, "Quy tắc xe ra"),
+      soon("Access Restrictions", Ban, "Hạn chế ra vào"),
+      soon("Grace Period", Timer, "Thời gian miễn phí", ["/super-admin/pricing"]),
+      soon("Overstay Rules", Clock3, "Quy tắc gửi quá giờ"),
+      soon("Lost Ticket / Card Rules", AlertTriangle, "Quy tắc mất vé / mất thẻ", ["/super-admin/cards/lifecycle"]),
+    ]),
+    ...navFolder("5.8 · Lane Configuration", Split, [
+      soon("Lane Type Master", Tags, "Danh mục loại làn"),
+      soon("Lane Mode Configuration", Sliders, "Cấu hình chế độ làn"),
+      soon("Entry Lane Template", ArrowDownToLine, "Mẫu làn vào", ["/super-admin/lot-templates"]),
+      soon("Exit Lane Template", ArrowUpFromLine, "Mẫu làn ra", ["/super-admin/lot-templates"]),
+      soon("Lane Direction", ArrowLeftRight, "Chiều làn"),
+      soon("Lane Capacity", Gauge, "Công suất làn"),
+    ]),
+    ...navFolder("5.9 · Entry / Exit Configuration", DoorOpen, [
+      soon("Entry Configuration", ArrowDownToLine, "Cấu hình xe vào", ["/super-admin/site-configuration"]),
+      soon("Exit Configuration", ArrowUpFromLine, "Cấu hình xe ra", ["/super-admin/site-configuration"]),
+      soon("Access Validation Rules", ShieldCheck, "Quy tắc kiểm tra quyền ra vào", ["/super-admin/cards/entitlements"]),
+      soon("Barrier Control Requirements", Lock, "Yêu cầu điều khiển barie"),
+    ]),
+    ...navFolder("5.10 · Parking Capacity Configuration", Gauge, [
+      soon("Capacity Rules", ListChecks, "Quy tắc sức chứa"),
+      soon("Capacity Allocation", PieChart, "Phân bổ sức chứa", ["/super-admin/zones"]),
+      soon("Occupancy Threshold", Gauge, "Ngưỡng lấp đầy"),
+      soon("Capacity Monitoring Rules", MonitorCheck, "Quy tắc giám sát sức chứa"),
+    ]),
+    ...navFolder("5.11 · Operating Hours Configuration", Clock3, [
+      live("Operating Hours", "/super-admin/operating-hours", Clock3, "Giờ hoạt động bãi xe"),
+      soon("Holiday Calendar", CalendarDays, "Lịch ngày lễ", ["/super-admin/operating-hours"]),
+      soon("Special Operating Schedules", CalendarClock, "Lịch hoạt động đặc biệt", ["/super-admin/operating-hours"]),
+    ]),
+    ...navFolder("5.12 · Monthly Parking Configuration", Ticket, [
+      soon("Monthly Parking Plans", Ticket, "Gói gửi xe tháng", ["/super-admin/card-pass/catalog"]),
+      soon("Subscription Rules", ListChecks, "Quy tắc thuê bao", ["/super-admin/card-pass/policies"]),
+      soon("Renewal Rules", RefreshCw, "Quy tắc gia hạn", ["/super-admin/card-pass/policies"]),
+      soon("Expiration Rules", Clock3, "Quy tắc hết hạn", ["/super-admin/card-pass/policies"]),
+    ]),
   ] },
   // Card & Access Management, exactly as the module design tree (docs/specs/11-the-va-quyen-ra-vao/06-man-hinh.md §2.1).
-  { label: "05 · Card & Access Management", items: [
+  { label: "06 · Card & Access Management", items: [
     { name: "Card Dashboard", path: "/super-admin/cards/dashboard", icon: LayoutDashboard, hint: "Tổng quan thẻ" },
     ...navFolder("Card Master Data", Layers, [
       { name: "Card Types", path: "/super-admin/cards/catalog", query: "tab=types", isDefault: true, icon: Tags, hint: "Loại thẻ" },
@@ -526,62 +495,177 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     { name: "Card Fees & Deposits", path: "/super-admin/cards/finance", icon: Wallet, hint: "Phí thẻ và tiền đặt cọc" },
     { name: "Card Reports & Audit Logs", path: "/super-admin/cards/audit", icon: ScrollText, hint: "Báo cáo thẻ và nhật ký thao tác" },
   ] },
-  { label: "06 · Vé tháng, vé lượt và thuê bao", items: [
-    superAdminLink("Tổng quan vé tháng", "/super-admin/card-pass/dashboard", Ticket),
-    superAdminLink("Loại vé tháng", "/super-admin/card-pass/catalog", Layers),
-    superAdminLink("Chính sách vé tháng", "/super-admin/card-pass/policies", Shield),
-    superAdminLink("Yêu cầu đăng ký vé tháng", "/super-admin/card-pass/requests", ClipboardCheck),
-    superAdminLink("Đối tác và bãi có vé tháng", "/super-admin/card-pass/partners-sites", Building2),
-    superAdminLink("Phí vé tháng", "/super-admin/card-pass/fees", CircleDollarSign),
-    superAdminLink("Vé và chứng từ gửi xe", "/super-admin/tickets", Ticket),
+  { label: "07 · Vé tháng, vé lượt và thuê bao", items: [
+    { name: "Tổng quan vé tháng", path: "/super-admin/card-pass/dashboard", icon: Ticket },
+    { name: "Loại vé tháng", path: "/super-admin/card-pass/catalog", icon: Layers },
+    { name: "Chính sách vé tháng", path: "/super-admin/card-pass/policies", icon: Shield },
+    { name: "Yêu cầu đăng ký vé tháng", path: "/super-admin/card-pass/requests", icon: ClipboardCheck },
+    { name: "Đối tác và bãi có vé tháng", path: "/super-admin/card-pass/partners-sites", icon: Building2 },
+    { name: "Phí vé tháng", path: "/super-admin/card-pass/fees", icon: CircleDollarSign },
+    { name: "Vé và chứng từ gửi xe", path: "/super-admin/tickets", icon: Ticket },
   ] },
-  { label: "07 · Giao dịch & trạng thái thanh toán", items: [
-    superAdminLink("Giao dịch & trạng thái thanh toán", "/super-admin/transactions", CircleDollarSign),
-    superAdminLink("Cổng thanh toán", "/super-admin/payment-providers", ShieldCheck),
-    superAdminLink("Báo cáo tài chính", "/super-admin/financial", FileText),
-    superAdminLink("Điều chỉnh giao dịch", "/super-admin/financial/adjustments", FileText),
+  { label: "08 · Customer & Vehicle Management", items: [
+    soon("Customer Dashboard", LayoutDashboard, "Tổng quan khách hàng"),
+    soon("Individual Customer", UserRound, "Khách hàng cá nhân", ["/super-admin/cards/assignments"]),
+    soon("Business Customer", Building2, "Khách hàng doanh nghiệp", ["/super-admin/cards/assignments"]),
+    soon("Customer 360", Users, "Hồ sơ khách hàng 360°"),
+    live("Vehicle Master", "/super-admin/vehicles", Car, "Danh mục phương tiện, biển số đen, lịch sử LPR"),
+    soon("Vehicle 360", Car, "Hồ sơ xe 360°", ["/super-admin/vehicles"]),
+    soon("License Plate History", History, "Lịch sử biển số", ["/super-admin/vehicles"]),
+    soon("Customer – Vehicle Relationships", Link2, "Quan hệ khách hàng – xe", ["/super-admin/vehicles", "/super-admin/cards/assignments"]),
+    soon("Registered / Monthly Vehicles", Ticket, "Xe đăng ký / xe vé tháng", ["/super-admin/card-pass/requests", "/super-admin/vehicles"]),
   ] },
-  { label: "08 · Thiết bị, ANPR & phần cứng", items: [
-    superAdminLink("Thiết bị và cấu hình", "/super-admin/devices", Cpu),
-    superAdminLink("Cấu hình camera & ANPR", "/super-admin/camera-config", Camera),
-    superAdminLink("Hồ sơ model, kết nối và protocol", "/super-admin/device-catalog", Wrench),
-    superAdminLink("Giám sát camera & thiết bị", "/super-admin/cameras-live", MonitorCheck),
-    superAdminLink("Gateway IoT", "/super-admin/iot-gateways", Radio),
-    { name: "Đầu đọc thẻ tại làn", path: "/super-admin/cards/readers", icon: ScanLine, hint: "Card readers" },
+  { label: "09 · Parking Operations Management", items: [
+    live("Parking Operations Dashboard", "/super-admin/operations-center", Activity, "Giám sát vận hành toàn mạng lưới"),
+    soon("Parking Sessions", ListChecks, "Phiên gửi xe", ["/super-admin/operations-center", "/super-admin/tickets"]),
+    soon("Vehicle Entry Management", ArrowDownToLine, "Quản lý xe vào", ["/super-admin/operations-center"]),
+    soon("Vehicle Exit Management", ArrowUpFromLine, "Quản lý xe ra", ["/super-admin/operations-center"]),
+    soon("Active Parking", Car, "Xe đang gửi", ["/super-admin/operations-center"]),
+    soon("Parking History", History, "Lịch sử gửi xe", ["/super-admin/transactions"]),
+    soon("Lost Card / Lost Ticket Management", AlertTriangle, "Xử lý mất thẻ / mất vé", ["/super-admin/cards/lifecycle"]),
+    soon("Manual Entry / Exit", Hand, "Cho xe vào / ra thủ công", ["/super-admin/cards/access"]),
+    soon("Overstay Management", Clock3, "Xe gửi quá giờ"),
+    soon("Violation Management", ShieldX, "Vi phạm"),
+    soon("Parking Capacity Monitoring", Gauge, "Giám sát sức chứa", ["/super-admin/operations-center"]),
+    live("Parking Incident Management", "/super-admin/support-tickets", Ticket, "Sự cố gửi xe & ticket hỗ trợ"),
+    soon("Parking Session Exception Management", ShieldAlert, "Ngoại lệ phiên gửi xe", ["/super-admin/financial/adjustments"]),
   ] },
-  { label: "09 · Local nodes, đồng bộ & firmware", items: [
-    superAdminLink("Local nodes, đồng bộ & firmware", "/super-admin/local-installations", Cpu),
-    superAdminLink("Chính sách đồng bộ ngoại tuyến", "/super-admin/system-config/offline-sync", RefreshCw),
-    superAdminLink("Quản lý phát hành", "/super-admin/system-config/releases", ClipboardCheck),
+  { label: "10 · ANPR & Device Management", items: [
+    ...navFolder("10.1 · Device Master Data", Tags, [
+      soon("Device Type Master", Tags, "Danh mục loại thiết bị", ["/super-admin/device-catalog"]),
+      soon("Device Brand Master", Factory, "Danh mục hãng thiết bị", ["/super-admin/device-catalog"]),
+      live("Device Model Master", "/super-admin/device-catalog", Wrench, "Hồ sơ model, kết nối và protocol"),
+    ]),
+    ...navFolder("10.2 · Device Inventory", Package, [
+      soon("Device Inventory Dashboard", LayoutDashboard, "Tổng quan kho thiết bị", ["/super-admin/devices"]),
+      live("Device Inventory List", "/super-admin/devices", Cpu, "Thiết bị và cấu hình"),
+      soon("Register New Device", PackagePlus, "Đăng ký thiết bị mới", ["/super-admin/devices"]),
+      soon("Device Detail / 360", Cpu, "Hồ sơ thiết bị 360°", ["/super-admin/devices"]),
+      soon("Device Ownership & Warranty", ShieldCheck, "Chủ sở hữu và bảo hành thiết bị", ["/super-admin/devices"]),
+      soon("Device Status & History", History, "Trạng thái và lịch sử thiết bị", ["/super-admin/devices"]),
+    ]),
+    ...navFolder("10.3 · Camera Management", Camera, [
+      live("Camera List", "/super-admin/cameras-live", Camera, "Danh sách & giám sát camera"),
+      soon("Camera Detail", Camera, "Chi tiết camera", ["/super-admin/cameras-live"]),
+      live("Camera Technical Configuration", "/super-admin/camera-config", Sliders, "Cấu hình camera & ANPR"),
+      soon("Camera Connection Settings", Plug, "Kết nối camera (RTSP, tài khoản)", ["/super-admin/camera-config", "/super-admin/device-catalog"]),
+      live("Camera – Lane Assignment", "/super-admin/lane-equipment", Link2, "Gắn camera & barie vào làn"),
+    ]),
+    ...navFolder("10.4 · ANPR Engine Management", ScanLine, [
+      soon("ANPR Engine List", List, "Danh sách engine nhận diện biển số", ["/super-admin/local-installations"]),
+      soon("ANPR Configuration", Sliders, "Cấu hình ANPR", ["/super-admin/camera-config"]),
+      soon("Recognition Settings", Settings, "Thiết lập nhận diện", ["/super-admin/camera-config"]),
+      soon("Recognition Event Logs", ScrollText, "Nhật ký nhận diện biển số", ["/super-admin/vehicles"]),
+    ]),
+    ...navFolder("10.5 · Barrier Management", Lock, [
+      soon("Barrier List", List, "Danh sách barie", ["/super-admin/devices"]),
+      soon("Barrier Configuration", Sliders, "Cấu hình barie", ["/super-admin/devices"]),
+      soon("Barrier Status", Activity, "Trạng thái barie"),
+      soon("Barrier Event Logs", ScrollText, "Nhật ký barie"),
+    ]),
+    ...navFolder("10.6 · Controller Management", HardDrive, [
+      soon("Controller List", List, "Danh sách bộ điều khiển", ["/super-admin/devices"]),
+      soon("Controller Configuration", Sliders, "Cấu hình bộ điều khiển", ["/super-admin/devices"]),
+      soon("Controller Communication", Network, "Kết nối bộ điều khiển"),
+    ]),
+    ...navFolder("10.7 · Device Gateway Management", Router, [
+      live("Gateway List", "/super-admin/iot-gateways", Radio, "Gateway IoT"),
+      soon("Gateway Configuration", Sliders, "Cấu hình gateway", ["/super-admin/iot-gateways"]),
+      soon("Gateway Communication", Network, "Kết nối gateway", ["/super-admin/iot-gateways"]),
+    ]),
+    ...navFolder("10.8 · Parking Core Management", Server, [
+      live("Parking Core Deployment", "/super-admin/local-installations", Server, "Local nodes, đồng bộ & firmware"),
+      soon("Parking Core Configuration", Sliders, "Cấu hình Parking Core", ["/super-admin/local-installations"]),
+      soon("Parking Core Monitoring", MonitorCheck, "Giám sát Parking Core", ["/super-admin/local-installations", "/super-admin/monitoring"]),
+      live("Parking Core Version Management", "/super-admin/system-config/releases", ClipboardCheck, "Quản lý phát hành, phiên bản và rollback"),
+    ]),
+    ...navFolder("10.9 · Edge Computer Management", Cpu, [
+      soon("Edge Computer List", List, "Danh sách máy Edge", ["/super-admin/local-installations"]),
+      soon("Edge Configuration", Sliders, "Cấu hình Edge", ["/super-admin/local-installations"]),
+      soon("Edge Application Deployment", Rocket, "Triển khai ứng dụng Edge", ["/super-admin/system-config/releases"]),
+      soon("Edge Health Monitoring", MonitorCheck, "Giám sát sức khỏe Edge", ["/super-admin/local-installations"]),
+    ]),
+    ...navFolder("10.10 · Device Assignment Management", Link2, [
+      soon("Device Assignment Overview", LayoutDashboard, "Tổng quan gán thiết bị", ["/super-admin/lane-equipment", "/super-admin/devices"]),
+      soon("Site Assignment", Building, "Gán thiết bị vào địa điểm", ["/super-admin/devices"]),
+      soon("Parking Lot Assignment", Car, "Gán thiết bị vào bãi xe", ["/super-admin/devices"], "device-parking-lot-assignment"),
+      live("Lane Assignment", "/super-admin/lane-equipment", Split, "Gắn camera & barie vào làn (gán thiết bị theo làn)"),
+      live("Card Reader – Lane Assignment", "/super-admin/cards/readers", ScanLine, "Đầu đọc thẻ tại làn"),
+      soon("Device Transfer / Reassignment", ArrowRightLeft, "Điều chuyển thiết bị", ["/super-admin/devices"]),
+      soon("Device Unassignment", Undo2, "Gỡ gán thiết bị", ["/super-admin/devices"]),
+    ]),
+    ...navFolder("10.11 · Device Configuration Profiles", Sliders, [
+      soon("Configuration Profile List", List, "Danh sách hồ sơ cấu hình thiết bị", ["/super-admin/device-catalog"]),
+      soon("Camera Profiles", Camera, "Hồ sơ cấu hình camera", ["/super-admin/camera-config"]),
+      soon("ANPR Profiles", ScanLine, "Hồ sơ cấu hình ANPR", ["/super-admin/camera-config"]),
+      soon("Barrier Profiles", Lock, "Hồ sơ cấu hình barie"),
+      soon("Controller Profiles", HardDrive, "Hồ sơ cấu hình bộ điều khiển"),
+      soon("Gateway Profiles", Router, "Hồ sơ cấu hình gateway", ["/super-admin/iot-gateways"]),
+      soon("Edge Profiles", Cpu, "Hồ sơ cấu hình Edge", ["/super-admin/local-installations"]),
+      soon("Configuration Version Management", History, "Quản lý phiên bản cấu hình", ["/super-admin/system-config/releases"]),
+    ]),
+    ...navFolder("10.12 · Device Monitoring & Logs", MonitorCheck, [
+      soon("Device Online / Offline", Activity, "Thiết bị trực tuyến / mất kết nối", ["/super-admin/cameras-live", "/super-admin/monitoring"]),
+      soon("Device Health Monitoring", MonitorCheck, "Giám sát sức khỏe thiết bị", ["/super-admin/monitoring"]),
+      soon("Connection Monitoring", Network, "Giám sát kết nối", ["/super-admin/monitoring"]),
+      soon("Device Alerts", Bell, "Cảnh báo thiết bị", ["/super-admin/monitoring"]),
+      soon("Device Event Logs", ScrollText, "Nhật ký sự kiện thiết bị", ["/super-admin/system-logs"]),
+      soon("Communication Logs", ScrollText, "Nhật ký giao tiếp", ["/super-admin/system-logs"]),
+      soon("Configuration Logs", ScrollText, "Nhật ký thay đổi cấu hình", ["/super-admin/system-logs"]),
+      soon("Synchronization Logs", ScrollText, "Nhật ký đồng bộ", ["/super-admin/local-installations"]),
+    ]),
+    ...navFolder("10.13 · Offline / Online Synchronization", RefreshCw, [
+      soon("Synchronization Dashboard", LayoutDashboard, "Tổng quan đồng bộ", ["/super-admin/local-installations"]),
+      soon("Offline Queue Monitoring", ListChecks, "Giám sát hàng đợi ngoại tuyến", ["/super-admin/local-installations"]),
+      live("Data Synchronization", "/super-admin/system-config/offline-sync", RefreshCw, "Chính sách đồng bộ ngoại tuyến"),
+      soon("Synchronization Error Management", AlertTriangle, "Xử lý lỗi đồng bộ", ["/super-admin/local-installations"]),
+    ]),
   ] },
-  { label: "10 · Giám sát toàn mạng lưới", items: [
-    superAdminLink("Giám sát toàn mạng lưới", "/super-admin/operations-center", MonitorCheck),
+  { label: "11 · Payment & Finance Management", items: [
+    live("Payment Configuration", "/super-admin/payment-providers", ShieldCheck, "Cổng thanh toán"),
+    soon("Payment Method Management", Wallet, "Phương thức thanh toán", ["/super-admin/payment-providers"]),
+    live("Parking Fee Transactions", "/super-admin/transactions", CircleDollarSign, "Giao dịch & trạng thái thanh toán"),
+    soon("Payment History", History, "Lịch sử thanh toán", ["/super-admin/transactions"]),
+    soon("Cash Management", Banknote, "Quản lý tiền mặt", ["/super-admin/financial/adjustments"]),
+    soon("QR Payment Management", QrCode, "Thanh toán QR", ["/super-admin/payment-providers", "/super-admin/transactions"]),
+    live("Revenue Management", "/super-admin/financial", FileText, "Báo cáo tài chính & doanh thu"),
+    soon("Partner Revenue", Building2, "Doanh thu đối tác", ["/super-admin/financial"]),
+    soon("Site Revenue", Car, "Doanh thu theo bãi", ["/super-admin/financial"]),
+    soon("Reconciliation", Scale, "Đối soát", ["/super-admin/transactions"]),
+    soon("Partner Settlement", Scale, "Quyết toán với đối tác", ["/super-admin/financial"], "finance-partner-settlement"),
+    live("Refund Management", "/super-admin/financial/adjustments", Undo2, "Hoàn phí, điều chỉnh & xác nhận tiền mặt"),
   ] },
-  { label: "11 · Sự cố & cảnh báo hệ thống", items: [
-    superAdminLink("Sự cố & cảnh báo hệ thống", "/super-admin/monitoring", AlertTriangle),
-    superAdminLink("Ticket hỗ trợ", "/super-admin/support-tickets", Ticket),
-    superAdminLink("Support/NOC & quyền truy cập tạm thời", "/support/operations-center", Shield),
+  { label: "12 · Reports & Analytics", items: [
+    live("Platform Reports", "/reports", BarChart3, "Báo cáo & phân tích"),
+    soon("Province / City Reports", Map, "Báo cáo theo tỉnh/thành", ["/reports"]),
+    soon("Partner Reports", Building2, "Báo cáo đối tác", ["/reports"]),
+    live("Site / Parking Lot Reports", "/parking-360-export", ArrowDownToLine, "Xuất dữ liệu bãi xe toàn mạng lưới (Parking 360)"),
+    soon("Vehicle Statistics", Car, "Thống kê phương tiện", ["/reports"]),
+    soon("Card Issuance Reports", CreditCard, "Báo cáo cấp thẻ", ["/super-admin/cards/audit"]),
+    soon("Card Usage Reports", ScanLine, "Báo cáo sử dụng thẻ", ["/super-admin/cards/audit"]),
+    soon("Parking Occupancy Reports", Gauge, "Báo cáo tỷ lệ lấp đầy", ["/reports"]),
+    soon("Revenue Reports", CircleDollarSign, "Báo cáo doanh thu", ["/reports", "/super-admin/financial"]),
+    soon("Device Performance Reports", Cpu, "Báo cáo hiệu suất thiết bị", ["/reports"]),
+    soon("Operational Reports", Activity, "Báo cáo vận hành", ["/reports"]),
   ] },
-  { label: "12 · Người dùng, vai trò & phân quyền", items: [
-    superAdminLink("Quản lý tài khoản", "/super-admin/accounts", Users),
-    superAdminLink("Hồ sơ nhân sự", "/super-admin/staff", Users),
-    superAdminLink("Bộ phận", "/super-admin/departments", Building2),
-    superAdminLink("Vai trò & quyền portal", "/super-admin/roles", Shield),
-    superAdminLink("Tổ chức, bãi & phạm vi truy cập", "/super-admin/organization-site-roles", Building2),
-  ] },
-  { label: "13 · Cấu hình, tích hợp & nhật ký", items: [
-    superAdminLink("Feature flags", "/super-admin/system-config/feature-flags", Settings),
-    superAdminLink("Quyền module portal", "/super-admin/system-config/portal-modules", ShieldCheck),
-    superAdminLink("Mẫu thông báo", "/super-admin/system-config/notifications", Activity),
-    superAdminLink("Kết nối hệ thống", "/super-admin/integrations/connectors", Radio),
-    superAdminLink("Ứng dụng API", "/super-admin/integrations/clients", KeyRound),
-    superAdminLink("Webhook", "/super-admin/integrations/webhooks", Activity),
-    superAdminLink("Tham chiếu Secrets", "/super-admin/integrations/secrets", KeyRound),
-    superAdminLink("Giới hạn tốc độ API", "/super-admin/integrations/rate-limits", Activity),
-    superAdminLink("System logs & audit", "/super-admin/system-logs", ScrollText),
+  { label: "13 · System Administration", items: [
+    live("User Management", "/super-admin/accounts", Users, "Quản lý tài khoản"),
+    live("Staff Profiles", "/super-admin/staff", UserRound, "Hồ sơ nhân sự nội bộ"),
+    live("Departments", "/super-admin/departments", Building2, "Bộ phận"),
+    live("Role Management", "/super-admin/roles", Shield, "Vai trò & quyền portal"),
+    soon("Permission Management (RBAC)", Fingerprint, "Phân quyền theo vai trò (RBAC)", ["/super-admin/roles", "/super-admin/organization-site-roles"]),
+    live("Portal Access Management", "/super-admin/system-config/portal-modules", ShieldCheck, "Quyền module portal"),
+    live("Notification Management", "/super-admin/system-config/notifications", Bell, "Mẫu thông báo"),
+    live("Audit Logs", "/super-admin/system-logs", ScrollText, "System logs & audit"),
+    live("System Configuration", "/super-admin/system-config/feature-flags", Settings, "Cấu hình hệ thống, feature flags"),
+    live("API Management", "/super-admin/integrations/clients", KeyRound, "Ứng dụng API, webhook, secret, giới hạn tốc độ", {
+      also: ["/super-admin/integrations/webhooks", "/super-admin/integrations/secrets", "/super-admin/integrations/rate-limits"],
+    }),
+    live("Integration Management", "/super-admin/integrations/connectors", Plug, "Kết nối hệ thống bên ngoài"),
+    live("Security & Access Logs", "/support/operations-center", Shield, "Support/NOC & quyền truy cập tạm thời"),
+    soon("Backup & Data Synchronization", Database, "Sao lưu & đồng bộ dữ liệu", ["/super-admin/system-config/offline-sync"]),
   ] },
 ];
-
 // Keep the established Super Admin module-toggle buckets stable while the sidebar
 // uses broader, easier-to-scan navigation groups.
 export const SUPER_ADMIN_MODULE_ACCESS_GROUPS: Array<{ label: string; configKey: string; paths: PortalRoutePath[] }> = [

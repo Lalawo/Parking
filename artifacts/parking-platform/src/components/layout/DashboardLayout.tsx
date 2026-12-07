@@ -353,7 +353,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       {treeBranch(nested, active)}
       {active && <span className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r-full bg-[#a6ddc8]" />}
       <Icon className={`${nested ? "h-[14px] w-[14px]" : "h-[15px] w-[15px]"} shrink-0 transition-colors ${active ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={active ? 2.2 : 1.8} />
-      <span className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
+      <span className="min-w-0 flex-1 whitespace-normal break-words">{item.name}</span>
       {active && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#a6ddc8]" />}
     </Link>;
   };
@@ -494,7 +494,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                           className={`group relative flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[12px] leading-[1.3] transition-colors duration-150 hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${folderActive ? "font-bold text-[#d3f0e5]" : "font-medium text-[#a4b7b4]"}`}>
                           {treeBranch(false, folderActive)}
                           <FolderIcon className={`h-[15px] w-[15px] shrink-0 ${folderActive ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={folderActive ? 2.2 : 1.8} />
-                          <span className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{segment.name}</span>
+                          <span className="min-w-0 flex-1 whitespace-normal break-words">{segment.name}</span>
                           <span className="shrink-0 text-[10px] tabular-nums text-[#78918f]">{segment.items.length}</span>
                           <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-[#78918f] transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
                         </button>
