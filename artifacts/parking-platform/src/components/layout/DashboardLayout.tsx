@@ -329,13 +329,17 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       .filter((item) => item.path && normalizeMenuSearchText([item.name, item.hint, item.folder].filter(Boolean).join(" ")).includes(normalizedMenuSearch))
       .map((item) => ({ ...item, groupLabel: item.folder ? `${group.label} › ${item.folder}` : group.label })))
     : [];
+  // Short horizontal branch from the parent's vertical guide line to an entry, so the menu reads as a tree.
+  const treeBranch = (nested: boolean, active = false) => <span aria-hidden="true"
+    className={`pointer-events-none absolute top-1/2 h-px -left-[13px] w-[10px] ${active ? "bg-[#6fae9a]" : "bg-[#2f4f53]"}`} />;
   const renderNavLink = (item: PortalNavItem, nested: boolean) => {
     const active = routeMatchesMenu(item);
     const Icon = item.icon;
     if (!item.path) return <div key={item.name}
       aria-disabled="true"
       title={item.status}
-      className="flex min-h-[38px] cursor-not-allowed items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-[12px] leading-[1.3] text-[#77908f]/75">
+      className="relative flex min-h-[38px] cursor-not-allowed items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-[12px] leading-[1.3] text-[#77908f]/75">
+      {treeBranch(nested)}
       <Icon className="h-[15px] w-[15px] shrink-0 text-[#6d8684]" />
       <span title={item.name} className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
       <span className="max-w-[74px] shrink-0 rounded border border-[#3b4846] bg-[#1b2929] px-1 py-0.5 text-right text-[8px] leading-tight text-[#a0a9a1]">{item.status}</span>
@@ -346,6 +350,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       aria-current={active ? "page" : undefined}
       title={item.hint ? `${item.name} · ${item.hint}` : item.name}
       className={`group relative flex ${nested ? "min-h-[34px]" : "min-h-[38px]"} items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[12px] leading-[1.3] transition-[background-color,border-color,color,transform] duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] active:translate-y-px ${active ? "border-[#3a625a] bg-[#213b39] font-bold text-[#d3f0e5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]" : "border-transparent font-medium text-[#a4b7b4] hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec]"}`}>
+      {treeBranch(nested, active)}
       {active && <span className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r-full bg-[#a6ddc8]" />}
       <Icon className={`${nested ? "h-[14px] w-[14px]" : "h-[15px] w-[15px]"} shrink-0 transition-colors ${active ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={active ? 2.2 : 1.8} />
       <span className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{item.name}</span>
@@ -475,7 +480,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               <AnimatePresence initial={false}>
                 {!isCollapsed && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.17, ease: "easeOut" }} className="overflow-hidden">
-                  <div id={groupId} className="space-y-0.5 pb-1">
+                  <div id={groupId} className={`mb-1 ml-3 space-y-0.5 border-l pl-3 ${isActive || group.label === activeGroupLabel ? "border-[#4b7d72]" : "border-[#2f4f53]"}`}>
                     {navSegments(group.items).map((segment) => {
                       if (segment.kind === "item") return renderNavLink(segment.item, false);
                       const folderKey = folderKeyOf(group.label, segment.name);
@@ -486,13 +491,14 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                       return <div key={folderKey} data-testid={`nav-folder-${segment.name}`}>
                         <button type="button" onClick={() => toggleFolder(folderKey)} aria-expanded={open} aria-controls={folderId}
                           data-testid={`button-toggle-folder-${segment.name}`}
-                          className={`group flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[12px] leading-[1.3] transition-colors duration-150 hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${folderActive ? "font-bold text-[#d3f0e5]" : "font-medium text-[#a4b7b4]"}`}>
+                          className={`group relative flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[12px] leading-[1.3] transition-colors duration-150 hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${folderActive ? "font-bold text-[#d3f0e5]" : "font-medium text-[#a4b7b4]"}`}>
+                          {treeBranch(false, folderActive)}
                           <FolderIcon className={`h-[15px] w-[15px] shrink-0 ${folderActive ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={folderActive ? 2.2 : 1.8} />
                           <span className="min-w-0 flex-1 whitespace-normal break-words lg:truncate">{segment.name}</span>
                           <span className="shrink-0 text-[10px] tabular-nums text-[#78918f]">{segment.items.length}</span>
                           <ChevronRight className={`h-3.5 w-3.5 shrink-0 text-[#78918f] transition-transform duration-200 ${open ? "rotate-90" : ""}`} />
                         </button>
-                        {open && <div id={folderId} role="group" aria-label={segment.name} className="mb-1 ml-[17px] space-y-0.5 border-l border-[#2a4546] pl-2">
+                        {open && <div id={folderId} role="group" aria-label={segment.name} className={`mb-1 ml-[17px] space-y-0.5 border-l pl-3 ${folderActive ? "border-[#4b7d72]" : "border-[#2f4f53]"}`}>
                           {segment.items.map((item) => renderNavLink(item, true))}
                         </div>}
                       </div>;
