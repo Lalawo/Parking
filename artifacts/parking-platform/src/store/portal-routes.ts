@@ -518,6 +518,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
       { name: "Access Denied", path: "/super-admin/cards/access", query: "tab=denied", icon: ShieldX, hint: "Lượt bị từ chối" },
       { name: "Manual Overrides", path: "/super-admin/cards/access", query: "tab=overrides", icon: Hand, hint: "Cho qua thủ công" },
       { name: "Device Synchronization", path: "/super-admin/cards/access", query: "tab=sync", icon: RefreshCw, hint: "Đồng bộ thẻ xuống thiết bị" },
+      { name: "Local Core Access Log", path: "/super-admin/card-pass/access-history", icon: ScrollText, hint: "Nhật ký ra vào từ Local Core (vé tháng, thẻ cũ chưa vào kho)" },
     ]),
     { name: "Card Fees & Deposits", path: "/super-admin/cards/finance", icon: Wallet, hint: "Phí thẻ và tiền đặt cọc" },
     { name: "Card Reports & Audit Logs", path: "/super-admin/cards/audit", icon: ScrollText, hint: "Báo cáo thẻ và nhật ký thao tác" },
@@ -529,7 +530,6 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     superAdminLink("Yêu cầu đăng ký vé tháng", "/super-admin/card-pass/requests", ClipboardCheck),
     superAdminLink("Đối tác và bãi có vé tháng", "/super-admin/card-pass/partners-sites", Building2),
     superAdminLink("Phí vé tháng", "/super-admin/card-pass/fees", CircleDollarSign),
-    superAdminLink("Nhật ký ra vào từ Local Core", "/super-admin/card-pass/access-history", ScrollText),
     superAdminLink("Vé và chứng từ gửi xe", "/super-admin/tickets", Ticket),
   ] },
   { label: "07 · Giao dịch & trạng thái thanh toán", items: [
@@ -663,13 +663,8 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     { label: "06 · Organization Users", items: [
       { name: "Partner Staff", path: "/partner/staff", icon: Users },
     ] },
-    { label: "07 · Site Services & Monthly Pass", items: [
-      { name: "Customer & Vehicle List", path: "/partner/vehicle-list", icon: Car },
-      { name: "Tổng quan vé tháng", path: "/partner/card-pass/overview", icon: Ticket },
-      { name: "Yêu cầu đăng ký vé tháng", path: "/partner/card-pass/requests", icon: ClipboardCheck },
-    ] },
     // Card Management, exactly as the module design (06-man-hinh.md §2.2). Policies, fees and entitlements open from the card dashboard.
-    { label: "08 · Card Management", items: [
+    { label: "07 · Card Management", items: [
       { name: "Card Dashboard", path: "/partner/cards/dashboard", icon: LayoutDashboard, hint: "Tổng quan thẻ" },
       { name: "Card Inventory", path: "/partner/cards/inventory", also: ["/partner/cards/detail"], icon: Package, hint: "Kho thẻ của đối tác" },
       { name: "Request Card Allocation", path: "/partner/cards/distribution", query: "tab=requests", isDefault: true, icon: ClipboardCheck, hint: "Yêu cầu cấp phát thẻ" },
@@ -682,6 +677,11 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Card Replacement Monitoring", path: "/partner/cards/lifecycle", query: "tab=replacements", icon: Repeat2, hint: "Giám sát đổi thẻ" },
       { name: "Access History", path: "/partner/cards/access", icon: History, hint: "Lịch sử ra vào" },
       { name: "Card Reports", path: "/partner/cards/audit", also: ["/partner/cards/finance", "/partner/cards/catalog"], icon: BarChart3, hint: "Báo cáo thẻ" },
+    ] },
+    { label: "08 · Site Services & Monthly Pass", items: [
+      { name: "Customer & Vehicle List", path: "/partner/vehicle-list", icon: Car },
+      { name: "Tổng quan vé tháng", path: "/partner/card-pass/overview", icon: Ticket },
+      { name: "Yêu cầu đăng ký vé tháng", path: "/partner/card-pass/requests", icon: ClipboardCheck },
     ] },
     { label: "09 · Support & Settings", items: [
       { name: "Support Requests", path: "/support/requests", icon: AlertTriangle },
@@ -723,13 +723,13 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Card Lock / Unlock", path: "/lot/cards/lifecycle", query: "tab=locks", icon: Lock, hint: "Khóa, mở khóa thẻ" },
       { name: "Access History", path: "/lot/cards/access", query: "tab=events", isDefault: true, alsoQuery: ["tab=denied", "tab=overrides"], icon: History, hint: "Lịch sử ra vào" },
       { name: "Access Exceptions", path: "/lot/cards/access", query: "tab=review", icon: ShieldAlert, hint: "Ngoại lệ ra vào" },
+      { name: "Local Core Access Log", path: "/lot/card-pass/access-history", icon: ScrollText, hint: "Nhật ký ra vào từ Local Core (vé tháng, thẻ cũ chưa vào kho)" },
       { name: "Card Reports", path: "/lot/cards/audit", also: ["/lot/cards/finance", "/lot/cards/catalog"], icon: BarChart3, hint: "Báo cáo thẻ" },
     ] },
     { label: "05 · Vé tháng và thuê bao", items: [
       { name: "Vòng đời vé tháng", path: "/lot/monthly-tickets", icon: Ticket },
       { name: "Yêu cầu đăng ký vé tháng", path: "/lot/card-pass/requests", icon: ClipboardCheck },
       { name: "Chính sách vé tháng tại bãi", path: "/lot/card-pass/catalog", icon: Layers },
-      { name: "Nhật ký ra vào từ Local Core", path: "/lot/card-pass/access-history", icon: ScrollText },
     ] },
     { label: "06 · Thanh toán & đối soát", items: [
       { name: "Payment Transactions", path: "/lot/transactions", icon: CircleDollarSign },
@@ -792,7 +792,6 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
     { label: "04 · Customer & Parking Lookup", items: [
       { name: "Customer, Vehicle & Session Search", path: "/staff/lookup", icon: Search },
       { name: "Tra cứu vé tháng", path: "/vehicle-cards", icon: Ticket },
-      { name: "Nhật ký ra vào từ Local Core", path: "/staff/card-pass/access-history", icon: ScrollText },
     ] },
     // Access Operations, exactly as the module design (06-man-hinh.md §2.4).
     { label: "05 · Access Operations", items: [
@@ -803,6 +802,7 @@ export const PORTAL_NAV_GROUPS: Record<UserRole, PortalNavGroup[]> = {
       { name: "Access Exception", path: "/staff/cards/events", query: "tab=exceptions", icon: ShieldAlert, hint: "Ngoại lệ ra vào" },
       { name: "Report Lost Card", path: "/staff/cards/verify", query: "tab=lost", icon: AlertTriangle, hint: "Báo mất thẻ" },
       { name: "Shift Access History", path: "/staff/cards/events", query: "tab=shift", icon: History, hint: "Lịch sử ra vào trong ca" },
+      { name: "Local Core Access Log", path: "/staff/card-pass/access-history", icon: ScrollText, hint: "Nhật ký ra vào từ Local Core (vé tháng, thẻ cũ chưa vào kho)" },
     ] },
     { label: "06 · Operations & Exceptions", items: [
       { name: "Operations & Exceptions", path: "/staff/operations-center", icon: AlertTriangle },

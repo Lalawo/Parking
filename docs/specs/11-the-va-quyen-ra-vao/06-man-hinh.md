@@ -59,12 +59,28 @@ Cấp 1 là nhóm, cấp 2 là thư mục mở ra hoặc thu lại được, c�
 | | Access Denied | Lượt bị từ chối | `…/access?tab=denied` |
 | | Manual Overrides | Cho qua thủ công | `…/access?tab=overrides` |
 | | Device Synchronization | Đồng bộ thẻ xuống thiết bị | `…/access?tab=sync` |
+| | Local Core Access Log | Nhật ký ra vào từ Local Core (vé tháng, thẻ cũ chưa vào kho) | `/super-admin/card-pass/access-history` |
 | | Card Fees & Deposits | Phí thẻ và tiền đặt cọc | `/super-admin/cards/finance` |
 | | Card Reports & Audit Logs | Báo cáo thẻ và nhật ký thao tác | `/super-admin/cards/audit` |
 
 "Đầu đọc thẻ tại làn" (`/super-admin/cards/readers`) nằm ở nhóm "08 · Thiết bị, ANPR & phần cứng". Card 360 (`…/cards/detail?id=…`) không có mục menu riêng, mở từ mã thẻ và tô sáng "Card List". Các tab phụ không có mục menu (Kiểm kê, Biểu phí, Hồ sơ quyền ra vào, Chờ xử lý, Khóa và mở khóa) vẫn mở được trong trang. Nhóm "06 · Vé tháng, vé lượt và thuê bao" giữ các màn hình vé tháng hiện có; "thẻ tháng" là quyền gửi xe, không phải loại thẻ.
 
-### 2.2 Đối tác · nhóm "08 · Card Management" (12 mục)
+#### Ranh giới hai nhóm "Thẻ" và "Vé tháng" (mọi portal)
+
+Hai nhóm quản lý hai đối tượng khác nhau nên vẫn tách riêng, đặt liền nhau, nhóm thẻ trước, nhóm vé tháng sau:
+
+| | Nhóm thẻ (Card & Access) | Nhóm vé tháng (Vé tháng, vé lượt và thuê bao) |
+|---|---|---|
+| Đối tượng | Thẻ vật lý và quyền ra vào (`cards`, `parking_entitlements`) | Sản phẩm thương mại vé tháng (`tickets`, `card_pass_policies`) |
+| Việc chính | Nhập kho, phân bổ, cấp, gán, mất/hỏng/đổi/thu hồi thẻ, giám sát ra vào | Loại vé, chính sách, đăng ký, gia hạn, phí tháng |
+| Phí | Phí thẻ và tiền cọc | Phí vé tháng |
+| Liên kết | Quyền `MONTHLY_PASS` trỏ tới vé tháng (`ticket_id`), không tạo bản sao | Ghi số thẻ lên vé tháng thì thẻ được cấp qua module thẻ |
+
+Mọi nhật ký ra vào nằm ở nhóm thẻ: "Nhật ký ra vào từ Local Core" (`…/card-pass/access-history`) chuyển từ nhóm vé tháng sang thư mục Card Access Monitoring (Super Admin), nhóm Card Operations (Site Admin) và Access Operations (Nhân viên làn), với tên "Local Core Access Log".
+
+Menu hiển thị dạng cây: mục cấp 2 thụt vào dưới tiêu đề nhóm, mục cấp 3 thụt sâu hơn dưới thư mục; mỗi cấp có đường dọc nối các mục và nhánh ngang tới từng mục, đường của nhóm hoặc thư mục chứa trang đang mở được làm sáng.
+
+### 2.2 Đối tác · nhóm "07 · Card Management" (12 mục)
 
 | Mục menu | Tiêu đề màn hình | Đường dẫn |
 |---|---|---|
@@ -83,7 +99,7 @@ Cấp 1 là nhóm, cấp 2 là thư mục mở ra hoặc thu lại được, c�
 
 Phí và tiền cọc, chính sách và biểu phí, quyền gửi xe của Đối tác không còn mục menu riêng; mở từ bảng "Màn hình khác của module thẻ" trên Tổng quan thẻ.
 
-### 2.3 Site Admin · nhóm "04 · Card Operations" (16 mục)
+### 2.3 Site Admin · nhóm "04 · Card Operations" (17 mục)
 
 | Mục menu | Tiêu đề màn hình | Đường dẫn |
 |---|---|---|
@@ -102,11 +118,12 @@ Phí và tiền cọc, chính sách và biểu phí, quyền gửi xe của Đ�
 | Card Lock / Unlock | Khóa, mở khóa thẻ | `…/lifecycle?tab=locks` |
 | Access History | Lịch sử ra vào | `/lot/cards/access?tab=events` (mặc định; gồm tab bị từ chối, cho qua thủ công) |
 | Access Exceptions | Ngoại lệ ra vào | `…/access?tab=review` |
+| Local Core Access Log | Nhật ký ra vào từ Local Core | `/lot/card-pass/access-history` |
 | Card Reports | Báo cáo thẻ | `/lot/cards/audit` |
 
 "Đầu đọc thẻ tại làn" (`/lot/cards/readers`) nằm ở nhóm "08 · Bãi xe, làn & thiết bị". Báo mất, báo hỏng, phí và cọc, chính sách của bãi mở từ tab trong trang Vòng đời thẻ hoặc từ bảng lối tắt trên Tổng quan thẻ. Đường dẫn cũ `/lot/card-pass/cards` chuyển hướng sang `/lot/cards/inventory`; nhóm "05 · Vé tháng và thuê bao" giữ màn hình vé tháng.
 
-### 2.4 Nhân viên làn (Local Operator) · nhóm "05 · Access Operations" (7 mục)
+### 2.4 Nhân viên làn (Local Operator) · nhóm "05 · Access Operations" (8 mục)
 
 | Mục menu | Tiêu đề màn hình | Đường dẫn |
 |---|---|---|
@@ -117,8 +134,9 @@ Phí và tiền cọc, chính sách và biểu phí, quyền gửi xe của Đ�
 | Access Exception | Ngoại lệ ra vào | `…/events?tab=exceptions` |
 | Report Lost Card | Báo mất thẻ | `/staff/cards/verify?tab=lost` |
 | Shift Access History | Lịch sử ra vào trong ca | `…/events?tab=shift` |
+| Local Core Access Log | Nhật ký ra vào từ Local Core | `/staff/card-pass/access-history` |
 
-"Tra cứu vé tháng" (`/vehicle-cards`) và "Nhật ký ra vào từ Local Core" (`/staff/card-pass/access-history`) chuyển về nhóm 04 của nhân viên. Thanh công việc của nhân viên (StaffWorkflowNav) có thêm lối tắt "Xác minh thẻ". Card 360 của nhân viên (`/staff/cards/detail`) chỉ đọc, có nút báo mất.
+"Tra cứu vé tháng" (`/vehicle-cards`) ở nhóm 04 của nhân viên. Thanh công việc của nhân viên (StaffWorkflowNav) có thêm lối tắt "Xác minh thẻ". Card 360 của nhân viên (`/staff/cards/detail`) chỉ đọc, có nút báo mất.
 
 ### 2.5 Kỹ thuật
 
