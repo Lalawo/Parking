@@ -366,6 +366,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
       moduleScreen("Parking Model Detail / 360", Boxes, "Hồ sơ mô hình gửi xe 360°", ["/super-admin/parking-lots", "/super-admin/site-configuration"]),
       moduleScreen("Parking Model Version Management", History, "Quản lý phiên bản mô hình", ["/super-admin/parking-lots", "/super-admin/site-configuration"]),
       moduleScreen("Parking Model Approval & Publishing", BadgeCheck, "Phê duyệt và phát hành mô hình", ["/super-admin/parking-lots", "/super-admin/site-configuration"]),
+      moduleScreen("Parking Operation Model", Sliders, "Manual, Ticket, RFID, ANPR, ANPR + RFID, QR, Free-flow, Multi-Mode: quy trình và thiết bị mẫu", [], "operation-model"),
     ]),
     ...navFolder("5.2 · Parking Lot Type Master", Tags, [
       moduleScreen("Parking Lot Type List", List, "Danh mục loại bãi xe"),
@@ -410,7 +411,7 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     ]),
     ...navFolder("5.8 · Lane Configuration", Split, [
       moduleScreen("Lane Type Master", Tags, "Danh mục loại làn"),
-      moduleScreen("Lane Mode Configuration", Sliders, "Cấu hình chế độ làn"),
+      moduleScreen("Lane Mode Configuration", Sliders, "Lane Type: 1IN+1OUT, 2IN+2OUT, 2IN+1OUT, 1IN+2OUT, linh hoạt"),
       moduleScreen("Entry Lane Template", ArrowDownToLine, "Mẫu làn vào", ["/super-admin/site-configuration"]),
       moduleScreen("Exit Lane Template", ArrowUpFromLine, "Mẫu làn ra", ["/super-admin/site-configuration"]),
       moduleScreen("Lane Direction", ArrowLeftRight, "Chiều làn"),

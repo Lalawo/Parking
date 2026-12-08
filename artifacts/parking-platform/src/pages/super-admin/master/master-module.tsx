@@ -9,6 +9,7 @@ import {
 import { PROVINCES } from "@/lib/provinces";
 import { coordinatesFromGoogleMapsUrl, googleMapsUrlFor, isGoogleMapsUrl } from "@/lib/google-maps";
 import { MapLinkInput } from "../lot-create";
+import { DEPLOYMENT_API, ModelStructurePreview, useModelPreview, type ModelPreviewData } from "../model-structure";
 import { PARKING_MODEL_CODES } from "@/lib/parking-models";
 import { SUPER_ADMIN_MODULE_PATH } from "@/store/portal-routes";
 import { MODULE_VIEWS, specOf, type FieldSpec, type ModuleSpec, type ModuleView } from "./specs";
@@ -252,6 +253,7 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
   const [attributes, setAttributes] = useState<Record<string, any>>({});
   const [tab, setTab] = useState(spec.tabs?.[0]?.key ?? "");
   const action = useAction();
+  const generating = Boolean(spec.generator && !record);
   useEffect(() => {
     if (!open) return;
     setCode(record?.code ?? ""); setName(record?.name ?? "");
@@ -288,6 +290,8 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
     <div className="space-y-4">
       {spec.tabs && <Tabs tabs={spec.tabs.map((item, index) => ({ key: item.key, label: `${String(index + 1).padStart(2, "0")}. ${item.label}` }))} value={tab} onChange={setTab} />}
       {spec.tabs && <p className="text-xs text-muted-foreground">{spec.tabs.find((item) => item.key === tab)?.description}</p>}
+      {generating && (!spec.tabs || tab === spec.tabs[0].key) && open && <ModelGenerator lookups={lookups}
+        onGenerated={(draft) => { setCode(draft.code); setName(draft.name); setAttributes(draft.attributes); }} />}
       {(!spec.tabs || tab === spec.tabs[0].key) && <div className="grid gap-3 sm:grid-cols-2">
         <Field label={spec.codeLabel ?? "Mã"} required hint={record ? "Mã không đổi được sau khi tạo." : "Chữ, số, dấu chấm, gạch ngang; tự viết hoa."}>
           <TextInput value={code} disabled={Boolean(record)} onChange={(event) => setCode(event.target.value)} data-testid="input-master-code" />
@@ -296,6 +300,7 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
         {record && <Field label="Trạng thái / version"><p className="flex h-9 items-center gap-2 text-sm"><StatusPill status={record.status} /> v{record.version}</p></Field>}
       </div>}
       {spec.tabs && tab === "review" && <ReviewSummary spec={spec} attributes={attributes} />}
+      {spec.generator && tab === "review" && open && <AttributesPreview attributes={attributes} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {visible.map((field) => field.type === "boolean"
           ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} /></div>
@@ -307,6 +312,57 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
       <Feedback error={action.error} />
     </div>
   </Modal>;
+}
+
+type ModelDraft = { code: string; name: string; attributes: Record<string, any>; preview: ModelPreviewData };
+
+/**
+ * Parking Model generator: pick Parking Lot Type, Lane Type and Parking Operation Model; the code, name and every tab
+ * are filled from them (lanes, device slots, workflow, access, wheel groups). Only the code and name need setting.
+ */
+function ModelGenerator({ lookups, onGenerated }: { lookups: Lookups; onGenerated: (draft: ModelDraft) => void }) {
+  const [pick, setPick] = useState({ parkingLotTypeId: "", laneModeId: "", operationModelId: "" });
+  const [draft, setDraft] = useState<ModelDraft | null>(null);
+  const action = useAction();
+  const options = (module: string) => (lookups.records[module] ?? []).filter((row) => !row.archivedAt && row.status !== "inactive")
+    .map((row) => ({ value: row.id, label: `${row.code} · ${row.name}` }));
+  const ready = Boolean(pick.parkingLotTypeId && pick.laneModeId && pick.operationModelId);
+  useEffect(() => {
+    if (!ready) return;
+    void action.run(async () => {
+      const result = await api<ModelDraft>(`${DEPLOYMENT_API}/model-draft`, { body: {
+        parkingLotTypeId: Number(pick.parkingLotTypeId), laneModeId: Number(pick.laneModeId), operationModelId: Number(pick.operationModelId),
+      } });
+      setDraft(result);
+      onGenerated(result);
+    });
+  }, [pick.parkingLotTypeId, pick.laneModeId, pick.operationModelId]);
+  const set = (key: keyof typeof pick) => (value: string) => setPick((current) => ({ ...current, [key]: value }));
+  return <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3" data-testid="model-generator">
+    <div>
+      <p className="text-sm font-semibold">Sinh Parking Model</p>
+      <p className="text-xs text-muted-foreground">Chọn loại bãi, Lane Type và mô hình vận hành. Hệ thống điền sẵn làn, slot thiết bị, Local Core, Device Gateway, quy trình vào/ra, nhóm xe và phương thức ra vào; bạn chỉ cần đặt lại code và tên, các tab khác sửa nếu cần.</p>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Field label="Parking Lot Type" required><SelectInput testId="select-generator-lot-type" value={pick.parkingLotTypeId} onChange={set("parkingLotTypeId")} placeholder="— Chọn loại bãi —" options={options("parking-lot-type")} /></Field>
+      <Field label="Lane Type" required><SelectInput testId="select-generator-lane-type" value={pick.laneModeId} onChange={set("laneModeId")} placeholder="— 1IN+1OUT, 2IN+2OUT… —" options={options("lane-mode")} /></Field>
+      <Field label="Parking Operation Model" required><SelectInput testId="select-generator-operation" value={pick.operationModelId} onChange={set("operationModelId")} placeholder="— ANPR, RFID, Ticket… —" options={options("operation-model")} /></Field>
+    </div>
+    <Feedback error={action.error} />
+    {action.busy && <p className="text-xs text-muted-foreground">Đang sinh cấu hình…</p>}
+    {draft && !action.busy && <>
+      <p className="text-xs text-emerald-800" data-testid="generator-result">Đã điền sẵn từ mẫu: mã đề xuất <b className="font-mono">{draft.code}</b>, tên <b>{draft.name}</b>. Sửa code và tên bên dưới rồi Lưu (bản nháp, cần duyệt và phát hành).</p>
+      <ModelStructurePreview preview={draft.preview} />
+    </>}
+  </div>;
+}
+
+/** Review tab: the preview of the model as edited. */
+function AttributesPreview({ attributes }: { attributes: Record<string, any> }) {
+  const { data, error, loading } = useModelPreview({ attributes });
+  if (error) return <p className="text-xs text-destructive">{error}</p>;
+  if (!data) return <p className="text-xs text-muted-foreground">{loading ? "Đang dựng bản xem trước…" : ""}</p>;
+  return <ModelStructurePreview preview={data} title="Xem trước: bãi tạo từ model này sẽ có" />;
 }
 
 /** "Review & Publish" tab: what is still empty in the other tabs. */
@@ -380,13 +436,32 @@ function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
     setFormOpen(true);
     setOpenId("");
   }, [openId, data]);
+  const groupField = spec.groupBy ? spec.fields.find((field) => field.key === spec.groupBy) : undefined;
+  const filterFields = (spec.filters ?? []).map((key) => spec.fields.find((field) => field.key === key)).filter((field): field is FieldSpec => Boolean(field?.module));
+  const [group, setGroup] = useState("");
+  const [refFilters, setRefFilters] = useState<Record<string, string>>({});
   const rows = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase("vi");
     return (data ?? []).filter((row) => (!preset || row.attributes[preset.key] === preset.value)
       && (!statusFilter || row.status === statusFilter)
+      && filterFields.every((field) => !refFilters[field.key] || String(row.attributes[field.key] ?? "") === refFilters[field.key])
       && (!needle || `${row.code} ${row.name} ${spec.fields.map((field) => plainValue(field, row.attributes[field.key], lookups)).join(" ")}`.toLocaleLowerCase("vi").includes(needle)));
-  }, [data, preset, statusFilter, q, spec, lookups]);
-  const listFields = spec.fields.filter((field) => field.list && field.key !== preset?.key).slice(0, 5);
+  }, [data, preset, statusFilter, q, spec, lookups, refFilters]);
+  // Grouped lists (Parking Models by Parking Lot Type): one chip per group with its count, one table per group.
+  const groups = useMemo(() => {
+    if (!groupField?.module) return [];
+    const byKey = new Map<string, MasterRecord[]>();
+    for (const row of rows) {
+      const key = String(row.attributes[groupField.key] ?? "");
+      byKey.set(key, [...(byKey.get(key) ?? []), row]);
+    }
+    const known = (lookups.records[groupField.module] ?? []).filter((record) => byKey.has(String(record.id)))
+      .map((record) => ({ key: String(record.id), label: `${record.code} · ${record.name}`, rows: byKey.get(String(record.id))! }));
+    const others = [...byKey].filter(([key]) => !known.some((item) => item.key === key)).flatMap(([, items]) => items);
+    return others.length ? [...known, { key: "none", label: `Chưa chọn ${groupField.label}`, rows: others }] : known;
+  }, [rows, groupField, lookups]);
+  const shownGroups = group ? groups.filter((item) => item.key === group) : groups;
+  const listFields = spec.fields.filter((field) => field.list && field.key !== preset?.key && field.key !== groupField?.key).slice(0, 5);
   const columns: Array<Column<MasterRecord>> = [
     { header: spec.codeLabel ?? "Mã", cell: (row) => <span className="font-mono text-xs font-semibold">{row.code}</span> },
     { header: spec.nameLabel ?? "Tên", cell: (row) => <span className="font-semibold">{row.name}</span> },
@@ -414,14 +489,29 @@ function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
       </div>
       <SelectInput className="w-44" value={statusFilter} onChange={setStatusFilter} placeholder="Mọi trạng thái" ariaLabel="Trạng thái"
         options={(spec.workflow ? ["draft", "in_review", "approved", "published", "retired"] : spec.case ? CASE_STATUSES : ["active", "inactive"]).map((status) => ({ value: status, label: STATUS_LABELS[status] }))} />
+      {filterFields.map((field) => <SelectInput key={field.key} className="w-48" value={refFilters[field.key] ?? ""} placeholder={`Mọi ${field.label}`} ariaLabel={field.label}
+        testId={`select-master-filter-${field.key}`} onChange={(value) => setRefFilters((current) => ({ ...current, [field.key]: value }))}
+        options={(lookups.records[field.module!] ?? []).map((record) => ({ value: record.id, label: `${record.code} · ${record.name}` }))} />)}
       <Check label="Đã lưu trữ" checked={archived} onChange={setArchived} />
       <Button type="button" variant="outline" onClick={exportCsv} disabled={!rows.length}>Xuất CSV</Button>
       <Button type="button" onClick={() => { setEditing(null); setFormOpen(true); }} data-testid="button-master-create"><Plus className="mr-1 h-4 w-4" />Tạo {spec.noun}</Button>
     </div>
     <Feedback error={action.error} notice={action.notice} />
     <LoadState loading={loading} error={error} onRetry={reload} />
-    <DataTable columns={columns} rows={rows} rowKey={(row) => row.id} loading={loading} minWidth={760} testId="table-master-records"
-      empty={archived ? "Không có bản ghi lưu trữ." : `Chưa có ${spec.noun} nào. Bấm "Tạo ${spec.noun}" để thêm.`} />
+    {groupField && groups.length > 0 && <div className="flex flex-wrap gap-1.5" data-testid="master-group-chips">
+      {[{ key: "", label: "Tất cả", count: rows.length }, ...groups.map((item) => ({ key: item.key, label: item.label.split(" · ").slice(1).join(" · ") || item.label, count: item.rows.length }))]
+        .map((chip) => <button key={chip.key || "all"} type="button" onClick={() => setGroup(chip.key)} data-testid={`chip-group-${chip.key || "all"}`}
+          className={`rounded-full border px-2.5 py-1 text-xs ${group === chip.key ? "border-emerald-600 bg-emerald-600 text-white" : "bg-background hover:bg-muted"}`}>
+          {chip.label} <span className="opacity-70">({chip.count})</span>
+        </button>)}
+    </div>}
+    {groupField && groups.length > 0
+      ? shownGroups.map((item) => <section key={item.key} className="space-y-1.5" data-testid={`master-group-${item.key}`}>
+        <h3 className="text-sm font-semibold">{item.label} <span className="font-normal text-muted-foreground">· {item.rows.length} {spec.noun}</span></h3>
+        <DataTable columns={columns} rows={item.rows} rowKey={(row) => row.id} loading={loading} minWidth={760} testId="table-master-records" />
+      </section>)
+      : <DataTable columns={columns} rows={rows} rowKey={(row) => row.id} loading={loading} minWidth={760} testId="table-master-records"
+        empty={archived ? "Không có bản ghi lưu trữ." : `Chưa có ${spec.noun} nào. Bấm "Tạo ${spec.noun}" để thêm.`} />}
     <p className="text-xs text-muted-foreground">{rows.length} bản ghi</p>
     <RecordForm spec={spec} record={editing} preset={preset} lookups={lookups} open={formOpen} onClose={() => setFormOpen(false)}
       onSaved={(saved) => { setFormOpen(false); action.setNotice(`Đã lưu ${saved.code} (v${saved.version}).`); reload(); reloadLookups(); }} />

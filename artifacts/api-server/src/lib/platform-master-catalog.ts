@@ -11,6 +11,24 @@ export type SeedRecord = { module: string; code: string; name: string; status?: 
 
 const ref = (module: string, code: string): SeedRef => ({ ref: `${module}:${code}` });
 
+/** Short prefix of each parking lot type in generated Parking Model codes (COM-ANPR-1IN1OUT) and the wheel groups it serves. */
+export const LOT_TYPE_MODEL_DEFAULTS: Record<string, { prefix: string; groups: string[] }> = {
+  PLT001: { prefix: "RES", groups: ["VC-2W", "VC-4W"] },
+  PLT002: { prefix: "COM", groups: ["VC-2W", "VC-4W"] },
+  PLT003: { prefix: "OFF", groups: ["VC-2W", "VC-4W"] },
+  PLT004: { prefix: "HOS", groups: ["VC-2W", "VC-4W"] },
+  PLT005: { prefix: "EDU", groups: ["VC-2W", "VC-4W"] },
+  PLT006: { prefix: "IND", groups: ["VC-2W", "VC-4W", "VC-6W", "VC-10W"] },
+  PLT007: { prefix: "PUB", groups: ["VC-2W", "VC-4W"] },
+  PLT008: { prefix: "AIR", groups: ["VC-4W", "VC-6W"] },
+  PLT009: { prefix: "HOT", groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT010: { prefix: "EVT", groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT011: { prefix: "HUB", groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT012: { prefix: "LOG", groups: ["VC-4W", "VC-6W", "VC-10W"] },
+  PLT013: { prefix: "MIX", groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT014: { prefix: "OTH", groups: ["VC-2W", "VC-4W"] },
+};
+
 export const PARKING_LOT_TYPES: Array<[code: string, name: string, nameVi: string, characteristics: string]> = [
   ["PLT001", "Residential Parking", "Bãi xe chung cư, khu dân cư", "Cư dân, khách"],
   ["PLT002", "Commercial Parking", "Bãi xe thương mại", "Trung tâm thương mại, siêu thị"],
@@ -117,16 +135,20 @@ export const VEHICLE_TYPES: Array<[code: string, name: string, nameVi: string, g
 export type LaneModeSeed = {
   code: string; name: string; description: string; entryLanes: number | null; exitLanes: number | null;
   layout: string; barrier: string; flexibleLanes: boolean; vehicleDedicated: boolean;
+  /** Last part of generated Parking Model codes (COM-ANPR-1IN1OUT). */
+  codeSuffix: string;
 };
 
 export const LANE_MODES: LaneModeSeed[] = [
-  { code: "LM001", name: "1 Entry / 1 Exit", description: "Một làn vào và một làn ra riêng biệt. Phù hợp bãi nhỏ, chung cư, văn phòng.", entryLanes: 1, exitLanes: 1, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false },
-  { code: "LM002", name: "2 Entry / 2 Exit", description: "Hai làn vào và hai làn ra. Phù hợp bãi có lưu lượng xe lớn.", entryLanes: 2, exitLanes: 2, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false },
-  { code: "LM003", name: "Single Bidirectional Lane", description: "Một làn sử dụng chung hai chiều vào/ra, cần kiểm soát hướng và tránh xung đột lưu thông.", entryLanes: 1, exitLanes: 1, layout: "Một làn dùng chung hai chiều", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false },
-  { code: "LM004", name: "Multi-Lane Entry / Exit", description: "Nhiều làn vào và nhiều làn ra, số lượng cấu hình linh hoạt.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false },
-  { code: "LM005", name: "Vehicle-Type Dedicated Lanes", description: "Phân làn theo phương tiện: xe máy, ô tô, xe tải, xe buýt...", entryLanes: 2, exitLanes: 2, layout: "Phân làn theo loại xe", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: true },
-  { code: "LM006", name: "Dedicated Entry / Exit Lanes", description: "Mỗi làn có chức năng riêng, có thể bố trí nhiều làn vào và ra theo quy mô.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false },
-  { code: "LM007", name: "Free-flow Entry / Exit", description: "Lưu thông không phụ thuộc barrier tại cổng. Có thể sử dụng ANPR hoặc phương thức ghi nhận khác.", entryLanes: 1, exitLanes: 1, layout: "Free-flow, không dừng xe", barrier: "Không barie (free-flow)", flexibleLanes: true, vehicleDedicated: false },
+  { code: "LM001", name: "1 Entry / 1 Exit", description: "Một làn vào và một làn ra riêng biệt. Phù hợp bãi nhỏ, chung cư, văn phòng.", entryLanes: 1, exitLanes: 1, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1IN1OUT" },
+  { code: "LM002", name: "2 Entry / 2 Exit", description: "Hai làn vào và hai làn ra. Phù hợp bãi có lưu lượng xe lớn.", entryLanes: 2, exitLanes: 2, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "2IN2OUT" },
+  { code: "LM003", name: "Single Bidirectional Lane", description: "Một làn sử dụng chung hai chiều vào/ra, cần kiểm soát hướng và tránh xung đột lưu thông.", entryLanes: 1, exitLanes: 1, layout: "Một làn dùng chung hai chiều", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1BIDIR" },
+  { code: "LM004", name: "Multi-Lane Entry / Exit", description: "Nhiều làn vào và nhiều làn ra, số lượng cấu hình linh hoạt.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "MULTI" },
+  { code: "LM005", name: "Vehicle-Type Dedicated Lanes", description: "Phân làn theo phương tiện: xe máy, ô tô, xe tải, xe buýt...", entryLanes: 2, exitLanes: 2, layout: "Phân làn theo loại xe", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: true, codeSuffix: "DEDICATED" },
+  { code: "LM006", name: "Dedicated Entry / Exit Lanes", description: "Mỗi làn có chức năng riêng, có thể bố trí nhiều làn vào và ra theo quy mô.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "CUSTOM" },
+  { code: "LM007", name: "Free-flow Entry / Exit", description: "Lưu thông không phụ thuộc barrier tại cổng. Có thể sử dụng ANPR hoặc phương thức ghi nhận khác.", entryLanes: 1, exitLanes: 1, layout: "Free-flow, không dừng xe", barrier: "Không barie (free-flow)", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "FREEFLOW" },
+  { code: "LM008", name: "2 Entry / 1 Exit", description: "Hai làn vào và một làn ra. Phù hợp bãi đông xe vào giờ cao điểm sáng (văn phòng, trường học).", entryLanes: 2, exitLanes: 1, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "2IN1OUT" },
+  { code: "LM009", name: "1 Entry / 2 Exit", description: "Một làn vào và hai làn ra. Phù hợp bãi xe ra dồn sau sự kiện, tan ca, tan học.", entryLanes: 1, exitLanes: 2, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1IN2OUT" },
 ];
 
 export const DEVICE_TYPES: Array<[code: string, name: string, category: string, networked: boolean, description: string]> = [
@@ -140,6 +162,7 @@ export const DEVICE_TYPES: Array<[code: string, name: string, category: string, 
   ["DT-QR", "Đầu đọc QR", "QR / barcode scanner", true, "Đọc mã QR vé, thẻ điện tử, thanh toán."],
   ["DT-LED", "Bảng LED", "Display / LED", true, "Hiện biển số, phí, số chỗ trống."],
   ["DT-LOOP", "Cảm biến vòng từ", "Loop sensor", false, "Phát hiện xe dưới barie, chống đóng vào xe."],
+  ["DT-GATEWAY", "Device Gateway", "Gateway", true, "Gom kết nối thiết bị tại bãi (camera, controller, đầu đọc) và chuyển sự kiện về Local Core."],
 ];
 
 export const ACCESS_METHODS: Array<[code: string, name: string, methodType: string, deviceTypes: string[], validation: string, fallback: string]> = [
@@ -156,6 +179,138 @@ export const DEVICE_PROFILES: Array<[code: string, name: string, profileType: st
   ["DP-BARRIER-IO", "Barrier · I/O qua controller", "BARRIER", "DT-BARRIER", "TCP", null, "open_pulse_ms=500\nauto_close_s=10\nloop_safety=true"],
   ["DP-CONTROLLER-TCP", "Controller · TCP/RS485", "CONTROLLER", "DT-CONTROLLER", "TCP", 4370, "relay_count=4\ninput_count=4\nheartbeat_s=30"],
   ["DP-EDGE-REST", "Máy tính Edge · HTTP/REST", "EDGE", "DT-EDGE", "HTTP/REST", 8080, "local_core=true\noffline_queue=true\nsync_interval_s=30"],
+  ["DP-RFID-TCP", "Đầu đọc RFID · TCP/Wiegand", "RFID", "DT-RFID", "TCP", 6000, "frequency=UHF\nread_range_m=8\noutput=wiegand26"],
+  ["DP-QR-HTTP", "Đầu đọc QR · HTTP", "QR", "DT-QR", "HTTP/REST", 80, "scan_mode=continuous\nbeep=true"],
+  ["DP-TICKET-TCP", "Máy phát / đọc vé · TCP", "TICKET", "DT-TICKET", "TCP", 9100, "paper=thermal_80mm\nbarcode=code128"],
+  ["DP-GATEWAY-MQTT", "Device Gateway · MQTT", "GATEWAY", "DT-GATEWAY", "MQTT", 1883, "keepalive_s=30\nqos=1"],
+];
+
+/** One device line of a template: same shape as a Parking Model's deviceRequirements rows. */
+const device = (type: string, mandatory: boolean, quantityRule: string, profile: string | null = null): Record<string, SeedValue> => ({
+  deviceTypeId: ref("device-type", type), mandatory, quantityRule, quantity: 1,
+  scope: quantityRule.startsWith("Mỗi làn") ? "Lane" : quantityRule === "Mỗi Site" ? "Site" : "Parking Lot",
+  profileId: profile ? ref("device-profile", profile) : null,
+});
+const LOCAL_CORE = device("DT-EDGE", true, "Mỗi bãi", "DP-EDGE-REST");
+const GATEWAY = (mandatory: boolean) => device("DT-GATEWAY", mandatory, "Mỗi bãi", "DP-GATEWAY-MQTT");
+const BARRIER_SET = [
+  device("DT-BARRIER", true, "Mỗi làn", "DP-BARRIER-IO"),
+  device("DT-CONTROLLER", true, "Mỗi làn", "DP-CONTROLLER-TCP"),
+  device("DT-LOOP", true, "Mỗi làn"),
+];
+const OVERVIEW = (mandatory: boolean) => device("DT-CCTV", mandatory, "Mỗi làn", "DP-CCTV-RTSP");
+const EXIT_LED = device("DT-LED", false, "Mỗi làn ra");
+
+export type OperationModelSeed = {
+  code: string; name: string; shortCode: string; description: string; suitableFor: string; accessMethods: string[];
+  accessControlMode: string; barrierRequirement: string; accessValidation: string; feeModel: string; paymentFlow: string;
+  entryFlow: string; exitFlow: string; exceptionFlow: string; deviceTemplate: Array<Record<string, SeedValue>>; protocols: string[];
+};
+
+/**
+ * Parking Operation Models (module "operation-model"): how vehicles are checked at the lanes. Each carries the access
+ * methods, the entry / exit / exception workflow and a device template; a Parking Model is generated from
+ * Parking Lot Type + Lane Type (lane mode) + Operation Model.
+ */
+export const OPERATION_MODELS: OperationModelSeed[] = [
+  {
+    code: "OM-MANUAL", name: "Manual · Nhân viên kiểm soát", shortCode: "MANUAL", suitableFor: "Bãi nhỏ, chung cư, lưu lượng thấp, có bảo vệ trực.",
+    description: "Nhân viên ghi nhận xe và mở barie bằng tay trên màn hình Local Operator.",
+    accessMethods: ["AM-MANUAL"], accessControlMode: "Thủ công", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Không kiểm tra",
+    feeModel: "Theo lượt", paymentFlow: "Trả khi ra",
+    entryFlow: "Nhân viên nhập hoặc chụp biển số trên màn hình làn vào, tạo phiên gửi xe, bấm mở barie.",
+    exitFlow: "Nhân viên tìm phiên theo biển số, thu phí, đóng phiên, bấm mở barie.",
+    exceptionFlow: "Không tìm thấy phiên: lập phiên thủ công có ghi chú. Mất kết nối: Local Core lưu và đồng bộ sau.",
+    deviceTemplate: [device("DT-BARRIER", true, "Mỗi làn", "DP-BARRIER-IO"), device("DT-CONTROLLER", false, "Mỗi làn", "DP-CONTROLLER-TCP"), OVERVIEW(false), LOCAL_CORE],
+    protocols: ["TCP", "RTSP", "HTTP/REST"],
+  },
+  {
+    code: "OM-TICKET", name: "Ticket / Barcode · Vé giấy", shortCode: "TICKET", suitableFor: "Trung tâm thương mại, bệnh viện, khách vãng lai đông.",
+    description: "Máy phát vé có mã vạch ở làn vào, đầu đọc vé ở làn ra; tính phí theo thời gian trên vé.",
+    accessMethods: ["AM-TICKET"], accessControlMode: "Tự động hoàn toàn", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Mã vé / QR một lần",
+    feeModel: "Theo giờ", paymentFlow: "Trả khi ra",
+    entryFlow: "Xe vào vòng từ, máy phát vé in vé có mã vạch, tạo phiên gửi xe theo mã vé, controller mở barie.",
+    exitFlow: "Đầu đọc quét vé, tính phí theo thời gian gửi, thu tiền mặt hoặc QR, controller mở barie, vé bị vô hiệu.",
+    exceptionFlow: "Mất vé: lập hồ sơ mất vé và thu phí theo quy định. Vé không đọc được: nhân viên nhập mã vé.",
+    deviceTemplate: [device("DT-TICKET", true, "Mỗi làn vào", "DP-TICKET-TCP"), device("DT-TICKET", true, "Mỗi làn ra", "DP-TICKET-TCP"), ...BARRIER_SET, OVERVIEW(false), EXIT_LED, LOCAL_CORE, GATEWAY(false)],
+    protocols: ["TCP", "RTSP", "HTTP/REST"],
+  },
+  {
+    code: "OM-RFID", name: "RFID · Thẻ từ", shortCode: "RFID", suitableFor: "Chung cư, văn phòng, nhà máy: khách quen có thẻ.",
+    description: "Đầu đọc thẻ RFID ở mỗi làn; xe có thẻ hợp lệ được mở barie tự động.",
+    accessMethods: ["AM-RFID"], accessControlMode: "Tự động hoàn toàn", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Theo quyền gửi xe (entitlement)",
+    feeModel: "Vé tháng", paymentFlow: "Trả sau theo tháng",
+    entryFlow: "Đầu đọc đọc thẻ khi xe vào vòng từ, kiểm tra thẻ còn hạn và đúng bãi, tạo phiên gửi xe, controller mở barie.",
+    exitFlow: "Đầu đọc đọc thẻ, khớp phiên đang gửi, đóng phiên (thẻ tháng không thu phí), controller mở barie.",
+    exceptionFlow: "Thẻ hết hạn hoặc bị khóa: chặn và gọi nhân viên. Quên thẻ: nhân viên tra biển số và mở tay có ghi chú.",
+    deviceTemplate: [device("DT-RFID", true, "Mỗi làn", "DP-RFID-TCP"), ...BARRIER_SET, OVERVIEW(false), LOCAL_CORE, GATEWAY(false)],
+    protocols: ["TCP", "Wiegand", "RTSP", "HTTP/REST"],
+  },
+  {
+    code: "OM-ANPR", name: "ANPR · Nhận diện biển số", shortCode: "ANPR", suitableFor: "Bãi ô tô cần vào ra nhanh, không phát vé giấy.",
+    description: "Camera ANPR đọc biển số ở mỗi làn; xe hợp lệ được mở barie tự động.",
+    accessMethods: ["AM-ANPR"], accessControlMode: "Tự động hoàn toàn", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Danh sách biển số",
+    feeModel: "Theo giờ", paymentFlow: "Trả khi ra",
+    entryFlow: "Camera ANPR đọc biển số khi xe vào vòng từ, kiểm tra danh sách cấm và quyền gửi xe, tạo phiên gửi xe, controller mở barie. Biển số độ tin cậy thấp chờ nhân viên xác nhận.",
+    exitFlow: "Camera ANPR đọc biển số, khớp phiên đang gửi, tính phí, thu tiền mặt hoặc QR, controller mở barie.",
+    exceptionFlow: "Không đọc được biển: nhân viên nhập tay. Biển không khớp phiên: chặn và gọi nhân viên. Mất kết nối: Local Core xử lý và đồng bộ sau.",
+    deviceTemplate: [device("DT-ANPR", true, "Mỗi làn", "DP-ANPR-ONVIF"), ...BARRIER_SET, OVERVIEW(false), EXIT_LED, LOCAL_CORE, GATEWAY(false)],
+    protocols: ["ONVIF", "RTSP", "TCP", "HTTP/REST"],
+  },
+  {
+    code: "OM-HYBRID", name: "ANPR + RFID Hybrid", shortCode: "HYBRID", suitableFor: "Chung cư, văn phòng, nhà máy cần đối chiếu thẻ và biển số.",
+    description: "Mỗi làn có camera ANPR và đầu đọc RFID; xe hợp lệ khi thẻ và biển số khớp nhau.",
+    accessMethods: ["AM-ANPR", "AM-RFID"], accessControlMode: "Tự động hoàn toàn", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Thẻ + biển số",
+    feeModel: "Hỗn hợp", paymentFlow: "Trả khi ra",
+    entryFlow: "Đầu đọc đọc thẻ và camera đọc biển số, đối chiếu thẻ với biển đã đăng ký, tạo phiên gửi xe, controller mở barie. Khách vãng lai không thẻ đi theo biển số.",
+    exitFlow: "Đọc thẻ và biển số, khớp phiên đang gửi, thẻ tháng không thu phí, khách vãng lai trả phí, controller mở barie.",
+    exceptionFlow: "Thẻ và biển không khớp: chặn và gọi nhân viên. Không đọc được biển: nhân viên nhập tay. Mất thẻ: lập hồ sơ mất thẻ.",
+    deviceTemplate: [device("DT-ANPR", true, "Mỗi làn", "DP-ANPR-ONVIF"), device("DT-RFID", true, "Mỗi làn", "DP-RFID-TCP"), ...BARRIER_SET, OVERVIEW(false), EXIT_LED, LOCAL_CORE, GATEWAY(true)],
+    protocols: ["ONVIF", "RTSP", "TCP", "Wiegand", "HTTP/REST", "MQTT"],
+  },
+  {
+    code: "OM-QR", name: "QR · Mã QR", shortCode: "QR", suitableFor: "Bãi thương mại, bệnh viện dùng vé điện tử hoặc đặt chỗ trước.",
+    description: "Đầu đọc QR ở mỗi làn; khách quét mã QR (vé điện tử, đặt chỗ, thanh toán) để vào ra.",
+    accessMethods: ["AM-QR"], accessControlMode: "Tự động hoàn toàn", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Mã vé / QR một lần",
+    feeModel: "Theo giờ", paymentFlow: "Trả khi ra",
+    entryFlow: "Khách quét mã QR ở làn vào, kiểm tra mã còn hiệu lực, tạo phiên gửi xe, controller mở barie.",
+    exitFlow: "Khách quét lại mã QR, tính phí, thanh toán QR, controller mở barie.",
+    exceptionFlow: "Mã hết hạn hoặc đã dùng: chặn và gọi nhân viên. Khách không có mã: nhân viên cấp mã tạm.",
+    deviceTemplate: [device("DT-QR", true, "Mỗi làn", "DP-QR-HTTP"), ...BARRIER_SET, OVERVIEW(false), EXIT_LED, LOCAL_CORE, GATEWAY(false)],
+    protocols: ["HTTP/REST", "TCP", "RTSP"],
+  },
+  {
+    code: "OM-FREEFLOW", name: "Free-flow · Không dừng xe", shortCode: "FREEFLOW", suitableFor: "Bãi công cộng, sự kiện, lối vào cần lưu thông liên tục.",
+    description: "Không có barie: camera ANPR ghi nhận biển số khi xe đi qua; thu phí sau hoặc qua tài khoản.",
+    accessMethods: ["AM-ANPR"], accessControlMode: "Free-flow (không barie)", barrierRequirement: "Không dùng barie (free-flow)", accessValidation: "Danh sách biển số",
+    feeModel: "Theo giờ", paymentFlow: "Trả sau theo tháng",
+    entryFlow: "Camera ANPR đọc biển số khi xe đi qua, tạo phiên gửi xe, không dừng xe.",
+    exitFlow: "Camera ANPR đọc biển số, đóng phiên, tính phí và ghi nợ vào tài khoản hoặc gửi yêu cầu thanh toán.",
+    exceptionFlow: "Không đọc được biển: lưu ảnh để nhân viên xử lý sau. Không thanh toán: đưa biển số vào danh sách cần thu.",
+    deviceTemplate: [device("DT-ANPR", true, "Mỗi làn", "DP-ANPR-ONVIF"), OVERVIEW(true), device("DT-LED", false, "Mỗi làn"), LOCAL_CORE, GATEWAY(true)],
+    protocols: ["ONVIF", "RTSP", "HTTP/REST", "MQTT"],
+  },
+  {
+    code: "OM-MULTI", name: "Multi-Mode · Đa phương thức", shortCode: "MULTI", suitableFor: "Khu phức hợp, bãi lớn có cả khách quen, khách vãng lai và vé điện tử.",
+    description: "Mỗi làn nhận ANPR, RFID và QR; làn vào có thêm máy phát vé cho khách không có phương thức nào.",
+    accessMethods: ["AM-ANPR", "AM-RFID", "AM-QR", "AM-TICKET"], accessControlMode: "Tự động hoàn toàn", barrierRequirement: "Bắt buộc mỗi làn", accessValidation: "Theo quyền gửi xe (entitlement)",
+    feeModel: "Hỗn hợp", paymentFlow: "Trả khi ra",
+    entryFlow: "Xe được nhận diện bằng biển số, thẻ hoặc mã QR; khách không có thì lấy vé giấy. Tạo phiên gửi xe theo phương thức nhận diện được, controller mở barie.",
+    exitFlow: "Khớp phiên theo biển số, thẻ, QR hoặc vé; tính phí theo loại khách, thu tiền mặt hoặc QR, controller mở barie.",
+    exceptionFlow: "Các phương thức cho kết quả khác nhau: chặn và gọi nhân viên. Mất vé hoặc thẻ: lập hồ sơ. Mất kết nối: Local Core xử lý và đồng bộ sau.",
+    deviceTemplate: [device("DT-ANPR", true, "Mỗi làn", "DP-ANPR-ONVIF"), device("DT-RFID", true, "Mỗi làn", "DP-RFID-TCP"), device("DT-QR", true, "Mỗi làn", "DP-QR-HTTP"),
+      device("DT-TICKET", false, "Mỗi làn vào", "DP-TICKET-TCP"), ...BARRIER_SET, OVERVIEW(true), EXIT_LED, LOCAL_CORE, GATEWAY(true)],
+    protocols: ["ONVIF", "RTSP", "TCP", "Wiegand", "HTTP/REST", "MQTT"],
+  },
+];
+
+/** Example Parking Models generated for each parking lot type (lot type, operation model, lane mode); published, editable, can be retired. */
+export const EXAMPLE_MODEL_PLAN: Array<[lotType: string, operationModel: string, laneMode: string]> = [
+  ["PLT001", "OM-MANUAL", "LM001"], ["PLT001", "OM-RFID", "LM001"], ["PLT001", "OM-ANPR", "LM001"], ["PLT001", "OM-HYBRID", "LM001"],
+  ["PLT002", "OM-TICKET", "LM001"], ["PLT002", "OM-QR", "LM001"], ["PLT002", "OM-ANPR", "LM001"], ["PLT002", "OM-HYBRID", "LM002"],
+  ["PLT003", "OM-RFID", "LM001"], ["PLT003", "OM-ANPR", "LM001"], ["PLT003", "OM-HYBRID", "LM008"],
+  ["PLT004", "OM-TICKET", "LM001"], ["PLT004", "OM-QR", "LM001"], ["PLT004", "OM-ANPR", "LM002"],
+  ["PLT006", "OM-RFID", "LM001"], ["PLT006", "OM-ANPR", "LM001"], ["PLT006", "OM-HYBRID", "LM009"],
 ];
 
 export const SMART_PARKING_ANPR_CODE = "SMART-ANPR";
@@ -211,7 +366,10 @@ export function standardMasterRecords(): SeedRecord[] {
       };
     }),
     ...PARKING_LOT_TYPES.map(([code, name, nameVi, characteristics]) => ({
-      module: "parking-lot-type", code, name, attributes: { nameVi, characteristics, requiresLanes: true },
+      module: "parking-lot-type", code, name, attributes: {
+        nameVi, characteristics, requiresLanes: true, modelPrefix: LOT_TYPE_MODEL_DEFAULTS[code].prefix, catalogSeed: 2,
+        vehicleGroupIds: LOT_TYPE_MODEL_DEFAULTS[code].groups.map((group) => ref("vehicle-category", group)),
+      },
     })),
     ...DEVICE_TYPES.map(([code, name, category, networked, description]) => ({ module: "device-type", code, name, attributes: { category, networked, description } })),
     ...ACCESS_METHODS.map(([code, name, methodType, deviceTypes, validation, fallback]) => ({
@@ -220,12 +378,21 @@ export function standardMasterRecords(): SeedRecord[] {
     ...LANE_MODES.map((mode) => ({
       module: "lane-mode", code: mode.code, name: mode.name, attributes: {
         description: mode.description, entryLanes: mode.entryLanes, exitLanes: mode.exitLanes, layout: mode.layout, barrier: mode.barrier,
-        flexibleLanes: mode.flexibleLanes, vehicleDedicated: mode.vehicleDedicated,
+        flexibleLanes: mode.flexibleLanes, vehicleDedicated: mode.vehicleDedicated, codeSuffix: mode.codeSuffix, catalogSeed: 2,
         automation: mode.code === "LM007" ? "Tự động hoàn toàn" : "Bán tự động (nhân viên xác nhận)", attended: mode.code !== "LM007",
       },
     })),
     ...DEVICE_PROFILES.map(([code, name, profileType, deviceType, protocol, port, parameters]) => ({
       module: "device-profile", code, name, attributes: { profileType, deviceTypeId: ref("device-type", deviceType), protocol, port, parameters },
+    })),
+    ...OPERATION_MODELS.map((model) => ({
+      module: "operation-model", code: model.code, name: model.name, attributes: {
+        shortCode: model.shortCode, description: model.description, suitableFor: model.suitableFor,
+        accessMethodIds: model.accessMethods.map((code) => ref("access-method", code)), accessControlMode: model.accessControlMode,
+        barrierRequirement: model.barrierRequirement, accessValidation: model.accessValidation, feeModel: model.feeModel, paymentFlow: model.paymentFlow,
+        entryFlow: model.entryFlow, exitFlow: model.exitFlow, exceptionFlow: model.exceptionFlow, deviceTemplate: model.deviceTemplate,
+        compatibilityProtocols: model.protocols,
+      },
     })),
     ...SAMPLE_PARKING_MODELS,
   ];

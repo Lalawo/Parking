@@ -5,7 +5,7 @@ import {
   systemLogsTable, usersTable,
 } from "@workspace/db";
 import {
-  applyParkingModel, assignRequirement, DeploymentError, linkLotToSite, loadDeployment, publishedModelCatalog, regenerateRequirements,
+  applyParkingModel, assignRequirement, DeploymentError, generateModelDraft, linkLotToSite, loadDeployment, modelPreview, publishedModelCatalog, regenerateRequirements,
 } from "../lib/parking-lot-deployment";
 import { laneAssignmentImpact } from "./parking-lots";
 import { deleteStock, listStock, registerStock, StockError, updateStock } from "../lib/device-stock";
@@ -43,6 +43,25 @@ router.get("/models", async (req, res) => {
   try {
     res.json(await publishedModelCatalog());
   } catch (error) { fail(req, res, error, "deployment models failed"); }
+});
+
+/**
+ * 5.1 Parking Model generator: { parkingLotTypeId, laneModeId, operationModelId } → proposed code, name, attributes and
+ * preview of a new model. Saves nothing.
+ */
+router.post("/model-draft", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  try {
+    res.json(await generateModelDraft((req.body ?? {}) as Record<string, unknown>));
+  } catch (error) { fail(req, res, error, "parking model draft failed"); }
+});
+
+/** Preview of gates, lanes and device slots of a model ({ modelRecordId } or { attributes }), for { entryLanes, exitLanes } when flexible. */
+router.post("/model-preview", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  try {
+    res.json(await modelPreview((req.body ?? {}) as Record<string, unknown>));
+  } catch (error) { fail(req, res, error, "parking model preview failed"); }
 });
 
 /** Lots with their Site, model and how far the device list is filled, for choosing which lot to work on. */
