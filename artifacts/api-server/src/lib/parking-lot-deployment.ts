@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
-  db, devicesTable, iotGatewaysTable, parkingGatesTable, parkingLotDeviceRequirementsTable, parkingLotModelsTable, parkingLotsTable, partnersTable,
+  camerasTable, db, deviceStockTable, devicesTable, iotGatewaysTable, parkingGatesTable, parkingLotDeviceRequirementsTable, parkingLotModelsTable, parkingLotsTable, partnersTable,
   platformMasterRecordHistoryTable, platformMasterRecordsTable, systemLogsTable,
 } from "@workspace/db";
+import { installStock, unwireLaneDevice, wireLaneDevice } from "./device-stock";
+import { cameraPushKey } from "./lane-equipment";
 import { ensureLotLanes } from "./lot-lanes";
 import { logger } from "./logger";
 import { ensurePlatformMasterSeed } from "./platform-master-seed";
@@ -297,20 +299,36 @@ export async function loadDeployment(lotId: number) {
     model: iotGatewaysTable.model, manufacturer: iotGatewaysTable.manufacturer, firmwareVersion: iotGatewaysTable.firmwareVersion,
     status: iotGatewaysTable.status, lastHeartbeat: iotGatewaysTable.lastHeartbeat,
   }).from(iotGatewaysTable).where(eq(iotGatewaysTable.lotId, lotId)).orderBy(asc(iotGatewaysTable.name));
+  const stock = await db.select({
+    id: deviceStockTable.id, deviceTypeRecordId: deviceStockTable.deviceTypeRecordId, deviceTypeCode: deviceStockTable.deviceTypeCode,
+    deviceTypeName: deviceStockTable.deviceTypeName, name: deviceStockTable.name, vendor: deviceStockTable.vendor, model: deviceStockTable.model,
+    serialNumber: deviceStockTable.serialNumber, ipAddress: deviceStockTable.ipAddress,
+  }).from(deviceStockTable).where(eq(deviceStockTable.status, "in_stock")).orderBy(asc(deviceStockTable.name));
+  const laneCameras = await db.select({ id: camerasTable.id, deviceId: camerasTable.deviceId, gateId: camerasTable.gateId, lprEnabled: camerasTable.lprEnabled, status: camerasTable.status, lastOnline: camerasTable.lastOnline })
+    .from(camerasTable).where(and(eq(camerasTable.lotId, lotId), isNotNull(camerasTable.deviceId), isNotNull(camerasTable.gateId)));
+  const cameraOfDevice = new Map(laneCameras.map((camera) => [camera.deviceId!, camera]));
+  const plateLink = (cameraId: number) => { const key = cameraPushKey(cameraId); return key ? `/api/lane-equipment/plate/${cameraId}/${key}` : null; };
   const deviceById = new Map(devices.map((device) => [device.id, device]));
   const gatewayById = new Map(gateways.map((gateway) => [gateway.id, gateway]));
   const lines = requirements.map((line) => {
     const device = line.assignedDeviceId ? deviceById.get(line.assignedDeviceId) ?? null : null;
     const gateway = line.assignedGatewayId ? gatewayById.get(line.assignedGatewayId) ?? null : null;
-    const configured = device ? device.connectionType === "manual" || Boolean(device.ipAddress && device.protocol) : gateway ? Boolean(gateway.ipAddress) : false;
-    const online = device ? device.status === "online" : gateway ? gateway.status === "online" : false;
+    const configured = device
+      ? (device.type === "barrier" && ["manual", "camera_relay", "local_core"].includes(device.connectionType ?? "")) || device.connectionType === "manual"
+        || Boolean(device.ipAddress && device.protocol)
+      : gateway ? Boolean(gateway.ipAddress) : false;
+    const camera = device ? cameraOfDevice.get(device.id) : undefined;
+    const online = camera ? camera.status === "online" : device ? device.status === "online" : gateway ? gateway.status === "online" : false;
+    const wiring = camera ? { cameraId: camera.id, plate: camera.lprEnabled, plateLink: camera.lprEnabled ? plateLink(camera.id) : null, lastSeen: camera.lastOnline }
+      : device && device.type === "barrier" && line.laneKey && lanes.some((gate) => gate.laneKey === line.laneKey && gate.deviceId === device.id)
+        ? { barrier: true, openMethod: device.connectionType } : null;
     return {
-      id: line.id, lineNo: line.lineNo, deviceTypeCode: line.deviceTypeCode, deviceTypeName: line.deviceTypeName, deviceCategory: line.deviceCategory,
+      id: line.id, lineNo: line.lineNo, deviceTypeRecordId: line.deviceTypeRecordId, deviceTypeCode: line.deviceTypeCode, deviceTypeName: line.deviceTypeName, deviceCategory: line.deviceCategory,
       required: line.required, scope: line.scope, laneKey: line.laneKey, laneName: laneLabel(line.laneKey), laneDirection: line.laneDirection,
       profileName: line.profileName, compatibility: line.compatibility, source: inventorySourceFor(line.deviceCategory),
       assignedDeviceId: line.assignedDeviceId, assignedGatewayId: line.assignedGatewayId, assignedAt: line.assignedAt,
       assigned: device ? { kind: "device" as const, ...device } : gateway ? { kind: "gateway" as const, ...gateway } : null,
-      configured, online,
+      configured, online, wiring,
     };
   });
   const required = lines.filter((line) => line.required);
@@ -335,20 +353,29 @@ export async function loadDeployment(lotId: number) {
       latestVersion: liveModel?.version ?? null, latestStatus: liveModel?.status ?? null, summary: modelSummary,
     } : null,
     lanes: lanes.map((gate) => ({ ...gate, laneName: laneLabel(gate.laneKey), direction: gate.laneKey!.includes(":entry:") ? "entry" : "exit" })),
-    requirements: lines, devices, gateways,
+    requirements: lines, devices, gateways, stock,
     totals: { lines: lines.length, required: required.length, assignedRequired, configuredRequired, onlineRequired },
     steps,
   };
 }
 
-/** Step 5: puts a device (or Device Gateway) of the lot's inventory on a requirement line, or takes it off (both null). */
-export async function assignRequirement(lotId: number, requirementId: number, choice: { deviceId?: unknown; gatewayId?: unknown }, actorUserId: number | null) {
+/**
+ * Step 5: puts a device (or Device Gateway) of the lot's inventory on a requirement line, installs one from the device
+ * stock ({ stockId }), or takes the line's device off (all empty). A device on a lane line is wired to the lane.
+ */
+export async function assignRequirement(lotId: number, requirementId: number, choice: { deviceId?: unknown; gatewayId?: unknown; stockId?: unknown }, actorUserId: number | null) {
   return db.transaction(async (tx) => {
     const [line] = await tx.select().from(parkingLotDeviceRequirementsTable)
       .where(and(eq(parkingLotDeviceRequirementsTable.id, requirementId), eq(parkingLotDeviceRequirementsTable.lotId, lotId))).limit(1);
     if (!line) throw new DeploymentError(404, "Không tìm thấy dòng thiết bị.");
-    const deviceId = choice.deviceId === null || choice.deviceId === undefined || choice.deviceId === "" ? null : Number(choice.deviceId);
-    const gatewayId = choice.gatewayId === null || choice.gatewayId === undefined || choice.gatewayId === "" ? null : Number(choice.gatewayId);
+    const empty = (value: unknown) => value === null || value === undefined || value === "";
+    let deviceId = empty(choice.deviceId) ? null : Number(choice.deviceId);
+    let gatewayId = empty(choice.gatewayId) ? null : Number(choice.gatewayId);
+    if (!empty(choice.stockId)) {
+      const stockId = Number(choice.stockId);
+      if (!(Number.isSafeInteger(stockId) && stockId > 0) || deviceId !== null || gatewayId !== null) throw new DeploymentError(400, "Chọn một thiết bị trong kho.");
+      ({ deviceId, gatewayId } = await installStock(tx, stockId, lotId, line));
+    }
     if ((deviceId !== null && !(Number.isSafeInteger(deviceId) && deviceId > 0)) || (gatewayId !== null && !(Number.isSafeInteger(gatewayId) && gatewayId > 0))) {
       throw new DeploymentError(400, "Mã thiết bị không hợp lệ.");
     }
@@ -361,12 +388,6 @@ export async function assignRequirement(lotId: number, requirementId: number, ch
       const [taken] = await tx.select({ id: parkingLotDeviceRequirementsTable.id }).from(parkingLotDeviceRequirementsTable)
         .where(and(eq(parkingLotDeviceRequirementsTable.assignedDeviceId, deviceId), sql`${parkingLotDeviceRequirementsTable.id} <> ${line.id}`)).limit(1);
       if (taken) throw new DeploymentError(409, "Thiết bị này đã được gán cho dòng khác.");
-      if (line.scope === "lane" && line.laneKey) {
-        await tx.update(devicesTable).set({ laneCode: line.laneKey, laneDirection: line.laneDirection }).where(eq(devicesTable.id, deviceId));
-        if (device.type === "barrier" && line.laneDirection === "exit") {
-          await tx.update(parkingGatesTable).set({ deviceId }).where(and(eq(parkingGatesTable.lotId, lotId), eq(parkingGatesTable.laneKey, line.laneKey)));
-        }
-      }
     }
     if (gatewayId !== null) {
       if (!source.gateways) throw new DeploymentError(400, `${line.deviceTypeName} không lấy từ danh sách gateway.`);
@@ -377,11 +398,17 @@ export async function assignRequirement(lotId: number, requirementId: number, ch
       if (taken) throw new DeploymentError(409, "Gateway này đã được gán cho dòng khác.");
     }
     const assigned = deviceId !== null || gatewayId !== null;
+    if (line.assignedDeviceId && line.assignedDeviceId !== deviceId) await unwireLaneDevice(tx, lotId, line, line.assignedDeviceId);
+    let wired: Awaited<ReturnType<typeof wireLaneDevice>> = null;
+    if (deviceId !== null) {
+      const [device] = await tx.select().from(devicesTable).where(eq(devicesTable.id, deviceId)).limit(1);
+      wired = await wireLaneDevice(tx, lotId, line, device);
+    }
     await tx.update(parkingLotDeviceRequirementsTable).set({
       assignedDeviceId: deviceId, assignedGatewayId: gatewayId, assignedBy: assigned ? actorUserId : null, assignedAt: assigned ? new Date() : null,
     }).where(eq(parkingLotDeviceRequirementsTable.id, line.id));
-    await writeLog(tx, actorUserId, assigned ? "site_deployment.device_assigned" : "site_deployment.device_unassigned", lotId, { line: line.lineNo, deviceId, gatewayId });
-    return { id: line.id, assignedDeviceId: deviceId, assignedGatewayId: gatewayId };
+    await writeLog(tx, actorUserId, assigned ? "site_deployment.device_assigned" : "site_deployment.device_unassigned", lotId, { line: line.lineNo, deviceId, gatewayId, stockId: choice.stockId ?? null, wired });
+    return { id: line.id, assignedDeviceId: deviceId, assignedGatewayId: gatewayId, wired };
   });
 }
 

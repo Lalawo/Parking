@@ -27,6 +27,7 @@ export const PORTAL_ROUTE_ACCESS = {
   "/super-admin/site-configuration": ["super_admin"],
   "/super-admin/module": ["super_admin"],
   "/super-admin/site-deployment": ["super_admin"],
+  "/super-admin/device-stock": ["super_admin"],
   "/super-admin/lane-equipment": ["super_admin"],
   "/super-admin/portfolio-map": ["super_admin"],
   "/super-admin/staff": ["super_admin"],
@@ -539,7 +540,8 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
     ...navFolder("10.2 · Device Inventory", Package, [
       moduleScreen("Device Inventory Dashboard", LayoutDashboard, "Tổng quan kho thiết bị", ["/super-admin/devices"]),
       live("Device Inventory List", "/super-admin/devices", Cpu, "Thiết bị và cấu hình"),
-      live("Register New Device", "/super-admin/devices", PackagePlus, "Đăng ký thiết bị mới", { query: "create=1" }),
+      live("Device Stock · Kho thiết bị", "/super-admin/device-stock", Package, "Thiết bị đã mua, chưa lắp vào bãi"),
+      live("Register New Device", "/super-admin/device-stock", PackagePlus, "Khai báo thiết bị mua về vào kho (chưa cần chọn bãi)", { query: "create=1" }),
       moduleScreen("Device Detail / 360", Cpu, "Hồ sơ thiết bị 360°", ["/super-admin/devices"]),
       moduleScreen("Device Ownership & Warranty", ShieldCheck, "Chủ sở hữu và bảo hành thiết bị", ["/super-admin/devices"]),
       moduleScreen("Device Status & History", History, "Trạng thái và lịch sử thiết bị", ["/super-admin/devices"]),

@@ -30,12 +30,17 @@ type Gateway = {
   id: number; name: string; serialNumber: string; ipAddress: string | null; model: string | null; manufacturer: string; firmwareVersion: string;
   status: string; lastHeartbeat: string | null;
 };
+type StockItem = {
+  id: number; deviceTypeRecordId: number | null; deviceTypeCode: string; deviceTypeName: string; name: string; vendor: string | null; model: string | null;
+  serialNumber: string | null; ipAddress: string | null;
+};
+type Wiring = { cameraId: number; plate: boolean; plateLink: string | null; lastSeen: string | null } | { barrier: true; openMethod: string | null } | null;
 type Line = {
-  id: number; lineNo: number; deviceTypeCode: string | null; deviceTypeName: string; deviceCategory: string | null; required: boolean;
+  id: number; lineNo: number; deviceTypeRecordId: number | null; deviceTypeCode: string | null; deviceTypeName: string; deviceCategory: string | null; required: boolean;
   scope: "site" | "lot" | "lane"; laneKey: string | null; laneName: string | null; laneDirection: string | null; profileName: string | null;
   compatibility: string | null; source: { deviceTypes: string[]; gateways: boolean };
   assignedDeviceId: number | null; assignedGatewayId: number | null;
-  assigned: ({ kind: "device" } & Device) | ({ kind: "gateway" } & Gateway) | null; configured: boolean; online: boolean;
+  assigned: ({ kind: "device" } & Device) | ({ kind: "gateway" } & Gateway) | null; configured: boolean; online: boolean; wiring: Wiring;
 };
 type Deployment = {
   lot: {
@@ -45,7 +50,7 @@ type Deployment = {
   site: { id: number; code: string; name: string; attributes: Record<string, unknown> } | null;
   model: { recordId: number | null; code: string; name: string; version: number; appliedAt: string; latestVersion: number | null; latestStatus: string | null; summary: ModelSummary | null } | null;
   lanes: Array<{ id: number; name: string; laneKey: string; laneName: string | null; direction: "entry" | "exit"; status: string; deviceId: number | null }>;
-  requirements: Line[]; devices: Device[]; gateways: Gateway[];
+  requirements: Line[]; devices: Device[]; gateways: Gateway[]; stock: StockItem[];
   totals: { lines: number; required: number; assignedRequired: number; configuredRequired: number; onlineRequired: number };
   steps: Array<{ key: string; done: boolean }>;
 };
@@ -56,7 +61,7 @@ const STEPS = [
   { key: "lot", title: "Tạo Parking Lot", detail: "Chọn Parking Model đã phát hành" },
   { key: "structure", title: "Sinh cấu trúc bãi", detail: "Làn Entry / Exit theo model" },
   { key: "requirements", title: "Sinh yêu cầu thiết bị", detail: "Theo phần C của Parking Model" },
-  { key: "assignment", title: "Gán thiết bị thực tế", detail: "Từ Device Inventory" },
+  { key: "assignment", title: "Gán thiết bị thực tế", detail: "Từ Kho thiết bị, tự nối vào làn" },
   { key: "configuration", title: "Device Configuration", detail: "IP, giao thức, thông số" },
   { key: "commissioning", title: "Commissioning", detail: "Kiểm tra, nghiệm thu, kích hoạt" },
 ];
@@ -327,7 +332,9 @@ function RequirementTable({ lines, headers, render }: { lines: Line[]; headers: 
 function AssignmentStep({ deployment, onChanged }: { deployment: Deployment; onChanged: () => void }) {
   const action = useAction(onChanged);
   const [adding, setAdding] = useState<Line | null>(null);
-  const { requirements, devices, gateways, totals, lot } = deployment;
+  const { requirements, devices, gateways, stock, totals, lot } = deployment;
+  const stockFits = (item: StockItem, line: Line) => item.deviceTypeRecordId && line.deviceTypeRecordId
+    ? item.deviceTypeRecordId === line.deviceTypeRecordId : Boolean(line.deviceTypeCode) && item.deviceTypeCode === line.deviceTypeCode;
   const usedDevices = new Set(requirements.map((line) => line.assignedDeviceId).filter(Boolean));
   const usedGateways = new Set(requirements.map((line) => line.assignedGatewayId).filter(Boolean));
   const options = (line: Line) => [
@@ -335,13 +342,17 @@ function AssignmentStep({ deployment, onChanged }: { deployment: Deployment; onC
       .map((device) => ({ value: `d:${device.id}`, label: `${device.name} · ${DEVICE_TYPE_LABELS[device.type] ?? device.type}${device.serialNumber ? ` · SN ${device.serialNumber}` : ""}` })),
     ...(line.source.gateways ? gateways.filter((gateway) => !usedGateways.has(gateway.id) || gateway.id === line.assignedGatewayId)
       .map((gateway) => ({ value: `g:${gateway.id}`, label: `${gateway.name} · Gateway / Edge · SN ${gateway.serialNumber}` })) : []),
+    ...stock.filter((item) => stockFits(item, line))
+      .map((item) => ({ value: `s:${item.id}`, label: `Kho · ${item.name}${item.serialNumber ? ` · SN ${item.serialNumber}` : ""}${item.ipAddress ? ` · ${item.ipAddress}` : ""}` })),
   ];
   const current = (line: Line) => line.assignedDeviceId ? `d:${line.assignedDeviceId}` : line.assignedGatewayId ? `g:${line.assignedGatewayId}` : "";
   const assign = (line: Line, value: string) => action.run(() => api(`${BASE}/lots/${lot.id}/requirements/${line.id}`, {
-    method: "PUT", body: value.startsWith("d:") ? { deviceId: Number(value.slice(2)) } : value.startsWith("g:") ? { gatewayId: Number(value.slice(2)) } : { deviceId: null },
-  }), value ? "Đã gán thiết bị." : "Đã bỏ gán.");
-  return <StepPanel number={5} description="Chọn thiết bị thực tế từ Device Inventory của bãi cho từng dòng. Thiết bị gán vào làn được cập nhật mã làn và chiều."
+    method: "PUT", body: value.startsWith("d:") ? { deviceId: Number(value.slice(2)) } : value.startsWith("g:") ? { gatewayId: Number(value.slice(2)) }
+      : value.startsWith("s:") ? { stockId: Number(value.slice(2)) } : { deviceId: null },
+  }), value.startsWith("s:") ? "Đã lắp thiết bị từ kho vào bãi và nối vào làn." : value ? "Đã gán thiết bị." : "Đã bỏ gán.");
+  return <StepPanel number={5} description="Mỗi dòng hiện thiết bị trong Kho đúng loại (và thiết bị đã có ở bãi). Chọn là thiết bị được lắp vào bãi và tự nối vào làn: camera ANPR thành camera biển số của làn, barie thành barie của làn."
     actions={<div className="flex gap-2">
+      <Link href="/super-admin/device-stock"><Button type="button" size="sm" variant="outline" data-testid="link-device-stock">Kho thiết bị ({stock.length})</Button></Link>
       <Link href="/super-admin/devices"><Button type="button" size="sm" variant="outline">Device Inventory</Button></Link>
       <Link href="/super-admin/iot-gateways"><Button type="button" size="sm" variant="outline">Gateway / Edge</Button></Link>
     </div>}>
@@ -350,12 +361,36 @@ function AssignmentStep({ deployment, onChanged }: { deployment: Deployment; onC
       <Feedback error={action.error} notice={action.notice} />
       <RequirementTable lines={requirements} headers={["Thiết bị thực tế", ""]} render={(line) => <>
         <td className="p-2"><SelectInput testId={`select-assign-${line.lineNo}`} value={current(line)} placeholder="— Chưa gán —" disabled={action.busy}
-          onChange={(value) => assign(line, value)} options={options(line)} className="min-w-[260px]" /></td>
+          onChange={(value) => assign(line, value)} options={options(line)} className="min-w-[260px]" />
+          <WiringNote wiring={line.wiring} /></td>
         <td className="p-2"><Button type="button" size="sm" variant="ghost" onClick={() => setAdding(line)} data-testid={`button-add-device-${line.lineNo}`}><Plus className="mr-1 h-3.5 w-3.5" />Thêm mới</Button></td>
       </>} />
     </div>
     <AddDeviceModal line={adding} lot={lot} onClose={() => setAdding(null)} onAdded={() => { setAdding(null); onChanged(); }} />
   </StepPanel>;
+}
+
+const OPEN_METHOD_LABELS: Record<string, string> = {
+  network_controller: "mở qua bộ điều khiển", camera_relay: "mở bằng relay của camera", local_core: "mở qua máy tại bãi", manual: "mở tay",
+};
+
+/** What the assigned device was wired to on its lane. */
+function WiringNote({ wiring }: { wiring: Wiring }) {
+  if (!wiring) return null;
+  if ("barrier" in wiring) return <p className="mt-1 text-[11px] text-emerald-700" data-testid="text-wiring-barrier">Đã nối làm barie của làn{wiring.openMethod && OPEN_METHOD_LABELS[wiring.openMethod] ? `, ${OPEN_METHOD_LABELS[wiring.openMethod]}` : ""}.</p>;
+  return <p className="mt-1 text-[11px] text-emerald-700" data-testid="text-wiring-camera">{wiring.plate ? "Đã nối làm camera biển số của làn" : "Đã nối làm camera toàn cảnh của làn"}{wiring.lastSeen ? "; đã nhận tín hiệu." : "."}</p>;
+}
+
+function PlateLink({ link }: { link: string }) {
+  const url = `${window.location.origin}${link}`;
+  const [copied, setCopied] = useState(false);
+  return <div className="mt-2 rounded-lg border border-dashed p-2 text-xs" data-testid="plate-link">
+    <p className="font-semibold">Link gửi biển số: cài vào camera (HTTP push / event server)</p>
+    <div className="mt-1 flex items-center gap-2">
+      <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-1">{url}</code>
+      <Button type="button" size="sm" variant="outline" onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); }}>{copied ? "Đã chép" : "Chép"}</Button>
+    </div>
+  </div>;
 }
 
 /** Registers a device (or Device Gateway) in the lot's inventory and assigns it to the line in one go. */
@@ -433,10 +468,12 @@ function ConfigurationStep({ deployment, onChanged }: { deployment: Deployment; 
 function ConfigRow({ line, lotId, onSaved }: { line: Line; lotId: number; onSaved: () => void }) {
   const item = line.assigned!;
   const isDevice = item.kind === "device";
-  const manual = isDevice && item.connectionType === "manual";
+  const barrier = isDevice && item.type === "barrier";
+  const manual = isDevice && item.connectionType === "manual" && item.deviceId.startsWith("LOT-");
   const [form, setForm] = useState({
     ipAddress: item.ipAddress ?? "", port: isDevice && item.port ? String(item.port) : "", protocol: isDevice ? item.protocol ?? "" : "",
-    connectionType: isDevice && item.connectionType && CONNECTION_TYPES.includes(item.connectionType) ? item.connectionType : "LAN", firmwareVersion: item.firmwareVersion ?? "",
+    connectionType: isDevice && item.connectionType && (barrier ? OPEN_METHOD_LABELS[item.connectionType] : CONNECTION_TYPES.includes(item.connectionType)) ? item.connectionType : barrier ? "manual" : "LAN",
+    firmwareVersion: item.firmwareVersion ?? "",
   });
   const action = useAction(onSaved);
   const set = (key: keyof typeof form) => (value: string) => setForm((previous) => ({ ...previous, [key]: value }));
@@ -445,7 +482,7 @@ function ConfigRow({ line, lotId, onSaved }: { line: Line; lotId: number; onSave
       await api(`/devices/${item.id}`, { method: "PUT", body: {
         deviceId: item.deviceId, name: item.name, type: item.type, lotId, vendor: item.vendor, model: item.model, serialNumber: item.serialNumber,
         laneCode: item.laneCode, laneDirection: item.laneDirection === "entry" || item.laneDirection === "exit" ? item.laneDirection : null,
-        connectionType: form.connectionType, protocol: form.protocol.trim() || null, ipAddress: form.ipAddress.trim() || null,
+        connectionType: form.connectionType, protocol: barrier ? form.connectionType : form.protocol.trim() || null, ipAddress: form.ipAddress.trim() || null,
         port: Number(form.port) || null, firmwareVersion: form.firmwareVersion.trim() || null,
       } });
     } else {
@@ -464,14 +501,17 @@ function ConfigRow({ line, lotId, onSaved }: { line: Line; lotId: number; onSave
       <div className="grid gap-2 sm:grid-cols-5">
         <Field label="Địa chỉ IP"><TextInput value={form.ipAddress} onChange={(event) => set("ipAddress")(event.target.value)} data-testid={`input-ip-${line.lineNo}`} /></Field>
         {isDevice && <Field label="Cổng"><TextInput type="number" value={form.port} onChange={(event) => set("port")(event.target.value)} /></Field>}
-        {isDevice && <Field label="Giao thức"><TextInput value={form.protocol} onChange={(event) => set("protocol")(event.target.value)} placeholder={line.profileName ?? ""} data-testid={`input-protocol-${line.lineNo}`} /></Field>}
-        {isDevice && <Field label="Kết nối"><select className={inputClass} value={form.connectionType} onChange={(event) => set("connectionType")(event.target.value)}>{CONNECTION_TYPES.map((type) => <option key={type}>{type}</option>)}</select></Field>}
+        {isDevice && !barrier && <Field label="Giao thức"><TextInput value={form.protocol} onChange={(event) => set("protocol")(event.target.value)} placeholder={line.profileName ?? ""} data-testid={`input-protocol-${line.lineNo}`} /></Field>}
+        {isDevice && !barrier && <Field label="Kết nối"><select className={inputClass} value={form.connectionType} onChange={(event) => set("connectionType")(event.target.value)}>{CONNECTION_TYPES.map((type) => <option key={type}>{type}</option>)}</select></Field>}
+        {barrier && <Field label="Cách mở barie" className="sm:col-span-2"><select className={inputClass} data-testid={`select-open-method-${line.lineNo}`} value={form.connectionType} onChange={(event) => set("connectionType")(event.target.value)}>
+          {Object.entries(OPEN_METHOD_LABELS).map(([value, label]) => <option key={value} value={value}>{label[0].toUpperCase() + label.slice(1)}</option>)}</select></Field>}
         <Field label="Firmware"><TextInput value={form.firmwareVersion} onChange={(event) => set("firmwareVersion")(event.target.value)} /></Field>
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-muted-foreground">{line.profileName ? `Hồ sơ mặc định: ${line.profileName}. ` : ""}{line.compatibility ? `Tương thích: ${line.compatibility}` : ""}</p>
         <Button type="button" size="sm" disabled={action.busy} onClick={save} data-testid={`button-save-config-${line.lineNo}`}>Lưu cấu hình</Button>
       </div>
+      {line.wiring && "plateLink" in line.wiring && line.wiring.plateLink && <PlateLink link={line.wiring.plateLink} />}
       <Feedback error={action.error} notice={action.notice} />
     </>}
   </div>;

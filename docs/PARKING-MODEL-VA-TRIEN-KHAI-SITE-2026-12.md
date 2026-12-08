@@ -124,3 +124,22 @@ Menu 05 › 5.4 Vehicle Type Master › **Vehicle Group · 2W / 4W / 6W / 10W** 
 - Loại làn (“Nhóm xe đi được”) và Parking Lot Type (“Nhóm xe phục vụ”) cũng chọn theo nhóm.
 - Vehicle Type List vẫn giữ 24 loại xe, mỗi loại thuộc một nhóm; đổi nhóm của loại xe ở đây.
 - Dữ liệu cũ tự chuyển khi khởi động: loại xe chuẩn vào nhóm mới; các nhóm cũ (3 bánh, Xe chở người, Xe thương mại, Xe tải, Chuyên dụng) không còn loại xe thì được lưu trữ; model, loại làn, loại bãi đã chọn loại xe được đổi sang nhóm của các loại xe đó, số chỗ cộng theo nhóm. Model được chuyển tăng version, nên bãi đang theo model có thể hiện nhắc “Sinh lại theo model” (giữ nguyên thiết bị đã gán).
+
+## 10. Thiết bị mua về: khai báo kho, gán vào bãi là chạy (08/12/2026)
+
+Thiết bị, Parking Model và bãi nối với nhau bằng **loại thiết bị** (Device Type: Camera ANPR, Barrier, Controller, Máy tính Edge…).
+
+1. **Khai báo khi mua về**: menu 10.2 › **Device Stock · Kho thiết bị** (hoặc Register New Device). Nhập loại thiết bị, hãng, model, serial, MAC, IP, cổng, giao thức. Không cần chọn bãi; trạng thái “Trong kho”. Serial không được trùng với kho, thiết bị hay gateway đã có. Máy tính Edge bắt buộc có serial.
+2. **Parking Model** phần C ghi loại và số lượng thiết bị (không đổi).
+3. **Tạo bãi theo model**: sinh làn và danh sách thiết bị cần (không đổi).
+4. **Bước 5 · Gán**: mỗi dòng hiện thiết bị trong kho đúng loại (“Kho · …”) cùng thiết bị đã có ở bãi. Chọn thiết bị trong kho thì:
+   - thiết bị được lắp vào bãi (tạo trong Device Inventory của bãi; Edge thành Device Gateway), kho ghi “Đã lắp · tên bãi”;
+   - giao thức, cổng còn trống lấy theo Device Profile mặc định của dòng;
+   - **tự nối vào làn**: Camera ANPR thành camera biển số của làn (có link gửi biển số), camera giám sát thành camera toàn cảnh, Barrier thành barie của làn vào hoặc ra. Cách mở barie tự chọn: qua bộ điều khiển của làn nếu controller có IP, không thì bằng relay của camera, không thì mở tay.
+   - Bỏ gán thì gỡ khỏi làn; làn ra trở lại barie vận hành thủ công.
+5. **Bước 6 · Cấu hình**: IP, cổng, giao thức; barie chọn cách mở; camera ANPR hiện **link gửi biển số** để cài vào camera (HTTP push). Camera gửi biển số lần đầu thì chuyển “online”.
+6. **Bước 7**: đủ thiết bị bắt buộc, đủ cấu hình thì nghiệm thu và kích hoạt; làn nhận biển số từ camera và mở barie theo cách đã chọn.
+
+Kỹ thuật: bảng mới `device_stock` (cần `drizzle-kit push`, tự chạy khi deploy). API `/api/platform-admin/site-deployment/stock` (GET, POST, PATCH, DELETE khi còn trong kho); `PUT lots/:id/requirements/:lineId` nhận thêm `{ stockId }`. Màn `/super-admin/device-stock`.
+
+Kiểm thử: kịch bản API 36/36 (khai báo 7 thiết bị, chặn serial trùng, sai loại, lắp 2 lần; lắp đủ SMART-ANPR 7/7 bắt buộc, đủ cấu hình; camera gửi biển số được nhận và chuyển online; barie mở qua controller; bỏ gán trả làn ra về barie thủ công). `test:security` 42/42, hồi quy 237/237, trình duyệt không lỗi.

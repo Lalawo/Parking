@@ -8,6 +8,7 @@ import {
   applyParkingModel, assignRequirement, DeploymentError, linkLotToSite, loadDeployment, publishedModelCatalog, regenerateRequirements,
 } from "../lib/parking-lot-deployment";
 import { laneAssignmentImpact } from "./parking-lots";
+import { deleteStock, listStock, registerStock, StockError, updateStock } from "../lib/device-stock";
 
 /**
  * Site and Parking Lot deployment (Super Admin, 04 · Site & Parking Lot Management), mounted at
@@ -29,6 +30,7 @@ function positiveId(value: unknown) {
 
 function fail(req: Request, res: Response, error: unknown, what: string) {
   if (error instanceof DeploymentError) return void res.status(error.status).json({ error: error.message, details: error.details });
+  if (error instanceof StockError) return void res.status(error.status).json({ error: error.message });
   req.log.error({ err: error }, what);
   res.status(500).json({ error: "Lỗi máy chủ, thử lại sau." });
 }
@@ -120,14 +122,47 @@ router.post("/lots/:lotId/regenerate", async (req, res) => {
   } catch (error) { fail(req, res, error, "deployment regenerate failed"); }
 });
 
-/** Step 5: assign a device ({ deviceId }) or Device Gateway ({ gatewayId }) to a line; both empty unassigns. */
+/** Device stock (Kho thiết bị): devices declared when bought, before any lot. `?status=in_stock|installed`. */
+router.get("/stock", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  try {
+    res.json(await listStock({ status: String(req.query.status ?? ""), deviceTypeCode: typeof req.query.deviceTypeCode === "string" ? req.query.deviceTypeCode : undefined }));
+  } catch (error) { fail(req, res, error, "device stock list failed"); }
+});
+
+router.post("/stock", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  try {
+    res.status(201).json(await registerStock(req.body ?? {}, actorOf(req)));
+  } catch (error) { fail(req, res, error, "device stock register failed"); }
+});
+
+router.patch("/stock/:id", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  const id = positiveId(req.params.id);
+  if (!id) return void res.status(400).json({ error: "Mã không hợp lệ." });
+  try {
+    res.json(await updateStock(id, req.body ?? {}));
+  } catch (error) { fail(req, res, error, "device stock update failed"); }
+});
+
+router.delete("/stock/:id", async (req, res) => {
+  if (!superAdminOnly(req, res)) return;
+  const id = positiveId(req.params.id);
+  if (!id) return void res.status(400).json({ error: "Mã không hợp lệ." });
+  try {
+    res.json(await deleteStock(id));
+  } catch (error) { fail(req, res, error, "device stock delete failed"); }
+});
+
+/** Step 5: assign a device ({ deviceId }), Device Gateway ({ gatewayId }) or stock item ({ stockId }) to a line; all empty unassigns. */
 router.put("/lots/:lotId/requirements/:id", async (req, res) => {
   if (!superAdminOnly(req, res)) return;
   const lotId = positiveId(req.params.lotId);
   const id = positiveId(req.params.id);
   if (!lotId || !id) return void res.status(400).json({ error: "Mã không hợp lệ." });
   try {
-    res.json(await assignRequirement(lotId, id, { deviceId: req.body?.deviceId, gatewayId: req.body?.gatewayId }, actorOf(req)));
+    res.json(await assignRequirement(lotId, id, { deviceId: req.body?.deviceId, gatewayId: req.body?.gatewayId, stockId: req.body?.stockId }, actorOf(req)));
   } catch (error) { fail(req, res, error, "deployment assignment failed"); }
 });
 
