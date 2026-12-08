@@ -179,7 +179,8 @@ router.get("/modules/:module", async (req, res) => {
   }
   const rows = await db.select().from(platformMasterRecordsTable).where(and(...conditions))
     .orderBy(asc(platformMasterRecordsTable.code)).limit(1000);
-  res.json(rows);
+  // Numbers in codes in numeric order: VC-2W, VC-4W, VC-6W, VC-10W.
+  res.json(rows.sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true })));
 });
 
 router.get("/modules/:module/:id", async (req, res) => {

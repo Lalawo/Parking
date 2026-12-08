@@ -15,7 +15,7 @@ export const DEPLOYMENT_API = "/platform-admin/site-deployment";
 export type ModelSummary = {
   recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
   parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null;
-  vehicleTypes: string[]; accessMethods: string[]; entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string;
+  vehicleGroups: string[]; accessMethods: string[]; entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string;
   deploymentMode: string | null; feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
   capacity: number; carCapacity: number; motorbikeCapacity: number;
   deviceRequirements: Array<{ deviceType: string; category: string | null; mandatory: boolean; quantityRule: string | null; quantity: number; scope: string | null; profile: string | null }>;
@@ -71,6 +71,8 @@ export function ModelPreview({ model, entry, exit }: { model: ModelSummary; entr
       <span><span className="text-muted-foreground">Lane Mode:</span> <b>{model.laneMode ?? "—"}</b></span>
       <span><span className="text-muted-foreground">Làn:</span> <b>{entry} vào · {exit} ra</b> ({model.parkingMode})</span>
       <span><span className="text-muted-foreground">Triển khai:</span> <b>{deploymentLabel(model.deploymentMode)}</b></span>
+      <span className="sm:col-span-2"><span className="text-muted-foreground">Nhóm xe:</span> <b>{model.vehicleGroups.join(", ") || "—"}</b>
+        {model.capacity > 0 && <> · Sức chứa {model.capacity} (ô tô {model.carCapacity}, xe máy {model.motorbikeCapacity})</>}</span>
       <span className="sm:col-span-2"><span className="text-muted-foreground">Ra vào:</span> <b>{model.accessMethods.join(", ") || "—"}</b>{model.barrierRequirement ? ` · Barie: ${model.barrierRequirement}` : ""}</span>
     </div>
     <div>

@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor,
 } from "./parking-lot-deployment-rules.ts";
-import { LANE_MODES, PARKING_LOT_TYPES, SAMPLE_PARKING_MODELS, VEHICLE_TYPES, standardMasterRecords } from "./platform-master-catalog.ts";
+import {
+  LANE_MODES, LEGACY_VEHICLE_CATEGORIES, PARKING_LOT_TYPES, SAMPLE_PARKING_MODELS, VEHICLE_GROUPS, VEHICLE_TYPES, standardMasterRecords, toVehicleGroups,
+} from "./platform-master-catalog.ts";
 
 test("standard catalogs: 14 parking lot types, 24 vehicle types, 7 lane modes, unique codes, references point backwards", () => {
   assert.equal(PARKING_LOT_TYPES.length, 14);
@@ -23,6 +25,28 @@ test("standard catalogs: 14 parking lot types, 24 vehicle types, 7 lane modes, u
     seen.add(key);
   }
   assert.equal(SAMPLE_PARKING_MODELS[0].name, "Smart Parking ANPR");
+});
+
+test("vehicles are grouped by wheels: 2W, 4W, 6W, 10W; every type and every former category maps to one", () => {
+  assert.deepEqual(VEHICLE_GROUPS.map((group) => group.code), ["VC-2W", "VC-4W", "VC-6W", "VC-10W"]);
+  assert.deepEqual(VEHICLE_GROUPS.map((group) => group.wheels), [2, 4, 6, 10]);
+  assert.equal(VEHICLE_GROUPS.find((group) => group.code === "VC-2W").capacityClass, "Xe máy");
+  const codes = new Set(VEHICLE_GROUPS.map((group) => group.code));
+  for (const [code, , , group] of VEHICLE_TYPES) assert.ok(codes.has(group), `${code} is in a wheel group`);
+  for (const target of Object.values(LEGACY_VEHICLE_CATEGORIES)) assert.ok(codes.has(target));
+  assert.equal(VEHICLE_TYPES.find(([code]) => code === "VT003")[3], "VC-2W");
+  assert.equal(VEHICLE_TYPES.find(([code]) => code === "VT020")[3], "VC-10W");
+  const smart = SAMPLE_PARKING_MODELS[0].attributes;
+  assert.equal(smart.vehicleTypeIds, undefined, "the sample model picks groups, not types");
+  assert.deepEqual(smart.vehicleGroupIds, [{ ref: "vehicle-category:VC-2W" }, { ref: "vehicle-category:VC-4W" }]);
+});
+
+test("a record that picked vehicle types moves to their groups; capacity rows add up by group", () => {
+  const groupOfType = new Map([[11, 2], [12, 2], [21, 4]]);
+  assert.deepEqual(toVehicleGroups({ vehicleTypeIds: [11, 12, 21], capacityByVehicle: [{ vehicleTypeId: 11, slots: 50 }, { vehicleTypeId: 12, slots: 30 }, { vehicleTypeId: 21, slots: 120 }], capacity: 200 }, groupOfType),
+    { vehicleGroupIds: [2, 4], capacityByVehicle: [{ vehicleGroupId: 2, slots: 80 }, { vehicleGroupId: 4, slots: 120 }], capacity: 200 });
+  assert.deepEqual(toVehicleGroups({ vehicleGroupIds: [4], vehicleTypeIds: [11] }, groupOfType), { vehicleGroupIds: [4, 2] });
+  assert.equal(toVehicleGroups({ vehicleGroupIds: [2], capacityByVehicle: [{ vehicleGroupId: 2, slots: 10 }] }, groupOfType), null, "already moved");
 });
 
 test("lane counts: fixed by the model, else by the Lane Mode, flexible modes take the requested count", () => {

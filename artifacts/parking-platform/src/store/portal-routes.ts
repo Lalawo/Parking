@@ -378,8 +378,8 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
       moduleScreen("Area – Vehicle Type Assignment", Link2, "Gán loại xe cho khu vực", ["/super-admin/zones"]),
     ]),
     ...navFolder("5.4 · Vehicle Type Master", Car, [
-      moduleScreen("Vehicle Category", Tags, "Nhóm phương tiện"),
-      moduleScreen("Vehicle Type List", List, "Danh mục loại xe"),
+      moduleScreen("Vehicle Group · 2W / 4W / 6W / 10W", Tags, "Nhóm xe theo số bánh và cấu hình từng nhóm", [], "vehicle-category"),
+      moduleScreen("Vehicle Type List", List, "Danh mục loại xe, mỗi loại thuộc một nhóm 2W, 4W, 6W, 10W"),
       moduleScreen("Vehicle Type Configuration", Sliders, "Cấu hình loại xe"),
     ]),
     ...navFolder("5.5 · Access Control Method Master", KeyRound, [
