@@ -30,12 +30,12 @@ jobs:
 
       - name: Collect the built files
         run: |
-          set -eu
+          set -euo pipefail
           id=$(docker create parkos-build)
           mkdir -p release/artifacts/api-server release/artifacts/parking-platform/dist release/lib
-          docker cp "$id:/app/artifacts/api-server/dist" release/artifacts/api-server/dist
-          docker cp "$id:/app/artifacts/parking-platform/dist/public" release/artifacts/parking-platform/dist/public
-          docker cp "$id:/out/db" release/lib/db
+          docker cp "$id:/app/artifacts/api-server/dist" - | tar -x -C release/artifacts/api-server
+          docker cp "$id:/app/artifacts/parking-platform/dist/public" - | tar -x -C release/artifacts/parking-platform/dist
+          docker cp "$id:/out/db" - | tar -x -C release/lib
           docker rm "$id"
           cp -R deploy release/deploy
           cp deploy/prebuilt/Dockerfile release/Dockerfile
@@ -50,7 +50,7 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -eu
+          set -euo pipefail
           cd release
           git init -q -b deploy-prebuilt
           git config user.name "github-actions[bot]"
