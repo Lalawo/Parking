@@ -162,6 +162,7 @@ const cardPages = <P extends string>(prefix: P) => Object.fromEntries(
 const SiteConfigurationPage = lazyPage(() => import("@/pages/site-configuration"));
 const SuperAdminModulePlaceholder = lazyPage(() => import("@/pages/super-admin/module-placeholder"));
 const LaneEquipmentPage = lazyPage(() => import("@/pages/lane-equipment"));
+const SiteDeploymentPage = lazyPage(() => import("@/pages/super-admin/site-deployment"));
 
 const TESTABLE_PORTAL_ROLES = new Set(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"]);
 const SITE_ADMIN_WORKSPACE_PAGES = Object.fromEntries(
@@ -198,6 +199,7 @@ const PORTAL_PAGES = {
   "/super-admin/lot-templates": () => <Redirect to="/super-admin/module?page=parking-model-list" />,
   "/super-admin/site-configuration": SiteConfigurationPage,
   "/super-admin/module": SuperAdminModulePlaceholder,
+  "/super-admin/site-deployment": SiteDeploymentPage,
   "/super-admin/lane-equipment": LaneEquipmentPage,
   "/partner/site-configuration": SiteConfigurationPage,
   "/lot/site-configuration": SiteConfigurationPage,

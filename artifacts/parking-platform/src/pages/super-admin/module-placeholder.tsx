@@ -36,14 +36,15 @@ function liveName(path: PortalRoutePath) {
 }
 
 /** Site and Parking Lot deployment, in order. `href` is where each step is done today. */
+const wizard = (step: number) => `/super-admin/site-deployment?step=${step}`;
 const DEPLOYMENT_STEPS: Array<{ slug: string; title: string; detail: string; href: string; where: string }> = [
-  { slug: "create-site", title: "Create Site", detail: "Nhập Partner, địa chỉ, thông tin địa điểm và người quản lý.", href: moduleHref("create-site"), where: "Create Site" },
-  { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots?create=1", where: "Create Parking Lot" },
-  { slug: "generate-parking-structure", title: "Generate Parking Structure", detail: "Sinh khu vực và làn Entry / Exit theo cấu hình.", href: "/super-admin/site-configuration", where: "Site Configuration Overview" },
-  { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: moduleHref("parking-model-detail-360"), where: "Parking Model Detail / 360" },
-  { slug: "device-assignment", title: "Device Assignment", detail: "Chọn thiết bị vật lý từ Device Inventory để gán vào Site, Parking Lot hoặc Lane.", href: "/super-admin/lane-equipment", where: "Lane Assignment" },
-  { slug: "device-configuration", title: "Device Configuration", detail: "Cấu hình IP, giao thức, thông số camera, controller, barrier và kết nối.", href: "/super-admin/camera-config", where: "Camera Technical Configuration" },
-  { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: moduleHref("site-deployment-commissioning"), where: "Site Deployment & Commissioning" },
+  { slug: "create-site", title: "Create Site", detail: "Nhập Partner, địa chỉ, thông tin địa điểm và người quản lý.", href: wizard(1), where: "Triển khai · bước 1" },
+  { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site và Parking Model đã phát hành (ví dụ Smart Parking ANPR), nhập thông tin bãi.", href: wizard(2), where: "Triển khai · bước 2" },
+  { slug: "generate-parking-structure", title: "Generate Parking Structure", detail: "Tự tạo các làn Entry / Exit theo Parking Model.", href: wizard(3), where: "Triển khai · bước 3" },
+  { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị theo phần C của Parking Model và số làn.", href: wizard(4), where: "Triển khai · bước 4" },
+  { slug: "device-assignment", title: "Device Assignment", detail: "Gán Camera, Barrier, Controller, Edge Computer từ Device Inventory vào Site, bãi hoặc làn.", href: wizard(5), where: "Triển khai · bước 5" },
+  { slug: "device-configuration", title: "Device Configuration", detail: "IP, giao thức, cấu hình camera, kết nối controller.", href: wizard(6), where: "Triển khai · bước 6" },
+  { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra kết nối, chạy thử, nghiệm thu rồi kích hoạt.", href: wizard(7), where: "Triển khai · bước 7" },
 ];
 const DEPLOYMENT_PAGES: Record<string, number> = { "create-site": 0, "create-parking-lot": 1, "site-deployment-commissioning": 6 };
 

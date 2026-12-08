@@ -52,6 +52,8 @@ import { PROVINCES } from "@/lib/provinces";
 
 const DEVICE_CATEGORIES = ["Camera", "ANPR engine", "Barrier", "Controller", "Gateway", "Edge computer", "Card reader", "QR / barcode scanner", "Display / LED", "Loop sensor", "Khác"];
 const POSITIONS = ["Làn vào", "Làn ra", "Làn vào/ra", "Quầy", "Phòng máy", "Khu vực đỗ"];
+const LANE_LAYOUTS = ["Làn vào và làn ra riêng", "Một làn dùng chung hai chiều", "Phân làn theo loại xe", "Đảo chiều theo giờ", "Free-flow, không dừng xe"];
+const ACCESS_CONTROL_MODES = ["Tự động hoàn toàn", "Bán tự động (nhân viên xác nhận)", "Thủ công", "Free-flow (không barie)"];
 const PROTOCOLS = ["RTSP", "ONVIF", "HTTP/REST", "TCP", "RS485", "Wiegand", "MQTT", "Modbus", "Khác"];
 
 export const SITE: ModuleSpec = {
@@ -88,8 +90,9 @@ export const VEHICLE_CATEGORY: ModuleSpec = {
 };
 
 export const VEHICLE_TYPE: ModuleSpec = {
-  module: "vehicle-type", noun: "loại xe",
+  module: "vehicle-type", noun: "loại xe", codeLabel: "Mã (VT…)", nameLabel: "Vehicle Type",
   fields: [
+    { key: "nameVi", label: "Tên tiếng Việt", type: "text", list: true },
     { key: "categoryId", label: "Nhóm phương tiện", type: "ref", module: "vehicle-category", required: true, list: true },
     { key: "plateRequired", label: "Bắt buộc biển số", type: "boolean", list: true },
     { key: "plateFormat", label: "Định dạng biển số", type: "select", options: ["Ô tô Việt Nam", "Xe máy Việt Nam", "Ngoại giao / nước ngoài", "Không có biển"] },
@@ -169,13 +172,20 @@ export const LANE_TYPE: ModuleSpec = {
 };
 
 export const LANE_MODE: ModuleSpec = {
-  module: "lane-mode", noun: "chế độ làn",
+  module: "lane-mode", noun: "chế độ làn", codeLabel: "Mã (LM…)", nameLabel: "Lane Mode",
   fields: [
-    { key: "automation", label: "Mức tự động", type: "select", options: ["Tự động hoàn toàn", "Bán tự động (nhân viên xác nhận)", "Thủ công"], required: true, list: true },
-    { key: "accessMethodIds", label: "Phương thức ra vào", type: "refs", module: "access-method", list: true },
-    { key: "attended", label: "Có nhân viên trực", type: "boolean", list: true },
-    { key: "description", label: "Mô tả", type: "textarea" },
+    { key: "description", label: "Mô tả", type: "textarea", list: true },
+    { key: "entryLanes", label: "Số làn vào", type: "number", list: true, hint: "Bỏ trống khi số làn linh hoạt (chọn khi tạo bãi)." },
+    { key: "exitLanes", label: "Số làn ra", type: "number", list: true },
+    { key: "layout", label: "Bố trí làn", type: "select", options: LANE_LAYOUTS, list: true },
+    { key: "barrier", label: "Barie", type: "select", options: ["Có barie", "Không barie (free-flow)"] },
+    { key: "flexibleLanes", label: "Số làn linh hoạt", type: "boolean" },
+    { key: "vehicleDedicated", label: "Phân làn theo loại xe", type: "boolean" },
+    { key: "automation", label: "Mức tự động", type: "select", options: ACCESS_CONTROL_MODES },
+    { key: "accessMethodIds", label: "Phương thức ra vào", type: "refs", module: "access-method" },
+    { key: "attended", label: "Có nhân viên trực", type: "boolean" },
   ],
+  backrefs: [{ module: "parking-model", field: "laneModeId", title: "Parking Model dùng chế độ làn này" }],
 };
 
 const DEVICE_ROWS: FieldSpec = {
@@ -274,11 +284,13 @@ export const MONTHLY_RULE: ModuleSpec = {
 };
 
 export const PARKING_LOT_TYPE: ModuleSpec = {
-  module: "parking-lot-type", noun: "loại bãi",
+  module: "parking-lot-type", noun: "loại bãi", codeLabel: "Mã (PLT…)", nameLabel: "Parking Lot Type",
   fields: [
-    { key: "structure", label: "Kết cấu", type: "select", options: ["Ngoài trời", "Trong nhà / hầm", "Nhà xe nhiều tầng", "Bãi cơ khí / tự động"], required: true, list: true },
-    { key: "defaultParkingModelId", label: "Parking Model mặc định", type: "ref", module: "parking-model", list: true },
-    { key: "vehicleTypeIds", label: "Loại xe phục vụ", type: "refs", module: "vehicle-type", list: true },
+    { key: "nameVi", label: "Tên tiếng Việt", type: "text", list: true },
+    { key: "characteristics", label: "Đặc điểm", type: "text", list: true, hint: "Nhóm khách hàng, đặc thù lưu lượng." },
+    { key: "structure", label: "Kết cấu", type: "select", options: ["Ngoài trời", "Trong nhà / hầm", "Nhà xe nhiều tầng", "Bãi cơ khí / tự động"] },
+    { key: "defaultParkingModelId", label: "Parking Model mặc định", type: "ref", module: "parking-model" },
+    { key: "vehicleTypeIds", label: "Loại xe phục vụ", type: "refs", module: "vehicle-type" },
     { key: "requiresLanes", label: "Có làn vào/ra kiểm soát", type: "boolean" },
     { key: "description", label: "Mô tả", type: "textarea" },
   ],
@@ -327,43 +339,74 @@ export const DEVICE_PROFILE: ModuleSpec = {
   ],
 };
 
+const PARKING_MODEL_DEVICE_ROWS: FieldSpec = {
+  key: "deviceRequirements", label: "Required / Optional Device Types · Device Quantity Rules", type: "rows", tab: "devices",
+  hint: "Mỗi dòng một loại thiết bị (danh mục Device Type). Khi tạo bãi, hệ thống nhân số lượng theo quy tắc và số làn để sinh danh sách thiết bị cần lắp.",
+  columns: [
+    { key: "deviceTypeId", label: "Loại thiết bị", type: "ref", module: "device-type", required: true },
+    { key: "mandatory", label: "Bắt buộc", type: "boolean" },
+    { key: "quantityRule", label: "Quy tắc số lượng", type: "select", options: ["Mỗi làn", "Mỗi làn vào", "Mỗi làn ra", "Mỗi bãi", "Mỗi Site", "Cố định"], required: true },
+    { key: "quantity", label: "Số lượng", type: "number", required: true },
+    { key: "scope", label: "Phạm vi gán", type: "select", options: ["Lane", "Parking Lot", "Site"] },
+    { key: "profileId", label: "Hồ sơ cấu hình mặc định", type: "ref", module: "device-profile" },
+  ],
+};
+
+/**
+ * Parking Model Management: A · Parking Operation Configuration, B · Lane & Access Configuration,
+ * C · Device Requirements Configuration (linked to the Device Type and Device Profile catalogs).
+ * A published model is what "Triển khai Site & Parking Lot" builds a lot from: lanes from B, device list from C.
+ */
 export const PARKING_MODEL: ModuleSpec = {
-  module: "parking-model", noun: "Parking Model", codeLabel: "Model Code", nameLabel: "Model Name", workflow: true,
+  module: "parking-model", noun: "Parking Model", codeLabel: "Parking Model Code", nameLabel: "Parking Model Name", workflow: true,
   tabs: [
-    { key: "basic", label: "Basic Information", description: "Model Code, Name, Description, Status" },
-    { key: "operation", label: "Parking Operation", description: "Loại hình bãi, quy tắc vận hành, phí, sức chứa" },
-    { key: "vehicle", label: "Vehicle Configuration", description: "Loại phương tiện, điều kiện tiếp nhận" },
-    { key: "lane", label: "Lane & Access", description: "Làn vào/ra, Access Control Method, kiểm tra quyền" },
-    { key: "workflow", label: "Parking Workflow", description: "Quy trình vào, ra, thanh toán, ngoại lệ, offline" },
-    { key: "devices", label: "Device Requirements", description: "Thiết bị bắt buộc/tùy chọn, số lượng, vị trí" },
+    { key: "operation", label: "A · Parking Operation", description: "Parking Lot Type, Vehicle Types, Lane Mode, Entry / Exit Workflow, Parking Rules, Fee Model, Capacity" },
+    { key: "lane", label: "B · Lane & Access", description: "Entry / Exit Lane, Lane Direction, Access Control Mode, ANPR / RFID / Ticket, Barrier, Entry / Exit Validation" },
+    { key: "devices", label: "C · Device Requirements", description: "Required / Optional Device Types, Quantity Rules, Assignment Scope, Default Profile, Compatibility" },
     { key: "review", label: "Review & Publish", description: "Kiểm tra, version, phê duyệt, phát hành" },
   ],
   fields: [
-    { key: "description", label: "Description", type: "textarea", tab: "basic", list: true },
-    { key: "summary", label: "Phù hợp cho", type: "textarea", tab: "basic", hint: "Hiện dưới ô chọn Parking Model khi tạo bãi." },
-    { key: "parkingLotTypeId", label: "Loại hình bãi", type: "ref", module: "parking-lot-type", tab: "operation", list: true },
-    { key: "operatingRuleIds", label: "Quy tắc vận hành", type: "refs", module: "parking-rule", tab: "operation" },
-    { key: "pricingPlanIds", label: "Biểu phí", type: "refs", module: "pricing-plan", tab: "operation" },
-    { key: "capacity", label: "Sức chứa chuẩn (chỗ)", type: "number", tab: "operation", list: true },
-    { key: "vehicleTypeIds", label: "Loại phương tiện", type: "refs", module: "vehicle-type", tab: "vehicle", list: true },
-    { key: "acceptance", label: "Điều kiện tiếp nhận", type: "textarea", tab: "vehicle", hint: "Chiều cao, tải trọng, giấy tờ, xe cấm…" },
-    { key: "entryLanes", label: "Số làn vào", type: "number", tab: "lane", list: true, hint: "MODE_1 đến MODE_4 luôn có 1 đến 4 làn mỗi chiều theo mã; CUSTOM cho chọn số làn khi tạo bãi." },
-    { key: "exitLanes", label: "Số làn ra", type: "number", tab: "lane", list: true },
+    // A · Parking Operation Configuration
+    { key: "description", label: "Description", type: "textarea", tab: "operation", list: true },
+    { key: "summary", label: "Phù hợp cho", type: "textarea", tab: "operation", hint: "Hiện dưới ô chọn Parking Model khi tạo bãi." },
+    { key: "parkingLotTypeId", label: "Parking Lot Type", type: "ref", module: "parking-lot-type", tab: "operation", list: true },
+    { key: "vehicleTypeIds", label: "Vehicle Types", type: "refs", module: "vehicle-type", tab: "operation" },
+    { key: "laneModeId", label: "Lane Mode", type: "ref", module: "lane-mode", tab: "operation", list: true, hint: "Số làn mặc định lấy theo Lane Mode khi phần B để trống." },
+    { key: "entryFlow", label: "Entry Workflow · Quy trình vào", type: "textarea", tab: "operation" },
+    { key: "exitFlow", label: "Exit Workflow · Quy trình ra", type: "textarea", tab: "operation" },
+    { key: "exceptionFlow", label: "Xử lý ngoại lệ", type: "textarea", tab: "operation", hint: "Không đọc được biển, mất thẻ, sai làn, xe quá giờ…" },
+    { key: "operatingRuleIds", label: "Parking Rules", type: "refs", module: "parking-rule", tab: "operation" },
+    { key: "feeModel", label: "Parking Fee Model", type: "select", options: ["Theo giờ", "Theo lượt", "Theo ngày", "Vé tháng", "Hỗn hợp", "Miễn phí"], tab: "operation", list: true },
+    { key: "pricingPlanIds", label: "Biểu phí áp dụng", type: "refs", module: "pricing-plan", tab: "operation" },
+    { key: "paymentFlow", label: "Thanh toán", type: "select", options: ["Trả khi ra", "Trả trước", "Trả sau theo tháng", "Miễn phí"], tab: "operation" },
+    { key: "offlineMode", label: "Khi mất kết nối", type: "select", options: ["Không cho phép", "Local Core xếp hàng rồi đồng bộ", "Ghi sổ tay"], tab: "operation" },
+    { key: "capacity", label: "Capacity · Sức chứa chuẩn (chỗ)", type: "number", tab: "operation" },
+    { key: "capacityByVehicle", label: "Capacity Configuration · theo loại xe", type: "rows", tab: "operation", columns: [
+      { key: "vehicleTypeId", label: "Loại xe", type: "ref", module: "vehicle-type", required: true },
+      { key: "slots", label: "Số chỗ", type: "number", required: true },
+    ] },
+    { key: "acceptance", label: "Điều kiện tiếp nhận xe", type: "textarea", tab: "operation", hint: "Chiều cao, tải trọng, giấy tờ, xe cấm…" },
+    // B · Lane & Access Configuration
+    { key: "entryLanes", label: "Entry Lane · Số làn vào", type: "number", tab: "lane", list: true, hint: "Để trống: theo Lane Mode, hoặc chọn khi tạo bãi nếu Lane Mode linh hoạt." },
+    { key: "exitLanes", label: "Exit Lane · Số làn ra", type: "number", tab: "lane", list: true },
+    { key: "laneDirection", label: "Lane Direction", type: "select", options: LANE_LAYOUTS, tab: "lane" },
+    { key: "accessControlMode", label: "Access Control Mode", type: "select", options: ACCESS_CONTROL_MODES, tab: "lane" },
+    { key: "accessMethodIds", label: "ANPR / RFID / Ticket · Phương thức ra vào", type: "refs", module: "access-method", tab: "lane" },
+    { key: "barrierRequirement", label: "Barrier Control Requirement", type: "select", options: ["Bắt buộc mỗi làn", "Chỉ làn vào", "Chỉ làn ra", "Không dùng barie (free-flow)"], tab: "lane" },
+    { key: "accessValidation", label: "Entry / Exit Validation · Cách kiểm tra quyền", type: "select", options: ["Không kiểm tra", "Theo quyền gửi xe (entitlement)", "Danh sách biển số", "Thẻ + biển số", "Mã vé / QR một lần"], tab: "lane" },
+    { key: "validationNote", label: "Điều kiện hợp lệ khi vào / ra", type: "textarea", tab: "lane" },
     { key: "laneTemplateIds", label: "Mẫu làn", type: "refs", module: "lane-template", tab: "lane" },
-    { key: "accessMethodIds", label: "Access Control Method", type: "refs", module: "access-method", tab: "lane" },
-    { key: "accessValidation", label: "Kiểm tra quyền", type: "select", options: ["Không kiểm tra", "Theo quyền gửi xe (entitlement)", "Danh sách biển số", "Thẻ + biển số", "Mã vé / QR một lần"], tab: "lane" },
-    { key: "entryFlow", label: "Quy trình vào", type: "textarea", tab: "workflow" },
-    { key: "exitFlow", label: "Quy trình ra", type: "textarea", tab: "workflow" },
-    { key: "paymentFlow", label: "Thanh toán", type: "select", options: ["Trả khi ra", "Trả trước", "Trả sau theo tháng", "Miễn phí"], tab: "workflow" },
-    { key: "exceptionFlow", label: "Xử lý ngoại lệ", type: "textarea", tab: "workflow", hint: "Không đọc được biển, mất thẻ, sai làn, xe quá giờ…" },
-    { key: "offlineMode", label: "Khi mất kết nối", type: "select", options: ["Không cho phép", "Local Core xếp hàng rồi đồng bộ", "Ghi sổ tay"], tab: "workflow" },
+    // C · Device Requirements Configuration
+    PARKING_MODEL_DEVICE_ROWS,
+    { key: "compatibilityProtocols", label: "Device Compatibility · Giao thức bắt buộc hỗ trợ", type: "multiselect", options: PROTOCOLS, tab: "devices" },
+    { key: "compatibilityNote", label: "Yêu cầu tương thích khác", type: "textarea", tab: "devices", hint: "Firmware tối thiểu, hãng đã kiểm chứng, cách camera trả biển số…" },
     { key: "deploymentMode", label: "Mô hình triển khai", type: "select", tab: "devices", list: true,
       options: ["SINGLE_LOCAL · Một máy tại bãi", "SITE_CORE_EDGE · Máy trung tâm + máy tại làn", "HIGH_AVAILABILITY · Dự phòng (HA)", "MULTI_SITE · Nhiều bãi dùng chung"],
       hint: "Điền sẵn khi tạo bãi theo model này." },
     { key: "connectionSummary", label: "Kết nối", type: "text", tab: "devices" },
     { key: "softwarePlacement", label: "Phần mềm tại bãi", type: "textarea", tab: "devices" },
     { key: "importantNote", label: "Lưu ý triển khai", type: "textarea", tab: "devices" },
-    { ...DEVICE_ROWS, tab: "devices" },
+    // Review & Publish
     { key: "releaseNote", label: "Ghi chú phát hành", type: "textarea", tab: "review" },
   ],
   backrefs: [
