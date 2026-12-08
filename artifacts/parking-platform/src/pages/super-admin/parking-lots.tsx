@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import { Form } from "@/components/ui/form";
 import { CleanupPreviewDialog } from "@/components/cleanup-preview-dialog";
-import { parkingModelFromParam, parkingModelOptionLabel, useParkingModels, type ParkingModel } from "@/lib/parking-models";
+import { PARKING_MODEL_CODES, parkingModelFromParam, parkingModelOptionLabel, useParkingModels, type ParkingModel, type ParkingModelCode } from "@/lib/parking-models";
 import { parkingLotCsvRows, parseParkingLotImport, PARKING_LOT_CSV_HEADERS } from "@/lib/parking-lots-csv";
 import { serializeCsv } from "@/lib/safe-csv";
 import { LotReadiness } from "@/components/lot-readiness";
@@ -115,7 +115,7 @@ const formSchema = z.object({
     "residential", "shopping_mall", "university", "factory", "hospital",
     "airport", "bus_terminal", "hotel", "urban_parking", "independent_parking_lot", "other",
   ]),
-  parkingMode: z.enum(["MODE_1", "MODE_2", "MODE_3", "MODE_4", "CUSTOM"]),
+  parkingMode: z.enum(PARKING_MODEL_CODES as [ParkingModelCode, ...ParkingModelCode[]]),
   deploymentMode: z.enum(["SINGLE_LOCAL", "SITE_CORE_EDGE", "HIGH_AVAILABILITY", "MULTI_SITE"]),
   paymentMode: z.enum(["cash", "qr", "cash_qr"]),
   entryLaneCount: z.string().refine((value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 16, "Số làn phải từ 1 đến 16."),

@@ -6,9 +6,11 @@ import {
 } from "lucide-react";
 import { askText } from "@/components/prompt-dialog";
 
-type AccountRole = "super_admin" | "partner_admin" | "lot_admin" | "staff" | "technical_admin" | "support_noc";
+type EditableRole = "super_admin" | "partner_admin" | "lot_admin" | "staff" | "technical_admin" | "support_noc";
+/** Customer accounts sign up themselves; they are listed here for login control but edited in Customer Management. */
+type CustomerRole = "individual_customer" | "business_customer_admin";
+type AccountRole = EditableRole | CustomerRole;
 type AccountStatus = "active" | "inactive" | "suspended";
-type EditableRole = AccountRole;
 
 interface Account {
   id: number;
@@ -69,7 +71,11 @@ const ROLE_META: Record<AccountRole, { label: string; icon: typeof Shield; style
   staff: { label: "Nhân viên", icon: UserRound, style: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
   technical_admin: { label: "Kỹ thuật", icon: Shield, style: "bg-orange-500/10 text-orange-400 border-orange-500/20" },
   support_noc: { label: "Support & NOC", icon: Shield, style: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20" },
+  individual_customer: { label: "Khách hàng cá nhân", icon: UserRound, style: "bg-secondary text-foreground border-border" },
+  business_customer_admin: { label: "Doanh nghiệp", icon: Building2, style: "bg-secondary text-foreground border-border" },
 };
+const FALLBACK_ROLE_META = { label: "Vai trò khác", icon: UserRound, style: "bg-secondary text-muted-foreground border-border" };
+const isCustomerRole = (role: string): role is CustomerRole => role === "individual_customer" || role === "business_customer_admin";
 
 const STATUS_META: Record<AccountStatus, { label: string; style: string }> = {
   active: { label: "Hoạt động", style: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
@@ -624,7 +630,8 @@ export default function SuperAdminAccounts() {
 
   const roleTabs: Array<{ key: "all" | AccountRole; label: string }> = [
     { key: "all", label: `Tất cả (${accounts.length})` },
-    ...(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc"] as const).map((role) => ({
+    ...(["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin", "support_noc", "individual_customer", "business_customer_admin"] as const)
+      .filter((role) => !isCustomerRole(role) || accounts.some((account) => account.role === role)).map((role) => ({
       key: role,
       label: `${ROLE_META[role].label} (${accounts.filter((account) => account.role === role).length})`,
     })),
@@ -889,8 +896,9 @@ export default function SuperAdminAccounts() {
               ) : visible.length === 0 ? (
                 <tr><td colSpan={6} className="px-4 py-12 text-center text-sm text-muted-foreground">Không tìm thấy tài khoản nào.</td></tr>
               ) : visible.map((account) => {
-                const role = ROLE_META[account.role];
-                const status = STATUS_META[account.status];
+                const role = ROLE_META[account.role] ?? FALLBACK_ROLE_META;
+                const status = STATUS_META[account.status] ?? STATUS_META.inactive;
+                const isCustomer = isCustomerRole(account.role);
                 const RoleIcon = role.icon;
                 const isProtectedRole = account.role === "super_admin";
                 const assignmentOnly = account.role === "technical_admin";
@@ -925,7 +933,7 @@ export default function SuperAdminAccounts() {
                         <button title="Quản lý phiên đăng nhập" onClick={() => setSessionsTarget(account)} className="rounded-lg p-2 text-sky-400 hover:bg-sky-500/10"><Monitor className="h-4 w-4" /></button>
                         {isProtectedRole ? <span className="px-1 text-xs text-muted-foreground">Chỉ xem</span> : (
                           <>
-                          <button title="Chỉnh sửa" onClick={() => openEdit(account)} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"><UserRound className="h-4 w-4" /></button>
+                          {!isCustomer && <button title="Chỉnh sửa" onClick={() => openEdit(account)} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground"><UserRound className="h-4 w-4" /></button>}
                           {!assignmentOnly && <button title="Đặt lại mật khẩu" onClick={() => { setResetTarget(account); setError(""); }} className="rounded-lg p-2 text-amber-400 hover:bg-amber-500/10"><KeyRound className="h-4 w-4" /></button>}
                           {!assignmentOnly && (account.status === "active" ? (
                             <>

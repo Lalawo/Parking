@@ -6,6 +6,7 @@ import { PortalDataError } from "@/components/portal-data-error";
 import { LotReadiness } from "@/components/lot-readiness";
 import { PROVINCES } from "@/lib/provinces";
 import { useAuthStore } from "@/store/auth-store";
+import { parkingModelOptionLabel, useParkingModels } from "@/lib/parking-models";
 
 const STATUS: Record<string, { label: string; className: string }> = {
   active: { label: "Đang hoạt động", className: "bg-emerald-500/10 text-emerald-600" },
@@ -18,7 +19,7 @@ const SITE_TYPES: Record<string, string> = {
   independent_parking_lot: "Bãi giữ xe độc lập", urban_parking: "Bãi đô thị", residential: "Khu dân cư / chung cư", shopping_mall: "Trung tâm thương mại",
   university: "Trường học", factory: "Nhà máy / KCN", hospital: "Bệnh viện", airport: "Sân bay", bus_terminal: "Bến xe", hotel: "Khách sạn", other: "Khác",
 };
-const EMPTY = { name: "", address: "", city: "", siteType: "independent_parking_lot", carCapacity: "", motorbikeCapacity: "", lanes: "1", paymentMode: "cash_qr", openingHour: "06:00", closingHour: "22:00" };
+const EMPTY = { name: "", address: "", city: "", siteType: "independent_parking_lot", carCapacity: "", motorbikeCapacity: "", model: "MODE_1", paymentMode: "cash_qr", openingHour: "06:00", closingHour: "22:00" };
 type Draft = typeof EMPTY;
 
 function validate(d: Draft) {
@@ -42,6 +43,9 @@ export default function PartnerParkingLots() {
   const pending = lots.filter((lot) => lot.status === "pending").length;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  // Partners register a lot with one of the standard models; a custom lane layout is set later in Cấu hình bãi.
+  const models = useParkingModels().models.filter((model) => model.entryLaneCount !== null);
+  const chosenModel = models.find((model) => model.value === draft.model) ?? models[0];
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -55,14 +59,15 @@ export default function PartnerParkingLots() {
     if (Object.keys(found).length || !partnerId) { if (!partnerId) setNotice({ kind: "error", text: "Tài khoản chưa được gán đối tác." }); return; }
     setBusy(true); setNotice(null);
     try {
-      const lanes = Number(draft.lanes);
+      const entryLanes = chosenModel.entryLaneCount ?? 1;
+      const exitLanes = chosenModel.exitLaneCount ?? entryLanes;
       const response = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/api/parking-lots`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: draft.name.trim(), address: draft.address.trim(), city: draft.city, partnerId, siteType: draft.siteType,
           carCapacity: Number(draft.carCapacity), motorbikeCapacity: Number(draft.motorbikeCapacity), capacity: Number(draft.carCapacity) + Number(draft.motorbikeCapacity),
-          parkingMode: `MODE_${lanes}`, deploymentMode: "SINGLE_LOCAL", paymentMode: draft.paymentMode,
-          entryLaneCount: lanes, exitLaneCount: lanes, openingHour: draft.openingHour, closingHour: draft.closingHour,
+          parkingMode: chosenModel.value, deploymentMode: chosenModel.deploymentMode, paymentMode: draft.paymentMode,
+          entryLaneCount: entryLanes, exitLaneCount: exitLanes, openingHour: draft.openingHour, closingHour: draft.closingHour,
         }),
       });
       const body = await response.json().catch(() => ({}));
@@ -117,11 +122,12 @@ export default function PartnerParkingLots() {
         </label>
         {input("carCapacity", "Sức chứa ô tô (chỗ)", { type: "number", placeholder: "0" })}
         {input("motorbikeCapacity", "Sức chứa xe máy (chỗ)", { type: "number", placeholder: "0" })}
-        <label htmlFor="lot-lanes" className="block text-sm">
-          <span className="mb-1 block font-medium">Số làn vào / ra</span>
-          <select id="lot-lanes" value={draft.lanes} onChange={(event) => set("lanes", event.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2">
-            {[1, 2, 3, 4].map((count) => <option key={count} value={count}>{count} làn vào · {count} làn ra</option>)}
+        <label htmlFor="lot-model" className="block text-sm">
+          <span className="mb-1 block font-medium">Mô hình gửi xe (Parking Model)</span>
+          <select id="lot-model" data-testid="select-lot-model" value={draft.model} onChange={(event) => set("model", event.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2">
+            {models.map((model) => <option key={model.value} value={model.value}>{parkingModelOptionLabel(model)}</option>)}
           </select>
+          {chosenModel?.summary && <span className="mt-1 block text-xs text-muted-foreground">{chosenModel.summary}</span>}
         </label>
         <label htmlFor="lot-paymentMode" className="block text-sm">
           <span className="mb-1 block font-medium">Hình thức thu phí</span>
