@@ -8,7 +8,7 @@ import { coordinatesFromGoogleMapsUrl, googleMapsSearchUrl, googleMapsUrlFor, is
 /**
  * Creating a parking lot: pick the Partner, then one of its Sites, then a published Parking Model. Lanes, deployment
  * mode and the device list come from the model (part B and C), so the form asks nothing about devices. Shared by
- * Parking Lot Management (Create Parking Lot) and step 2 of Site & Parking Lot Deployment.
+ * Parking Lot Management (button “Thêm bãi”) and step 2 of Site & Parking Lot Deployment.
  */
 export const DEPLOYMENT_API = "/platform-admin/site-deployment";
 

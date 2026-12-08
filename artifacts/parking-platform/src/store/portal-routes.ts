@@ -346,12 +346,10 @@ const SUPER_ADMIN_NAV: PortalNavGroup[] = [
   { label: "04 · Site & Parking Lot Management", items: [
     moduleScreen("Site Dashboard", LayoutDashboard, "Tổng quan địa điểm (Site)", ["/super-admin/parking-lots"]),
     moduleScreen("Site List", List, "Danh sách địa điểm (Site)", ["/super-admin/parking-lots"]),
-    moduleScreen("Create Site", FilePlus2, "Tạo địa điểm: đối tác, địa chỉ, người quản lý", ["/super-admin/parking-lots"]),
     moduleScreen("Site 360", Building, "Hồ sơ địa điểm 360°", ["/super-admin/parking-lots"]),
     moduleScreen("Site Information", FileText, "Thông tin địa điểm", ["/super-admin/parking-lots"]),
     live("Parking Lot Management", "/super-admin/parking-lots", Car, "Danh sách bãi xe"),
-    live("Create Parking Lot", "/super-admin/parking-lots", PackagePlus, "Tạo bãi xe: Site, Parking Model, loại bãi", { query: "create=1" }),
-    live("Site & Parking Lot Deployment", "/super-admin/site-deployment", Rocket, "Triển khai 7 bước: Site, bãi theo Parking Model, làn, thiết bị, cấu hình, nghiệm thu"),
+    live("Site & Parking Lot Deployment", "/super-admin/site-deployment", Rocket, "Tạo Site, tạo bãi theo Parking Model rồi triển khai làn, thiết bị, cấu hình, nghiệm thu (7 bước)"),
     moduleScreen("Parking Lot Detail / 360", Car, "Hồ sơ bãi xe 360°", ["/super-admin/parking-lots", "/parking-360-export"]),
     moduleScreen("Parking Lot Assignment", Link2, "Gán bãi xe cho đối tác và người quản lý", ["/super-admin/organization-site-roles"]),
     live("Site Configuration Overview", "/super-admin/site-configuration", Settings, "Cấu hình bãi (chọn nhanh)"),

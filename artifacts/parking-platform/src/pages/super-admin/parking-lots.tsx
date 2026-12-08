@@ -305,7 +305,7 @@ export default function SuperAdminParkingLots() {
     setPage(1);
   }, [search, cityFilter, statusFilter, siteFilter, sortKey, sortDirection]);
 
-  /** Create Parking Lot: Partner → Site → Parking Model; lanes and devices come from the model. */
+  /** Creating a lot (button, or ?create=1): Partner → Site → Parking Model; lanes and devices come from the model. */
   function openCreate(modelCode: string | null = null) {
     setCreateModelCode(modelCode);
     setCreateOpen(true);

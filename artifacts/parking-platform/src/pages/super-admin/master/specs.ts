@@ -605,7 +605,6 @@ export const MODULE_VIEWS: Record<string, ModuleView> = {
   // 04 · Site & Parking Lot
   "site-dashboard": { kind: "dashboard", spec: SITE, modules: [SITE, SITE_LOT_ASSIGNMENT] },
   "site-list": list(SITE),
-  "create-site": list(SITE, { create: true }),
   "site-360": { kind: "detail", spec: SITE },
   "site-information": list(SITE, { intro: "Sửa thông tin địa điểm: đối tác, địa chỉ, người quản lý, tọa độ." }),
   "parking-lot-assignment": list(SITE_LOT_ASSIGNMENT),
