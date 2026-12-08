@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # ParkOS: API (Express) + portal (React/Vite) in one small container.
 # Tuned for small hosts (1 vCPU, 2 GB RAM, a few GB of disk).
 
@@ -6,7 +7,8 @@ FROM node:24-bookworm-slim AS build
 
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
-    CI=true
+    CI=true \
+    npm_config_store_dir=/pnpm/store
 RUN corepack enable && corepack prepare pnpm@10.28.0 --activate
 
 WORKDIR /app
@@ -21,10 +23,17 @@ COPY lib/api-zod/package.json lib/api-zod/
 COPY lib/card-pass-policy/package.json lib/card-pass-policy/
 COPY lib/db/package.json lib/db/
 COPY scripts/package.json scripts/
-RUN pnpm install --frozen-lockfile \
-      --filter @workspace/api-server... \
-      --filter @workspace/parking-platform... \
-      --filter @workspace/db...
+# Packages are kept in a BuildKit cache between builds: a rebuild downloads only what the lockfile changed, so a
+# slow or flaky link to registry.npmjs.org on the build server no longer fails every deploy. Retries and timeouts are
+# in .npmrc; the install itself is tried up to 3 times.
+RUN --mount=type=cache,id=parkos-pnpm-store,target=/pnpm/store \
+    for attempt in 1 2 3; do \
+      pnpm install --frozen-lockfile --prefer-offline \
+        --filter @workspace/api-server... \
+        --filter @workspace/parking-platform... \
+        --filter @workspace/db... && exit 0; \
+      echo "pnpm install failed (attempt $attempt), retrying in 20s"; sleep 20; \
+    done; exit 1
 
 COPY . .
 
@@ -35,14 +44,15 @@ RUN NODE_ENV=production pnpm --filter @workspace/api-server run build \
  && rm -f artifacts/api-server/dist/*.map
 
 # Standalone copy of lib/db with only what drizzle-kit needs to apply the schema.
-RUN pnpm --filter @workspace/db deploy --legacy /out/db \
+RUN --mount=type=cache,id=parkos-pnpm-store,target=/pnpm/store \
+    pnpm --filter @workspace/db deploy --legacy --prefer-offline /out/db \
  && rm -rf /out/db/node_modules/@types /out/db/node_modules/.pnpm/@types+*
 
 # ---------- Runtime stage: bundled API, static portal, schema tool ----------
 FROM node:24-alpine
 
 # ffmpeg: live lane camera video and the check run when a camera is attached to a lane.
-RUN apk add --no-cache ffmpeg
+RUN for attempt in 1 2 3; do apk add --no-cache ffmpeg && exit 0; sleep 15; done; exit 1
 
 WORKDIR /app
 
