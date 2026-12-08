@@ -6,6 +6,8 @@
 export const MODULE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
 export const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const MAX_ATTRIBUTES_BYTES = 64 * 1024;
+/** A location link (attribute `googleMapsUrl`, e.g. a Site): an https Google Maps link, the same rule as a parking lot's. */
+export const GOOGLE_MAPS_URL_PATTERN = /^https:\/\/(?:(?:www|maps)\.)?google\.com(?:\.vn)?\/|^https:\/\/maps\.app\.goo\.gl\/|^https:\/\/goo\.gl\/maps/;
 
 export const SIMPLE_STATUSES = ["active", "inactive"] as const;
 export const WORKFLOW_STATUSES = ["draft", "in_review", "approved", "published", "retired"] as const;
@@ -80,6 +82,11 @@ export function validateAttributes(value: unknown): { ok: true; attributes: Reco
   const text = JSON.stringify(value);
   if (text.length > MAX_ATTRIBUTES_BYTES) return { ok: false, error: "Dữ liệu quá lớn (tối đa 64 KB)." };
   if (/"(__proto__|constructor|prototype)"\s*:/.test(text)) return { ok: false, error: "Tên trường không hợp lệ." };
+  const mapsUrl = (value as Record<string, unknown>).googleMapsUrl;
+  if (mapsUrl !== undefined && mapsUrl !== null && mapsUrl !== ""
+    && (typeof mapsUrl !== "string" || mapsUrl.length > 2048 || !GOOGLE_MAPS_URL_PATTERN.test(mapsUrl))) {
+    return { ok: false, error: "Vị trí Google Maps phải là link https của Google Maps (ví dụ https://maps.app.goo.gl/…)." };
+  }
   return { ok: true, attributes: JSON.parse(text) as Record<string, unknown> };
 }
 

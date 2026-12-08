@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { Archive, CheckCircle2, History, Pencil, Plus, RotateCcw, Search, Send, XCircle } from "lucide-react";
+import { Archive, CheckCircle2, History, MapPin, Pencil, Plus, RotateCcw, Search, Send, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   api, Check, DataTable, downloadCsv, Feedback, Field, Hint, LoadState, Modal, Panel, SelectInput, Stat, Tabs, TextArea, TextInput,
   useAction, useLoad, useQueryParam, useSites, type Column,
 } from "@/pages/cards/shared";
 import { PROVINCES } from "@/lib/provinces";
+import { coordinatesFromGoogleMapsUrl, googleMapsUrlFor, isGoogleMapsUrl } from "@/lib/google-maps";
+import { MapLinkInput } from "../lot-create";
 import { PARKING_MODEL_CODES } from "@/lib/parking-models";
 import { SUPER_ADMIN_MODULE_PATH } from "@/store/portal-routes";
 import { MODULE_VIEWS, specOf, type FieldSpec, type ModuleSpec, type ModuleView } from "./specs";
@@ -116,6 +118,10 @@ export function displayValue(field: FieldSpec, value: unknown, lookups: Lookups)
     case "partner": return lookups.partners.find((partner) => partner.id === Number(value))?.name ?? `#${value}`;
     case "lot": return lookups.lots.find((lot) => lot.id === Number(value))?.name ?? `#${value}`;
     case "rows": return `${(value as unknown[]).length} dòng`;
+    case "map": return isGoogleMapsUrl(String(value))
+      ? <a href={String(value)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline" data-testid={`link-map-${field.key}`}>
+        <MapPin className="h-3.5 w-3.5" />Mở Google Maps</a>
+      : String(value);
     default: return String(value);
   }
 }
@@ -145,6 +151,7 @@ function FieldInput({ field, value, onChange, lookups, attributes }: { field: Fi
     case "time": return <TextInput type="time" value={value ?? ""} onChange={(event) => onChange(event.target.value || undefined)} data-testid={testId} />;
     case "email": return <TextInput type="email" value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
     case "phone": return <TextInput type="tel" value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
+    case "map": return <MapLinkInput testId={testId} value={value ?? ""} onChange={onChange} search={[attributes?.address, attributes?.province].filter(Boolean).join(", ")} />;
     case "select":
       return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next || undefined)} placeholder="— Chọn —"
         options={(field.options ?? []).map((option) => ({ value: option, label: optionLabel(option) }))} />;
@@ -214,6 +221,28 @@ function missingRequired(spec: ModuleSpec, attributes: Record<string, any>) {
   return missing;
 }
 
+/** Older records kept typed coordinates: show them as a Google Maps link so the form has one location field. */
+function withMapLinks(spec: ModuleSpec, attributes: Record<string, any>) {
+  const next = { ...attributes };
+  const latitude = Number(next.latitude), longitude = Number(next.longitude);
+  for (const field of spec.fields.filter((item) => item.type === "map")) {
+    if (!next[field.key] && next.latitude != null && next.longitude != null && Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      next[field.key] = googleMapsUrlFor(latitude, longitude);
+    }
+  }
+  return next;
+}
+
+/** The location link is the source of truth; latitude / longitude follow it (kept only when the link carries them). */
+function withCoordinates(spec: ModuleSpec, attributes: Record<string, any>) {
+  const field = spec.fields.find((item) => item.type === "map");
+  if (!field) return attributes;
+  const link = String(attributes[field.key] ?? "").trim();
+  const { latitude: _latitude, longitude: _longitude, ...rest } = attributes;
+  const coordinates = coordinatesFromGoogleMapsUrl(link);
+  return { ...rest, [field.key]: link || undefined, ...(coordinates ?? {}) };
+}
+
 export function RecordForm({ spec, record, preset, lookups, open, onClose, onSaved }: {
   spec: ModuleSpec; record: MasterRecord | null; preset?: { key: string; value: string }; lookups: Lookups;
   open: boolean; onClose: () => void; onSaved: (record: MasterRecord) => void;
@@ -226,7 +255,7 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
   useEffect(() => {
     if (!open) return;
     setCode(record?.code ?? ""); setName(record?.name ?? "");
-    setAttributes(record ? { ...record.attributes } : preset ? { [preset.key]: preset.value } : {});
+    setAttributes(record ? withMapLinks(spec, record.attributes) : preset ? { [preset.key]: preset.value } : {});
     setTab(spec.tabs?.[0]?.key ?? "");
     action.setError(""); action.setNotice("");
   }, [open, record, preset?.key, preset?.value, spec]);
@@ -235,9 +264,11 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
     const missing = missingRequired(spec, attributes);
     if (!code.trim() || !name.trim()) missing.unshift(!code.trim() ? (spec.codeLabel ?? "Mã") : (spec.nameLabel ?? "Tên"));
     if (missing.length) { action.setError(`Còn thiếu: ${missing.join(", ")}.`); return; }
+    const badLink = spec.fields.find((field) => field.type === "map" && !isGoogleMapsUrl(String(attributes[field.key] ?? "").trim()));
+    if (badLink) { action.setError(`${badLink.label}: hãy dán link https của Google Maps (ví dụ https://maps.app.goo.gl/…).`); return; }
     const saved = await action.run(() => record
-      ? api<MasterRecord>(`${BASE}/modules/${spec.module}/${record.id}`, { method: "PATCH", body: { name, attributes, expectedVersion: record.version } })
-      : api<MasterRecord>(`${BASE}/modules/${spec.module}`, { method: "POST", body: { code, name, attributes } }));
+      ? api<MasterRecord>(`${BASE}/modules/${spec.module}/${record.id}`, { method: "PATCH", body: { name, attributes: withCoordinates(spec, attributes), expectedVersion: record.version } })
+      : api<MasterRecord>(`${BASE}/modules/${spec.module}`, { method: "POST", body: { code, name, attributes: withCoordinates(spec, attributes) } }));
     if (saved) onSaved(saved);
   };
   const tabIndex = spec.tabs?.findIndex((item) => item.key === tab) ?? -1;
@@ -269,7 +300,7 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
         {visible.map((field) => field.type === "boolean"
           ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} /></div>
           : <Field key={field.key} label={field.label} required={field.required} hint={field.hint}
-            className={field.type === "textarea" || field.type === "rows" || field.type === "refs" || field.type === "multiselect" ? "sm:col-span-2" : ""}>
+            className={field.type === "textarea" || field.type === "rows" || field.type === "refs" || field.type === "multiselect" || field.type === "map" ? "sm:col-span-2" : ""}>
             <FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} />
           </Field>)}
       </div>

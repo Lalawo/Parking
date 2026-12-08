@@ -5,7 +5,7 @@
 
 export type FieldType =
   | "text" | "textarea" | "number" | "money" | "percent" | "select" | "multiselect" | "boolean" | "date" | "time"
-  | "email" | "phone" | "ref" | "refs" | "partner" | "lot" | "province" | "rows";
+  | "email" | "phone" | "map" | "ref" | "refs" | "partner" | "lot" | "province" | "rows";
 
 export type FieldSpec = {
   key: string;
@@ -68,8 +68,7 @@ export const SITE: ModuleSpec = {
     { key: "managerName", label: "Người quản lý", type: "text", required: true, list: true },
     { key: "managerPhone", label: "Điện thoại người quản lý", type: "phone" },
     { key: "managerEmail", label: "Email người quản lý", type: "email" },
-    { key: "latitude", label: "Vĩ độ", type: "number" },
-    { key: "longitude", label: "Kinh độ", type: "number" },
+    { key: "googleMapsUrl", label: "Vị trí Google Maps", type: "map", hint: "Mở Google Maps, chọn đúng địa điểm, bấm Chia sẻ rồi dán link vào đây." },
     { key: "description", label: "Ghi chú", type: "textarea" },
   ],
   backrefs: [

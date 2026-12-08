@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { ExternalLink, Plus } from "lucide-react";
+import { ExternalLink, MapPin, Plus } from "lucide-react";
 import { Button, Feedback, Field, Hint, Modal, SelectInput, TextInput, api, useAction, useLoad } from "@/pages/cards/shared";
 import { PROVINCES } from "@/lib/provinces";
+import { coordinatesFromGoogleMapsUrl, googleMapsSearchUrl, googleMapsUrlFor, isGoogleMapsUrl } from "@/lib/google-maps";
 
 /**
  * Creating a parking lot: pick the Partner, then one of its Sites, then a published Parking Model. Lanes, deployment
@@ -96,7 +97,7 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
   const [siteId, setSiteId] = useState<number | null>(initialSiteId);
   const [modelId, setModelId] = useState<number | null>(null);
   const [creatingSite, setCreatingSite] = useState(false);
-  const [form, setForm] = useState({ name: "", address: "", openingHour: "06:00", closingHour: "22:00", carCapacity: "", motorbikeCapacity: "", paymentMode: "cash_qr", entry: "1", exit: "1" });
+  const [form, setForm] = useState({ name: "", address: "", openingHour: "06:00", closingHour: "22:00", carCapacity: "", motorbikeCapacity: "", paymentMode: "cash_qr", entry: "1", exit: "1", googleMapsUrl: "" });
   const action = useAction();
 
   // A Site given without its partner (e.g. from step 1) brings its partner along.
@@ -121,7 +122,7 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
   // Prefill from the Site and the model; what the user typed stays.
   useEffect(() => {
     if (!site) return;
-    setForm((previous) => ({ ...previous, name: previous.name || `Bãi xe ${site.name}`, address: previous.address || String(site.attributes.address ?? "") }));
+    setForm((previous) => ({ ...previous, name: previous.name || `Bãi xe ${site.name}`, address: previous.address || String(site.attributes.address ?? ""), googleMapsUrl: previous.googleMapsUrl || siteMapLink(site) }));
   }, [site?.id]);
   useEffect(() => {
     if (!model) return;
@@ -134,7 +135,9 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
   const province = site ? String(site.attributes.province ?? "") : "";
   const capacity = (Number(form.carCapacity) || 0) + (Number(form.motorbikeCapacity) || 0);
   const missing = [!partnerId && "Đối tác", !site && "Site", !model && "Parking Model", !form.name.trim() && "Tên bãi", !form.address.trim() && "Địa chỉ",
-    !(capacity > 0) && "Sức chứa"].filter(Boolean) as string[];
+    !(capacity > 0) && "Sức chứa", !isGoogleMapsUrl(form.googleMapsUrl) && "Link Google Maps hợp lệ"].filter(Boolean) as string[];
+  const mapLink = form.googleMapsUrl.trim();
+  const coordinates = coordinatesFromGoogleMapsUrl(mapLink);
   const create = () => action.run(async () => {
     if (!site || !model || !partnerId) return;
     if (!PROVINCES.includes(province)) throw new Error("Site chưa có tỉnh/thành hợp lệ. Sửa Site rồi thử lại.");
@@ -144,6 +147,7 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
       siteType: PLT_SITE_TYPES[model.parkingLotTypeCode ?? ""] ?? "other", parkingMode: model.parkingMode, entryLaneCount: entry, exitLaneCount: exit,
       ...(model.deploymentMode ? { deploymentMode: model.deploymentMode } : {}), paymentMode: form.paymentMode,
       openingHour: form.openingHour, closingHour: form.closingHour, parkingModelRecordId: model.recordId, siteId: site.id,
+      ...(mapLink ? { googleMapsUrl: mapLink } : {}), ...(coordinates ?? {}),
     } });
     if (lot.deployment?.error) throw new Error(`Đã tạo bãi #${lot.id} nhưng: ${lot.deployment.error}`);
     onCreated(lot);
@@ -189,6 +193,9 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
         <Field label="Sức chứa xe máy"><TextInput type="number" min={0} value={form.motorbikeCapacity} onChange={(event) => set("motorbikeCapacity")(event.target.value)} data-testid="input-new-lot-motorbike" /></Field>
         <Field label="Giờ mở cửa"><TextInput type="time" value={form.openingHour} onChange={(event) => set("openingHour")(event.target.value)} /></Field>
         <Field label="Giờ đóng cửa"><TextInput type="time" value={form.closingHour} onChange={(event) => set("closingHour")(event.target.value)} /></Field>
+        <Field label="Vị trí Google Maps" hint="Lấy từ Site; sửa nếu cổng bãi ở chỗ khác." className="sm:col-span-2">
+          <MapLinkInput testId="input-new-lot-map" value={form.googleMapsUrl} onChange={set("googleMapsUrl")} search={[form.address, province].filter(Boolean).join(", ")} />
+        </Field>
         <Field label="Chế độ thanh toán">
           <SelectInput value={form.paymentMode} onChange={set("paymentMode")} options={[{ value: "cash_qr", label: "Tiền mặt & QR" }, { value: "cash", label: "Tiền mặt" }, { value: "qr", label: "QR" }]} />
         </Field>
@@ -214,20 +221,46 @@ export function CreateLotDialog({ open, onClose, onCreated, initialModelCode }: 
   </Modal>;
 }
 
+/** The Google Maps link of a Site (old records kept typed coordinates). */
+export function siteMapLink(site: SiteRecord | null) {
+  if (!site) return "";
+  const link = String(site.attributes.googleMapsUrl ?? "").trim();
+  if (link) return link;
+  const latitude = Number(site.attributes.latitude), longitude = Number(site.attributes.longitude);
+  return site.attributes.latitude != null && site.attributes.longitude != null && Number.isFinite(latitude) && Number.isFinite(longitude)
+    ? googleMapsUrlFor(latitude, longitude) : "";
+}
+
+/** One location field: a Google Maps link, with a search for the address and the coordinates read from the link. */
+export function MapLinkInput({ value, onChange, search, testId }: { value: string; onChange: (value: string) => void; search?: string; testId: string }) {
+  const link = value.trim();
+  const coordinates = coordinatesFromGoogleMapsUrl(link);
+  return <div className="space-y-1">
+    <TextInput type="url" value={value} placeholder="https://maps.app.goo.gl/…" onChange={(event) => onChange(event.target.value)} data-testid={testId} />
+    <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {link && !isGoogleMapsUrl(link) && <span className="text-destructive">Link phải là link https của Google Maps.</span>}
+      {link && isGoogleMapsUrl(link) && <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline"><ExternalLink className="h-3 w-3" />Mở link</a>}
+      {coordinates && <span data-testid={`${testId}-coordinates`}>Tọa độ: {coordinates.latitude}, {coordinates.longitude}</span>}
+      {search?.trim() && <a href={googleMapsSearchUrl(search)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline"><MapPin className="h-3 w-3" />Tìm địa chỉ trên Google Maps</a>}
+    </p>
+  </div>;
+}
+
 export function CreateSiteModal({ open, onClose, partners, fixedPartnerId, onCreated }: {
   open: boolean; onClose: () => void; partners: PartnerOption[]; fixedPartnerId: number | null; onCreated: (id: number) => void;
 }) {
-  const empty = { code: "", name: "", partnerId: fixedPartnerId ? String(fixedPartnerId) : "", province: "", address: "", managerName: "", managerPhone: "" };
+  const empty = { code: "", name: "", partnerId: fixedPartnerId ? String(fixedPartnerId) : "", province: "", address: "", managerName: "", managerPhone: "", googleMapsUrl: "" };
   const [form, setForm] = useState(empty);
   useEffect(() => { if (open) setForm(empty); }, [open, fixedPartnerId]);
   const action = useAction();
   const set = (key: keyof typeof form) => (value: string) => setForm((previous) => ({ ...previous, [key]: value }));
-  const valid = form.code.trim() && form.name.trim() && form.partnerId && form.province && form.address.trim() && form.managerName.trim();
+  const valid = form.code.trim() && form.name.trim() && form.partnerId && form.province && form.address.trim() && form.managerName.trim() && isGoogleMapsUrl(form.googleMapsUrl);
   const save = () => action.run(async () => {
     const record = await api<{ id: number }>("/platform-admin/master-data/modules/site", { body: {
       code: form.code, name: form.name, attributes: {
         partnerId: Number(form.partnerId), province: form.province, address: form.address.trim(), managerName: form.managerName.trim(),
         ...(form.managerPhone.trim() ? { managerPhone: form.managerPhone.trim() } : {}),
+        ...(form.googleMapsUrl.trim() ? { googleMapsUrl: form.googleMapsUrl.trim(), ...(coordinatesFromGoogleMapsUrl(form.googleMapsUrl) ?? {}) } : {}),
       },
     } });
     onCreated(record.id);
@@ -247,6 +280,9 @@ export function CreateSiteModal({ open, onClose, partners, fixedPartnerId, onCre
       <Field label="Địa chỉ" required className="sm:col-span-2"><TextInput data-testid="input-site-address" value={form.address} onChange={(event) => set("address")(event.target.value)} /></Field>
       <Field label="Người quản lý" required><TextInput data-testid="input-site-manager" value={form.managerName} onChange={(event) => set("managerName")(event.target.value)} /></Field>
       <Field label="Điện thoại người quản lý"><TextInput value={form.managerPhone} onChange={(event) => set("managerPhone")(event.target.value)} /></Field>
+      <Field label="Vị trí Google Maps" hint="Mở Google Maps, chọn đúng địa điểm, bấm Chia sẻ rồi dán link vào đây." className="sm:col-span-2">
+        <MapLinkInput testId="input-site-map" value={form.googleMapsUrl} onChange={set("googleMapsUrl")} search={[form.address, form.province].filter(Boolean).join(", ")} />
+      </Field>
     </div>
     <div className="mt-3"><Feedback error={action.error} /></div>
   </Modal>;
