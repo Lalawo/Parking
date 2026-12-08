@@ -249,7 +249,9 @@ function LotStep({ deployment, models, onCreated, onApplied }: {
       <div className="space-y-3">
         <Field label="Parking Model">
           <SelectInput testId="select-apply-model" value={modelId ?? ""} placeholder="— Chọn Parking Model —" onChange={(value) => setModelId(value ? Number(value) : null)}
-            options={models.map((item) => ({ value: item.recordId, label: `${item.name} · ${item.code} v${item.version}` }))} />
+            options={models.filter((item) => item.recordId === deployment.model?.recordId || (item.enabled
+              && (!deployment.model?.summary?.parkingLotTypeId || item.parkingLotTypeId === deployment.model.summary.parkingLotTypeId)))
+              .map((item) => ({ value: item.recordId, label: `${item.code} · ${item.name}${item.operationModel ? ` · ${item.operationModel}` : ""} v${item.version}` }))} />
         </Field>
         {model?.flexibleLanes && <div className="grid grid-cols-2 gap-3">
           <Field label="Số làn vào" hint="Lane Mode linh hoạt: 1–16."><TextInput data-testid="input-entry-lanes" type="number" min={1} max={16} value={lanes.entry} onChange={(event) => setLanes((previous) => ({ ...previous, entry: event.target.value }))} /></Field>

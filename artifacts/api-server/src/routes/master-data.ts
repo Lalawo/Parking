@@ -6,6 +6,7 @@ import {
 import {
   MODULE_KEY_PATTERN, normalizeName, statusAfterEdit, statusAllowed, transitionAllowed, validateAttributes, validateCreate,
 } from "../lib/master-data";
+import { syncParkingModelMatrix } from "../lib/parking-model-matrix";
 import { ensurePlatformMasterSeed } from "../lib/platform-master-seed";
 
 /**
@@ -210,6 +211,7 @@ router.post("/modules/:module", async (req, res) => {
         moduleKey, ...checked.value, createdBy: req.auth!.userId, updatedBy: req.auth!.userId,
       }).returning();
       await remember(tx, created, "created", req.auth!.userId);
+      if (moduleKey === "parking-lot-type") await syncParkingModelMatrix(tx, { lotTypeIds: [created.id], actorUserId: req.auth!.userId });
       return created;
     });
     res.status(201).json(record);
@@ -260,6 +262,7 @@ router.patch("/modules/:module/:id", async (req, res) => {
     }).where(and(eq(platformMasterRecordsTable.id, id), eq(platformMasterRecordsTable.version, current.version))).returning();
     if (!updated) return null;
     await remember(tx, updated, action, req.auth!.userId);
+    if (moduleKey === "parking-lot-type") await syncParkingModelMatrix(tx, { lotTypeIds: [updated.id], actorUserId: req.auth!.userId });
     return updated;
   });
   if (!record) return void res.status(409).json({ error: "Bản ghi vừa được người khác thay đổi. Tải lại rồi sửa tiếp." });

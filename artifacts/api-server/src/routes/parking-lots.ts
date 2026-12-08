@@ -10,7 +10,7 @@ import { resolveOperatingStatus } from "../lib/operating-hours";
 import { ensureLotLanes, lotSiteCode } from "../lib/lot-lanes";
 import { SITE_CONFIGURATION_CATALOG, CONFIG_VEHICLES, CONFIG_VEHICLE_LABEL, type ConfigVehicle } from "../lib/site-configuration-catalog";
 import { lanesFitModel, loadParkingModels } from "../lib/parking-models";
-import { applyBuiltInModel, applyParkingModel, DeploymentError, linkLotToSite, syncLotDeployment, detachSiteOfOtherPartner } from "../lib/parking-lot-deployment";
+import { applyBuiltInModel, applyParkingModel, assertModelFitsSite, DeploymentError, linkLotToSite, syncLotDeployment, detachSiteOfOtherPartner } from "../lib/parking-lot-deployment";
 import { ensurePlatformMasterSeed } from "../lib/platform-master-seed";
 import { z } from "zod";
 
@@ -535,6 +535,7 @@ router.post("/", async (req, res): Promise<void> => {
       }
     }
     if (fromModel) await ensurePlatformMasterSeed();
+    if (fromModel && Number.isSafeInteger(siteId) && siteId > 0) await assertModelFitsSite(modelRecordId, siteId);
     const { initialDevices = [], ...lotInput } = parsed.data;
     const serialNumbers = initialDevices.map((device) => device.serialNumber.trim().toLowerCase());
     if (new Set(serialNumbers).size !== serialNumbers.length) {

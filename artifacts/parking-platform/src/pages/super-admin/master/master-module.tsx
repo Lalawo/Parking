@@ -115,7 +115,12 @@ export function displayValue(field: FieldSpec, value: unknown, lookups: Lookups)
     case "select": return optionLabel(String(value));
     case "multiselect": return (value as string[]).map(optionLabel).join(", ");
     case "ref": return refName(lookups, field.module, value);
-    case "refs": return (value as number[]).map((id) => refName(lookups, field.module, id)).join(", ");
+    case "refs": {
+      const names = (value as number[]).map((id) => refName(lookups, field.module, id)).join(", ");
+      if (!field.compact) return names;
+      const total = (lookups.records[field.module ?? ""] ?? []).filter((row) => !row.archivedAt && row.status !== "inactive").length;
+      return <span title={names} className="whitespace-nowrap">{(value as number[]).length}{total ? `/${total}` : ""} {field.compact}</span>;
+    }
     case "partner": return lookups.partners.find((partner) => partner.id === Number(value))?.name ?? `#${value}`;
     case "lot": return lookups.lots.find((lot) => lot.id === Number(value))?.name ?? `#${value}`;
     case "rows": return `${(value as unknown[]).length} dòng`;
@@ -127,7 +132,7 @@ export function displayValue(field: FieldSpec, value: unknown, lookups: Lookups)
   }
 }
 const plainValue = (field: FieldSpec, value: unknown, lookups: Lookups) => {
-  const shown = displayValue(field, value, lookups);
+  const shown = displayValue(field.compact ? { ...field, compact: undefined } : field, value, lookups);
   return typeof shown === "string" ? shown : "";
 };
 
@@ -177,7 +182,11 @@ function FieldInput({ field, value, onChange, lookups, attributes }: { field: Fi
     }
     case "refs": case "multiselect": {
       const choices = field.type === "refs"
-        ? (lookups.records[field.module ?? ""] ?? []).filter((row) => !row.archivedAt).map((row) => ({ value: row.id as string | number, label: `${row.code} · ${row.name}` }))
+        ? [...(lookups.records[field.module ?? ""] ?? [])]
+          // Inactive records only while still picked; matrix Lane Types in their order (1 IN + 1 OUT … Custom).
+          .filter((row) => !row.archivedAt && (row.status !== "inactive" || (Array.isArray(value) && value.includes(row.id))))
+          .sort((a, b) => (Number(a.attributes.matrixNo) || 999) - (Number(b.attributes.matrixNo) || 999))
+          .map((row) => ({ value: row.id as string | number, label: `${row.code} · ${row.name}` }))
         : (field.options ?? []).map((option) => ({ value: option as string | number, label: optionLabel(option) }));
       const selected: Array<string | number> = Array.isArray(value) ? value : [];
       if (!choices.length) return <p className="text-xs text-muted-foreground">Chưa có {specOf(field.module ?? "")?.noun ?? "lựa chọn"} nào. Tạo ở danh mục tương ứng trước.</p>;
@@ -242,6 +251,13 @@ function withCoordinates(spec: ModuleSpec, attributes: Record<string, any>) {
   const { latitude: _latitude, longitude: _longitude, ...rest } = attributes;
   const coordinates = coordinatesFromGoogleMapsUrl(link);
   return { ...rest, [field.key]: link || undefined, ...(coordinates ?? {}) };
+}
+
+/** Records with a sortOrder attribute first, in that order (Parking Lot Types 1–20), the others after them as listed. */
+function bySortOrder(a: MasterRecord, b: MasterRecord) {
+  const order = (row: MasterRecord) => Number.isFinite(Number(row.attributes.sortOrder)) && row.attributes.sortOrder !== null && row.attributes.sortOrder !== "" ? Number(row.attributes.sortOrder) : Infinity;
+  const diff = order(a) - order(b);
+  return Number.isNaN(diff) ? 0 : diff;
 }
 
 export function RecordForm({ spec, record, preset, lookups, open, onClose, onSaved }: {
@@ -317,8 +333,9 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
 type ModelDraft = { code: string; name: string; attributes: Record<string, any>; preview: ModelPreviewData };
 
 /**
- * Parking Model generator: pick Parking Lot Type, Lane Type and Parking Operation Model; the code, name and every tab
- * are filled from them (lanes, device slots, workflow, access, wheel groups). Only the code and name need setting.
+ * Parking Model generator: pick Parking Lot Type and Lane Type (code RES-01 …, name "Residential – 1 IN + 1 OUT"),
+ * optionally a Parking Operation Model for a variant (RES-01-ANPR); the code, name and every tab are filled from them
+ * (lanes, device slots, workflow, access, wheel groups). Only the code and name need setting.
  */
 function ModelGenerator({ lookups, onGenerated }: { lookups: Lookups; onGenerated: (draft: ModelDraft) => void }) {
   const [pick, setPick] = useState({ parkingLotTypeId: "", laneModeId: "", operationModelId: "" });
@@ -326,12 +343,13 @@ function ModelGenerator({ lookups, onGenerated }: { lookups: Lookups; onGenerate
   const action = useAction();
   const options = (module: string) => (lookups.records[module] ?? []).filter((row) => !row.archivedAt && row.status !== "inactive")
     .map((row) => ({ value: row.id, label: `${row.code} · ${row.name}` }));
-  const ready = Boolean(pick.parkingLotTypeId && pick.laneModeId && pick.operationModelId);
+  const ready = Boolean(pick.parkingLotTypeId && pick.laneModeId);
   useEffect(() => {
     if (!ready) return;
     void action.run(async () => {
       const result = await api<ModelDraft>(`${DEPLOYMENT_API}/model-draft`, { body: {
-        parkingLotTypeId: Number(pick.parkingLotTypeId), laneModeId: Number(pick.laneModeId), operationModelId: Number(pick.operationModelId),
+        parkingLotTypeId: Number(pick.parkingLotTypeId), laneModeId: Number(pick.laneModeId),
+        ...(pick.operationModelId ? { operationModelId: Number(pick.operationModelId) } : {}),
       } });
       setDraft(result);
       onGenerated(result);
@@ -341,12 +359,12 @@ function ModelGenerator({ lookups, onGenerated }: { lookups: Lookups; onGenerate
   return <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3" data-testid="model-generator">
     <div>
       <p className="text-sm font-semibold">Sinh Parking Model</p>
-      <p className="text-xs text-muted-foreground">Chọn loại bãi, Lane Type và mô hình vận hành. Hệ thống điền sẵn làn, slot thiết bị, Local Core, Device Gateway, quy trình vào/ra, nhóm xe và phương thức ra vào; bạn chỉ cần đặt lại code và tên, các tab khác sửa nếu cần.</p>
+      <p className="text-xs text-muted-foreground">Chọn loại bãi và Lane Type: hệ thống điền sẵn mã (ví dụ RES-01), tên, làn, slot thiết bị, Local Core, Device Gateway và nhóm xe. Chọn thêm phương thức vận hành nếu muốn model có sẵn quy trình và thiết bị ANPR, RFID, QR, Ticket…</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-3">
       <Field label="Parking Lot Type" required><SelectInput testId="select-generator-lot-type" value={pick.parkingLotTypeId} onChange={set("parkingLotTypeId")} placeholder="— Chọn loại bãi —" options={options("parking-lot-type")} /></Field>
-      <Field label="Lane Type" required><SelectInput testId="select-generator-lane-type" value={pick.laneModeId} onChange={set("laneModeId")} placeholder="— 1IN+1OUT, 2IN+2OUT… —" options={options("lane-mode")} /></Field>
-      <Field label="Parking Operation Model" required><SelectInput testId="select-generator-operation" value={pick.operationModelId} onChange={set("operationModelId")} placeholder="— ANPR, RFID, Ticket… —" options={options("operation-model")} /></Field>
+      <Field label="Lane Type" required><SelectInput testId="select-generator-lane-type" value={pick.laneModeId} onChange={set("laneModeId")} placeholder="— 1 IN + 1 OUT, 2 IN + 2 OUT… —" options={options("lane-mode")} /></Field>
+      <Field label="Phương thức vận hành (tùy chọn)"><SelectInput testId="select-generator-operation" value={pick.operationModelId} onChange={set("operationModelId")} placeholder="— Chưa cấu hình —" options={options("operation-model")} /></Field>
     </div>
     <Feedback error={action.error} />
     {action.busy && <p className="text-xs text-muted-foreground">Đang sinh cấu hình…</p>}
@@ -445,7 +463,8 @@ function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
     return (data ?? []).filter((row) => (!preset || row.attributes[preset.key] === preset.value)
       && (!statusFilter || row.status === statusFilter)
       && filterFields.every((field) => !refFilters[field.key] || String(row.attributes[field.key] ?? "") === refFilters[field.key])
-      && (!needle || `${row.code} ${row.name} ${spec.fields.map((field) => plainValue(field, row.attributes[field.key], lookups)).join(" ")}`.toLocaleLowerCase("vi").includes(needle)));
+      && (!needle || `${row.code} ${row.name} ${spec.fields.map((field) => plainValue(field, row.attributes[field.key], lookups)).join(" ")}`.toLocaleLowerCase("vi").includes(needle)))
+      .sort(spec.fields.some((field) => field.key === "sortOrder") ? bySortOrder : () => 0);
   }, [data, preset, statusFilter, q, spec, lookups, refFilters]);
   // Grouped lists (Parking Models by Parking Lot Type): one chip per group with its count, one table per group.
   const groups = useMemo(() => {
@@ -455,7 +474,7 @@ function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
       const key = String(row.attributes[groupField.key] ?? "");
       byKey.set(key, [...(byKey.get(key) ?? []), row]);
     }
-    const known = (lookups.records[groupField.module] ?? []).filter((record) => byKey.has(String(record.id)))
+    const known = [...(lookups.records[groupField.module] ?? [])].filter((record) => byKey.has(String(record.id))).sort(bySortOrder)
       .map((record) => ({ key: String(record.id), label: `${record.code} · ${record.name}`, rows: byKey.get(String(record.id))! }));
     const others = [...byKey].filter(([key]) => !known.some((item) => item.key === key)).flatMap(([, items]) => items);
     return others.length ? [...known, { key: "none", label: `Chưa chọn ${groupField.label}`, rows: others }] : known;

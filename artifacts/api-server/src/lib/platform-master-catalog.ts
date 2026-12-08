@@ -11,40 +11,67 @@ export type SeedRecord = { module: string; code: string; name: string; status?: 
 
 const ref = (module: string, code: string): SeedRef => ({ ref: `${module}:${code}` });
 
-/** Short prefix of each parking lot type in generated Parking Model codes (COM-ANPR-1IN1OUT) and the wheel groups it serves. */
-export const LOT_TYPE_MODEL_DEFAULTS: Record<string, { prefix: string; groups: string[] }> = {
-  PLT001: { prefix: "RES", groups: ["VC-2W", "VC-4W"] },
-  PLT002: { prefix: "COM", groups: ["VC-2W", "VC-4W"] },
-  PLT003: { prefix: "OFF", groups: ["VC-2W", "VC-4W"] },
-  PLT004: { prefix: "HOS", groups: ["VC-2W", "VC-4W"] },
-  PLT005: { prefix: "EDU", groups: ["VC-2W", "VC-4W"] },
-  PLT006: { prefix: "IND", groups: ["VC-2W", "VC-4W", "VC-6W", "VC-10W"] },
-  PLT007: { prefix: "PUB", groups: ["VC-2W", "VC-4W"] },
-  PLT008: { prefix: "AIR", groups: ["VC-4W", "VC-6W"] },
-  PLT009: { prefix: "HOT", groups: ["VC-2W", "VC-4W", "VC-6W"] },
-  PLT010: { prefix: "EVT", groups: ["VC-2W", "VC-4W", "VC-6W"] },
-  PLT011: { prefix: "HUB", groups: ["VC-2W", "VC-4W", "VC-6W"] },
-  PLT012: { prefix: "LOG", groups: ["VC-4W", "VC-6W", "VC-10W"] },
-  PLT013: { prefix: "MIX", groups: ["VC-2W", "VC-4W", "VC-6W"] },
-  PLT014: { prefix: "OTH", groups: ["VC-2W", "VC-4W"] },
+/**
+ * The 20 parking lot types of the Parking Model matrix, in display order: code prefix of their models (RES-01…),
+ * the short label used in model names ("Residential – 1 IN + 1 OUT") and the wheel groups they serve.
+ */
+export const LOT_TYPE_MODEL_DEFAULTS: Record<string, { prefix: string; label: string; order: number; groups: string[] }> = {
+  PLT001: { prefix: "RES", label: "Residential", order: 1, groups: ["VC-2W", "VC-4W"] },
+  PLT015: { prefix: "APT", label: "Apartment", order: 2, groups: ["VC-2W", "VC-4W"] },
+  PLT003: { prefix: "OFF", label: "Office", order: 3, groups: ["VC-2W", "VC-4W"] },
+  PLT002: { prefix: "COM", label: "Commercial", order: 4, groups: ["VC-2W", "VC-4W"] },
+  PLT016: { prefix: "SUP", label: "Supermarket", order: 5, groups: ["VC-2W", "VC-4W"] },
+  PLT004: { prefix: "HOS", label: "Hospital", order: 6, groups: ["VC-2W", "VC-4W"] },
+  PLT005: { prefix: "EDU", label: "School", order: 7, groups: ["VC-2W", "VC-4W"] },
+  PLT006: { prefix: "IND", label: "Industrial", order: 8, groups: ["VC-2W", "VC-4W", "VC-6W", "VC-10W"] },
+  PLT007: { prefix: "PUB", label: "Public", order: 9, groups: ["VC-2W", "VC-4W"] },
+  PLT017: { prefix: "STR", label: "Street", order: 10, groups: ["VC-2W", "VC-4W"] },
+  PLT008: { prefix: "AIR", label: "Airport", order: 11, groups: ["VC-4W", "VC-6W"] },
+  PLT011: { prefix: "BUS", label: "Bus Station", order: 12, groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT018: { prefix: "RAI", label: "Railway Station", order: 13, groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT009: { prefix: "HOT", label: "Hotel", order: 14, groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT019: { prefix: "ENT", label: "Entertainment", order: 15, groups: ["VC-2W", "VC-4W"] },
+  PLT010: { prefix: "EVT", label: "Event", order: 16, groups: ["VC-2W", "VC-4W", "VC-6W"] },
+  PLT012: { prefix: "LOG", label: "Logistics", order: 17, groups: ["VC-4W", "VC-6W", "VC-10W"] },
+  PLT020: { prefix: "POR", label: "Port", order: 18, groups: ["VC-4W", "VC-6W", "VC-10W"] },
+  PLT021: { prefix: "GOV", label: "Government", order: 19, groups: ["VC-2W", "VC-4W"] },
+  PLT013: { prefix: "MIX", label: "Mixed-use", order: 20, groups: ["VC-2W", "VC-4W", "VC-6W"] },
 };
 
 export const PARKING_LOT_TYPES: Array<[code: string, name: string, nameVi: string, characteristics: string]> = [
-  ["PLT001", "Residential Parking", "Bãi xe chung cư, khu dân cư", "Cư dân, khách"],
-  ["PLT002", "Commercial Parking", "Bãi xe thương mại", "Trung tâm thương mại, siêu thị"],
-  ["PLT003", "Office Parking", "Bãi xe văn phòng", "Nhân viên, khách"],
-  ["PLT004", "Hospital Parking", "Bãi xe bệnh viện", "Bệnh nhân, nhân viên, khách"],
-  ["PLT005", "Educational Parking", "Bãi xe trường học", "Học sinh, sinh viên, giáo viên"],
-  ["PLT006", "Industrial Parking", "Bãi xe nhà máy, KCN", "Công nhân, nhân viên, xe tải"],
+  ["PLT001", "Residential Parking", "Bãi xe khu dân cư", "Cư dân, khách"],
+  ["PLT015", "Apartment / Condominium Parking", "Bãi xe chung cư", "Cư dân chung cư, khách"],
+  ["PLT003", "Office Building Parking", "Bãi xe tòa nhà văn phòng", "Nhân viên, khách"],
+  ["PLT002", "Commercial / Shopping Mall Parking", "Bãi xe trung tâm thương mại", "Khách mua sắm, khách vãng lai"],
+  ["PLT016", "Supermarket Parking", "Bãi xe siêu thị", "Khách mua sắm, lượt ngắn"],
+  ["PLT004", "Hospital / Healthcare Parking", "Bãi xe bệnh viện", "Bệnh nhân, nhân viên, khách"],
+  ["PLT005", "School / University Parking", "Bãi xe trường học", "Học sinh, sinh viên, giáo viên"],
+  ["PLT006", "Industrial / Factory Parking", "Bãi xe nhà máy, khu công nghiệp", "Công nhân, nhân viên, xe tải"],
   ["PLT007", "Public Parking", "Bãi xe công cộng", "Khách vãng lai"],
+  ["PLT017", "Street Parking", "Bãi đỗ xe trên đường", "Đỗ ven đường, thu phí theo lượt hoặc giờ"],
   ["PLT008", "Airport Parking", "Bãi xe sân bay", "Xe ngắn hạn, dài hạn"],
-  ["PLT009", "Hotel & Resort Parking", "Bãi xe khách sạn, resort", "Khách lưu trú, khách vãng lai"],
-  ["PLT010", "Event Parking", "Bãi xe sự kiện", "Lượng xe biến động theo sự kiện"],
-  ["PLT011", "Transport Hub Parking", "Bãi xe bến xe, nhà ga", "Xe khách, xe cá nhân"],
-  ["PLT012", "Logistics Parking", "Bãi xe logistics, kho vận", "Xe tải, xe container"],
-  ["PLT013", "Mixed-use Parking", "Bãi xe đa mục đích", "Nhiều nhóm khách hàng"],
-  ["PLT014", "Other Parking", "Bãi xe khác", "Tự khai báo"],
+  ["PLT011", "Bus Station Parking", "Bãi xe bến xe", "Xe khách, xe cá nhân"],
+  ["PLT018", "Railway Station Parking", "Bãi xe nhà ga", "Hành khách, xe đưa đón"],
+  ["PLT009", "Hotel / Resort Parking", "Bãi xe khách sạn, resort", "Khách lưu trú, khách vãng lai"],
+  ["PLT019", "Restaurant / Entertainment Parking", "Bãi xe nhà hàng, khu vui chơi", "Khách theo giờ cao điểm tối, cuối tuần"],
+  ["PLT010", "Event / Stadium Parking", "Bãi xe sự kiện, sân vận động", "Lượng xe biến động theo sự kiện"],
+  ["PLT012", "Logistics / Warehouse Parking", "Bãi xe kho vận, logistics", "Xe tải, xe container"],
+  ["PLT020", "Port / Seaport Parking", "Bãi xe cảng biển", "Xe container, xe tải, xe nhân viên cảng"],
+  ["PLT021", "Government Building Parking", "Bãi xe cơ quan nhà nước", "Cán bộ, khách đến làm việc"],
+  ["PLT013", "Mixed-use Development Parking", "Bãi xe khu phức hợp", "Nhiều nhóm khách hàng"],
 ];
+
+/** Names the standard lot types were seeded with before the matrix: renamed only while they still have them. */
+export const LEGACY_LOT_TYPE_NAMES: Record<string, string> = {
+  PLT001: "Residential Parking", PLT002: "Commercial Parking", PLT003: "Office Parking", PLT004: "Hospital Parking",
+  PLT005: "Educational Parking", PLT006: "Industrial Parking", PLT007: "Public Parking", PLT008: "Airport Parking",
+  PLT009: "Hotel & Resort Parking", PLT010: "Event Parking", PLT011: "Transport Hub Parking", PLT012: "Logistics Parking",
+  PLT013: "Mixed-use Parking",
+};
+/** Former model code prefixes, replaced while untouched. */
+export const LEGACY_LOT_TYPE_PREFIXES: Record<string, string> = { PLT011: "HUB" };
+/** Standard lot type no longer in the list: archived when nothing uses it. */
+export const RETIRED_LOT_TYPES = ["PLT014"];
 
 /**
  * Vehicle groups by wheel count (module "vehicle-category"): the level Parking Models, lane types and parking lot
@@ -135,21 +162,42 @@ export const VEHICLE_TYPES: Array<[code: string, name: string, nameVi: string, g
 export type LaneModeSeed = {
   code: string; name: string; description: string; entryLanes: number | null; exitLanes: number | null;
   layout: string; barrier: string; flexibleLanes: boolean; vehicleDedicated: boolean;
-  /** Last part of generated Parking Model codes (COM-ANPR-1IN1OUT). */
+  /** Last part of Parking Model codes generated for lane modes outside the matrix (COM-ANPR-1BIDIR). */
   codeSuffix: string;
+  /** Position in the 11 Lane Types of the Parking Model matrix: model code PREFIX-01…PREFIX-11. Null: outside the matrix. */
+  matrixNo: number | null;
+  /** Lane modes outside the matrix are seeded and kept "inactive" (Super Admin can reactivate them). */
+  inactive?: boolean;
 };
 
+const lanes = (entry: number, exit: number, matrixNo: number, description: string): LaneModeSeed => ({
+  code: "", name: `${entry} IN + ${exit} OUT`, description, entryLanes: entry, exitLanes: exit, layout: "Làn vào và làn ra riêng", barrier: "Có barie",
+  flexibleLanes: false, vehicleDedicated: false, codeSuffix: `${entry}IN${exit}OUT`, matrixNo,
+});
+
+/** The 11 Lane Types of the matrix (matrixNo 1–11) and the former lane modes kept inactive for models that still use them. */
 export const LANE_MODES: LaneModeSeed[] = [
-  { code: "LM001", name: "1 Entry / 1 Exit", description: "Một làn vào và một làn ra riêng biệt. Phù hợp bãi nhỏ, chung cư, văn phòng.", entryLanes: 1, exitLanes: 1, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1IN1OUT" },
-  { code: "LM002", name: "2 Entry / 2 Exit", description: "Hai làn vào và hai làn ra. Phù hợp bãi có lưu lượng xe lớn.", entryLanes: 2, exitLanes: 2, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "2IN2OUT" },
-  { code: "LM003", name: "Single Bidirectional Lane", description: "Một làn sử dụng chung hai chiều vào/ra, cần kiểm soát hướng và tránh xung đột lưu thông.", entryLanes: 1, exitLanes: 1, layout: "Một làn dùng chung hai chiều", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1BIDIR" },
-  { code: "LM004", name: "Multi-Lane Entry / Exit", description: "Nhiều làn vào và nhiều làn ra, số lượng cấu hình linh hoạt.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "MULTI" },
-  { code: "LM005", name: "Vehicle-Type Dedicated Lanes", description: "Phân làn theo phương tiện: xe máy, ô tô, xe tải, xe buýt...", entryLanes: 2, exitLanes: 2, layout: "Phân làn theo loại xe", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: true, codeSuffix: "DEDICATED" },
-  { code: "LM006", name: "Dedicated Entry / Exit Lanes", description: "Mỗi làn có chức năng riêng, có thể bố trí nhiều làn vào và ra theo quy mô.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "CUSTOM" },
-  { code: "LM007", name: "Free-flow Entry / Exit", description: "Lưu thông không phụ thuộc barrier tại cổng. Có thể sử dụng ANPR hoặc phương thức ghi nhận khác.", entryLanes: 1, exitLanes: 1, layout: "Free-flow, không dừng xe", barrier: "Không barie (free-flow)", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "FREEFLOW" },
-  { code: "LM008", name: "2 Entry / 1 Exit", description: "Hai làn vào và một làn ra. Phù hợp bãi đông xe vào giờ cao điểm sáng (văn phòng, trường học).", entryLanes: 2, exitLanes: 1, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "2IN1OUT" },
-  { code: "LM009", name: "1 Entry / 2 Exit", description: "Một làn vào và hai làn ra. Phù hợp bãi xe ra dồn sau sự kiện, tan ca, tan học.", entryLanes: 1, exitLanes: 2, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1IN2OUT" },
+  { ...lanes(1, 1, 1, "Một làn vào và một làn ra riêng biệt. Phù hợp bãi nhỏ, chung cư, văn phòng."), code: "LM001" },
+  { ...lanes(2, 2, 2, "Hai làn vào và hai làn ra. Phù hợp bãi có lưu lượng xe lớn."), code: "LM002" },
+  { ...lanes(2, 1, 3, "Hai làn vào và một làn ra. Phù hợp bãi đông xe vào giờ cao điểm sáng (văn phòng, trường học)."), code: "LM008" },
+  { ...lanes(1, 2, 4, "Một làn vào và hai làn ra. Phù hợp bãi xe ra dồn sau sự kiện, tan ca, tan học."), code: "LM009" },
+  { ...lanes(3, 3, 5, "Ba làn vào và ba làn ra. Bãi lớn, lưu lượng cao cả hai chiều."), code: "LM010" },
+  { ...lanes(3, 2, 6, "Ba làn vào và hai làn ra. Bãi lớn đông xe vào giờ cao điểm."), code: "LM011" },
+  { ...lanes(2, 3, 7, "Hai làn vào và ba làn ra. Bãi lớn xe ra dồn sau giờ cao điểm."), code: "LM012" },
+  { ...lanes(4, 4, 8, "Bốn làn vào và bốn làn ra. Bãi rất lớn: sân bay, trung tâm thương mại, sân vận động."), code: "LM013" },
+  { ...lanes(4, 2, 9, "Bốn làn vào và hai làn ra. Bãi rất lớn đông xe vào tập trung."), code: "LM014" },
+  { ...lanes(2, 4, 10, "Hai làn vào và bốn làn ra. Bãi rất lớn xe ra tập trung (sự kiện, tan ca)."), code: "LM015" },
+  { code: "LM006", name: "Custom Lane Configuration", description: "Số làn vào và làn ra tự khai báo khi tạo bãi (1–16 mỗi chiều).", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "CUSTOM", matrixNo: 11 },
+  { code: "LM003", name: "Single Bidirectional Lane", description: "Một làn sử dụng chung hai chiều vào/ra, cần kiểm soát hướng và tránh xung đột lưu thông.", entryLanes: 1, exitLanes: 1, layout: "Một làn dùng chung hai chiều", barrier: "Có barie", flexibleLanes: false, vehicleDedicated: false, codeSuffix: "1BIDIR", matrixNo: null, inactive: true },
+  { code: "LM004", name: "Multi-Lane Entry / Exit", description: "Nhiều làn vào và nhiều làn ra, số lượng cấu hình linh hoạt.", entryLanes: null, exitLanes: null, layout: "Làn vào và làn ra riêng", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "MULTI", matrixNo: null, inactive: true },
+  { code: "LM005", name: "Vehicle-Type Dedicated Lanes", description: "Phân làn theo phương tiện: xe máy, ô tô, xe tải, xe buýt...", entryLanes: 2, exitLanes: 2, layout: "Phân làn theo loại xe", barrier: "Có barie", flexibleLanes: true, vehicleDedicated: true, codeSuffix: "DEDICATED", matrixNo: null, inactive: true },
+  { code: "LM007", name: "Free-flow Entry / Exit", description: "Lưu thông không phụ thuộc barrier tại cổng. Có thể sử dụng ANPR hoặc phương thức ghi nhận khác.", entryLanes: 1, exitLanes: 1, layout: "Free-flow, không dừng xe", barrier: "Không barie (free-flow)", flexibleLanes: true, vehicleDedicated: false, codeSuffix: "FREEFLOW", matrixNo: null, inactive: true },
 ];
+
+/** Names the standard lane modes had before the matrix: renamed only while they still have them. */
+export const LEGACY_LANE_MODE_NAMES: Record<string, string> = {
+  LM001: "1 Entry / 1 Exit", LM002: "2 Entry / 2 Exit", LM006: "Dedicated Entry / Exit Lanes", LM008: "2 Entry / 1 Exit", LM009: "1 Entry / 2 Exit",
+};
 
 export const DEVICE_TYPES: Array<[code: string, name: string, category: string, networked: boolean, description: string]> = [
   ["DT-ANPR", "Camera ANPR", "Camera", true, "Camera nhận diện biển số tại làn."],
@@ -304,14 +352,15 @@ export const OPERATION_MODELS: OperationModelSeed[] = [
   },
 ];
 
-/** Example Parking Models generated for each parking lot type (lot type, operation model, lane mode); published, editable, can be retired. */
-export const EXAMPLE_MODEL_PLAN: Array<[lotType: string, operationModel: string, laneMode: string]> = [
-  ["PLT001", "OM-MANUAL", "LM001"], ["PLT001", "OM-RFID", "LM001"], ["PLT001", "OM-ANPR", "LM001"], ["PLT001", "OM-HYBRID", "LM001"],
-  ["PLT002", "OM-TICKET", "LM001"], ["PLT002", "OM-QR", "LM001"], ["PLT002", "OM-ANPR", "LM001"], ["PLT002", "OM-HYBRID", "LM002"],
-  ["PLT003", "OM-RFID", "LM001"], ["PLT003", "OM-ANPR", "LM001"], ["PLT003", "OM-HYBRID", "LM008"],
-  ["PLT004", "OM-TICKET", "LM001"], ["PLT004", "OM-QR", "LM001"], ["PLT004", "OM-ANPR", "LM002"],
-  ["PLT006", "OM-RFID", "LM001"], ["PLT006", "OM-ANPR", "LM001"], ["PLT006", "OM-HYBRID", "LM009"],
-];
+/**
+ * Devices of a matrix Parking Model before an operation method (ANPR, RFID, QR, Ticket…) is configured in it: the
+ * lane structure itself. Barrier, controller and loop per lane, overview camera optional, Local Core per lot, Device
+ * Gateway optional. Choosing an operation model in the Parking Model adds its own devices.
+ */
+export const BASE_DEVICE_TEMPLATE: Array<Record<string, SeedValue>> = [...BARRIER_SET, OVERVIEW(false), LOCAL_CORE, GATEWAY(false)];
+
+/** Lane modes of the matrix, by matrix number (1–11). */
+export const MATRIX_LANE_MODES = LANE_MODES.filter((mode) => mode.matrixNo !== null).sort((a, b) => a.matrixNo! - b.matrixNo!);
 
 export const SMART_PARKING_ANPR_CODE = "SMART-ANPR";
 
@@ -367,7 +416,8 @@ export function standardMasterRecords(): SeedRecord[] {
     }),
     ...PARKING_LOT_TYPES.map(([code, name, nameVi, characteristics]) => ({
       module: "parking-lot-type", code, name, attributes: {
-        nameVi, characteristics, requiresLanes: true, modelPrefix: LOT_TYPE_MODEL_DEFAULTS[code].prefix, catalogSeed: 2,
+        nameVi, characteristics, requiresLanes: true, modelPrefix: LOT_TYPE_MODEL_DEFAULTS[code].prefix, modelLabel: LOT_TYPE_MODEL_DEFAULTS[code].label,
+        sortOrder: LOT_TYPE_MODEL_DEFAULTS[code].order, catalogSeed: 3,
         vehicleGroupIds: LOT_TYPE_MODEL_DEFAULTS[code].groups.map((group) => ref("vehicle-category", group)),
       },
     })),
@@ -376,9 +426,10 @@ export function standardMasterRecords(): SeedRecord[] {
       module: "access-method", code, name, attributes: { methodType, deviceTypeIds: deviceTypes.map((type) => ref("device-type", type)), validation, fallback },
     })),
     ...LANE_MODES.map((mode) => ({
-      module: "lane-mode", code: mode.code, name: mode.name, attributes: {
+      module: "lane-mode", code: mode.code, name: mode.name, status: mode.inactive ? "inactive" : "active", attributes: {
         description: mode.description, entryLanes: mode.entryLanes, exitLanes: mode.exitLanes, layout: mode.layout, barrier: mode.barrier,
-        flexibleLanes: mode.flexibleLanes, vehicleDedicated: mode.vehicleDedicated, codeSuffix: mode.codeSuffix, catalogSeed: 2,
+        flexibleLanes: mode.flexibleLanes, vehicleDedicated: mode.vehicleDedicated, codeSuffix: mode.codeSuffix, catalogSeed: 3,
+        ...(mode.matrixNo !== null ? { matrixNo: mode.matrixNo } : {}),
         automation: mode.code === "LM007" ? "Tự động hoàn toàn" : "Bán tự động (nhân viên xác nhận)", attended: mode.code !== "LM007",
       },
     })),
