@@ -10,7 +10,7 @@ import { resolveOperatingStatus } from "../lib/operating-hours";
 import { ensureLotLanes, lotSiteCode } from "../lib/lot-lanes";
 import { SITE_CONFIGURATION_CATALOG, CONFIG_VEHICLES, CONFIG_VEHICLE_LABEL, type ConfigVehicle } from "../lib/site-configuration-catalog";
 import { lanesFitModel, loadParkingModels } from "../lib/parking-models";
-import { applyBuiltInModel, applyParkingModel, linkLotToSite } from "../lib/parking-lot-deployment";
+import { applyBuiltInModel, applyParkingModel, linkLotToSite, syncLotDeployment, detachSiteOfOtherPartner } from "../lib/parking-lot-deployment";
 import { z } from "zod";
 
 const router = Router();
@@ -989,6 +989,7 @@ router.put("/:id/configuration", async (req, res): Promise<void> => {
       });
       return;
     }
+    await syncLotDeployment(id, { parkingMode: lot.parkingMode, entryLaneCount: lot.entryLaneCount, exitLaneCount: lot.exitLaneCount }, req.auth?.userId ?? null);
     res.json(await readSiteConfiguration(id));
   } catch (err) {
     req.log.error({ err }, "updateSiteConfiguration error");
@@ -1089,6 +1090,8 @@ router.put("/:id", async (req, res): Promise<void> => {
     const result = await db.transaction(async (tx) => {
       const [current] = await tx.select({
         id: parkingLotsTable.id,
+        parkingMode: parkingLotsTable.parkingMode,
+        partnerId: parkingLotsTable.partnerId,
         entryLaneCount: parkingLotsTable.entryLaneCount,
         exitLaneCount: parkingLotsTable.exitLaneCount,
       }).from(parkingLotsTable).where(eq(parkingLotsTable.id, id)).for("update").limit(1);
@@ -1108,7 +1111,7 @@ router.put("/:id", async (req, res): Promise<void> => {
         longitude: lotUpdate.longitude?.toString(),
       }).where(eq(parkingLotsTable.id, id)).returning();
       await ensureLotLanes(tx, id);
-      return { kind: "updated" as const, lot };
+      return { kind: "updated" as const, lot, previous: { parkingMode: current.parkingMode, partnerId: current.partnerId, entryLaneCount: current.entryLaneCount, exitLaneCount: current.exitLaneCount } };
     });
     if (result.kind === "missing") {
       res.status(404).json({ error: "Not found" });
@@ -1122,6 +1125,8 @@ router.put("/:id", async (req, res): Promise<void> => {
       return;
     }
     const { lot } = result;
+    await syncLotDeployment(id, result.previous, req.auth?.userId ?? null);
+    if (lot.partnerId !== result.previous.partnerId) await detachSiteOfOtherPartner(id, req.auth?.userId ?? null);
     res.json({
       ...lot,
       partnerName: "",

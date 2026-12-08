@@ -77,8 +77,10 @@ const S = {
   lots: "/parking-lots", partners: "/partners", sessions: "/parking-sessions", tx: "/transactions", devices: "/devices", cameras: "/cameras",
   gateways: "/iot-gateways", installations: "/local-core/installations", alerts: "/system-logs/alerts", deviceLogs: "/system-logs/device-logs",
   logs: "/system-logs", lpr: "/vehicles/lpr-logs", vehicles: "/vehicles", dashboard: "/dashboard/super-admin", cards: "/cards/dashboard",
-  anpr: "/cameras/anpr-events?pageSize=100",
+  anpr: "/cameras/anpr-events?pageSize=100", deployment: "/platform-admin/site-deployment/lots",
 };
+/** Site and Parking Model of a lot (Site & Parking Lot Deployment). */
+const deploymentOf = (data: Data, lotId: unknown) => arr(data.deployment).find((row) => row.id === Number(lotId));
 
 // ───────────── shared view builders ─────────────
 
@@ -331,7 +333,7 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
   "partner-performance": revenueBy("Doanh thu theo đối tác", partnerName),
   // 04 · Site & Parking Lot
   "parking-lot-detail-360": {
-    sources: { lots: S.lots, partners: S.partners, sessions: S.sessions, tx: S.tx, devices: S.devices },
+    sources: { lots: S.lots, partners: S.partners, sessions: S.sessions, tx: S.tx, devices: S.devices, deployment: S.deployment },
     pick: {
       label: "Bãi xe", options: (data) => arr(data.lots).map((lot) => ({ value: String(lot.id), label: `${lot.name} · ${lot.city}` })),
       render: (id, data) => {
@@ -347,7 +349,13 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
             <Stat label="Thiết bị lỗi" value={lotDevices.filter((row) => row.status !== "online").length} tone="bad" hint={`trên ${lotDevices.length} thiết bị`} />
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Panel title="Thông tin bãi"><KeyValues entries={[["Tên", lot.name], ["Đối tác", partnerOf(data, lot.partnerId)?.companyName], ["Địa chỉ", `${lot.address}, ${lot.city}`],
+            <Panel title="Thông tin bãi" actions={<a href={`${import.meta.env.BASE_URL}super-admin/site-deployment?lotId=${lot.id}`} className="text-xs font-semibold text-emerald-700 hover:underline">Triển khai 7 bước</a>}><KeyValues entries={[["Tên", lot.name], ["Đối tác", partnerOf(data, lot.partnerId)?.companyName],
+              ...((info) => [
+                ["Site", info?.siteName ?? "Chưa gắn"],
+                ["Parking Model", info?.modelCode ? `${info.modelName} (${info.modelCode} v${info.modelVersion})` : "Chưa áp dụng"],
+                ["Thiết bị bắt buộc đã gán", info ? `${info.requirements.assigned}/${info.requirements.required}` : "—"],
+              ] as Array<[string, ReactNode]>)(deploymentOf(data, lot.id)),
+              ["Địa chỉ", `${lot.address}, ${lot.city}`],
               ["Sức chứa", `${lot.capacity} (xe máy ${lot.motorbikeCapacity}, ô tô ${lot.carCapacity})`], ["Làn", `${lot.entryLaneCount} vào · ${lot.exitLaneCount} ra`],
               ["Giờ mở cửa", `${lot.openingHour} – ${lot.closingHour}`], ["Mô hình", `${lot.parkingMode} · ${lot.deploymentMode}`], ["Thanh toán", lot.paymentMode], ["Trạng thái", pill(lot.status)]]} /></Panel>
             <Panel title="Thiết bị"><SimpleTable columns={DEVICE_COLS.filter((col) => ["Tên", "Loại", "Làn", "Trạng thái"].includes(col.label))} rows={lotDevices} data={data} /></Panel>

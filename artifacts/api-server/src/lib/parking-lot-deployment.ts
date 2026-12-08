@@ -4,6 +4,7 @@ import {
   platformMasterRecordHistoryTable, platformMasterRecordsTable, systemLogsTable,
 } from "@workspace/db";
 import { ensureLotLanes } from "./lot-lanes";
+import { logger } from "./logger";
 import { ensurePlatformMasterSeed } from "./platform-master-seed";
 import {
   carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor, type CatalogEntry,
@@ -40,8 +41,32 @@ async function modelReferences(ex: Executor, model: MasterRecord) {
   const ids = [
     Number(a.parkingLotTypeId), Number(a.laneModeId), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
     ...rows.map((row) => Number(row.deviceTypeId)), ...rows.map((row) => Number(row.profileId)),
+    ...capacityRows(a).map((row) => Number(row.vehicleTypeId)),
   ].filter((id) => Number.isSafeInteger(id) && id > 0);
-  return recordsByIds(ex, ids);
+  const refs = await recordsByIds(ex, ids);
+  // Vehicle categories, to tell two-wheelers from cars in the capacity split.
+  const categoryIds = [...refs.values()].filter((row) => row.moduleKey === "vehicle-type").map((row) => Number(attrs(row).categoryId)).filter((id) => id > 0 && !refs.has(id));
+  for (const [id, row] of await recordsByIds(ex, categoryIds)) refs.set(id, row);
+  return refs;
+}
+
+const capacityRows = (a: Record<string, unknown>) => Array.isArray(a.capacityByVehicle) ? a.capacityByVehicle as Array<Record<string, unknown>> : [];
+const TWO_WHEEL_CATEGORIES = new Set(["VC-2W", "VC-3W"]);
+
+/** Car and motorbike slots of a model from its capacity rows (2- and 3-wheelers count as motorbike), else its total as car slots. */
+function capacityOf(a: Record<string, unknown>, refs: Map<number, MasterRecord>) {
+  let car = 0;
+  let motorbike = 0;
+  for (const row of capacityRows(a)) {
+    const slots = Number(row.slots);
+    const type = refs.get(Number(row.vehicleTypeId));
+    if (!type || !(slots > 0)) continue;
+    const category = refs.get(Number(attrs(type).categoryId));
+    if (category && TWO_WHEEL_CATEGORIES.has(category.code)) motorbike += Math.round(slots); else car += Math.round(slots);
+  }
+  const total = Number(a.capacity) > 0 ? Math.round(Number(a.capacity)) : null;
+  if (!car && !motorbike && total) car = total;
+  return { capacity: total ?? car + motorbike, carCapacity: car, motorbikeCapacity: motorbike };
 }
 
 export type ModelSummary = {
@@ -49,6 +74,7 @@ export type ModelSummary = {
   parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleTypes: string[]; accessMethods: string[];
   entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string; deploymentMode: string | null;
   feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
+  capacity: number; carCapacity: number; motorbikeCapacity: number;
   deviceRequirements: Array<{ deviceType: string; category: string | null; mandatory: boolean; quantityRule: string | null; quantity: number; scope: string | null; profile: string | null }>;
 };
 
@@ -68,6 +94,7 @@ function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelS
     entryLanes: lanes.entry, exitLanes: lanes.exit, flexibleLanes: lanes.flexible, parkingMode: parkingModeFor(model.code, lanes.entry, lanes.exit),
     deploymentMode: deploymentCodeOf(a.deploymentMode), feeModel: textOf(a.feeModel), accessControlMode: textOf(a.accessControlMode),
     barrierRequirement: textOf(a.barrierRequirement),
+    ...capacityOf(a, refs),
     deviceRequirements: rows.filter((row) => refs.has(Number(row.deviceTypeId))).map((row) => ({
       deviceType: name(row.deviceTypeId)!, category: textOf(attrs(refs.get(Number(row.deviceTypeId))).category),
       mandatory: row.mandatory !== false, quantityRule: textOf(row.quantityRule), quantity: Number(row.quantity) > 0 ? Number(row.quantity) : 1,
@@ -355,4 +382,51 @@ export async function regenerateRequirements(lotId: number, actorUserId: number 
   const [applied] = await db.select().from(parkingLotModelsTable).where(eq(parkingLotModelsTable.lotId, lotId)).limit(1);
   if (!applied?.modelRecordId) throw new DeploymentError(409, "Bãi chưa áp dụng Parking Model.");
   return applyParkingModel({ lotId, modelRecordId: applied.modelRecordId, actorUserId });
+}
+
+/**
+ * Keeps the device list in step after a lot's Parking Mode or lane count was changed elsewhere (Parking Lot Management,
+ * Site Configuration). A lot on a built-in mode follows its new mode; a lot on another model keeps the model and gets
+ * device lines for its new lanes. Assigned devices are kept. Best effort: never throws.
+ */
+export async function syncLotDeployment(lotId: number, previous: { parkingMode: string; entryLaneCount: number; exitLaneCount: number }, actorUserId: number | null) {
+  try {
+    const [lot] = await db.select({ parkingMode: parkingLotsTable.parkingMode, entry: parkingLotsTable.entryLaneCount, exit: parkingLotsTable.exitLaneCount })
+      .from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+    if (!lot || (lot.parkingMode === previous.parkingMode && lot.entry === previous.entryLaneCount && lot.exit === previous.exitLaneCount)) return;
+    const [applied] = await db.select().from(parkingLotModelsTable).where(eq(parkingLotModelsTable.lotId, lotId)).limit(1);
+    const builtIn = (code: string) => ["MODE_1", "MODE_2", "MODE_3", "MODE_4", "CUSTOM"].includes(code);
+    if (!applied || (builtIn(applied.modelCode) && applied.modelCode !== lot.parkingMode)) {
+      await applyBuiltInModel(lotId, lot.parkingMode, actorUserId);
+      return;
+    }
+    const [model] = applied.modelRecordId ? await db.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.id, applied.modelRecordId)).limit(1) : [];
+    if (!model) return;
+    await db.transaction(async (tx) => {
+      const result = await regenerate(tx, lotId, model, lot.entry, lot.exit);
+      await writeLog(tx, actorUserId, "site_deployment.requirements_refreshed", lotId, { model: model.code, entryLanes: lot.entry, exitLanes: lot.exit, ...result });
+    });
+  } catch (error) {
+    logger.warn({ error, lotId }, "device requirements could not be refreshed after a lane change");
+  }
+}
+
+/** After a lot moved to another partner: its Site (of the old partner) no longer applies, so the assignment is archived. */
+export async function detachSiteOfOtherPartner(lotId: number, actorUserId: number | null) {
+  try {
+    const [lot] = await db.select({ partnerId: parkingLotsTable.partnerId }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+    const { assignment, site } = await siteOfLot(db, lotId);
+    if (!lot || !assignment || !site || Number(attrs(site).partnerId) === lot.partnerId) return;
+    await db.transaction(async (tx) => {
+      const [record] = await tx.update(platformMasterRecordsTable).set({ archivedAt: new Date(), version: assignment.version + 1, updatedAt: new Date() })
+        .where(eq(platformMasterRecordsTable.id, assignment.id)).returning();
+      await tx.insert(platformMasterRecordHistoryTable).values({
+        recordId: record.id, moduleKey: record.moduleKey, version: record.version, action: "archived",
+        snapshot: { code: record.code, name: record.name, status: record.status, attributes: record.attributes, archived: true }, actorUserId,
+      });
+      await writeLog(tx, actorUserId, "site_deployment.site_detached", lotId, { site: site.code, reason: "partner_changed" });
+    });
+  } catch (error) {
+    logger.warn({ error, lotId }, "site assignment could not be detached after a partner change");
+  }
 }

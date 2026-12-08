@@ -65,6 +65,46 @@ async function loadRecord(moduleKey: string, id: number) {
   return record ?? null;
 }
 
+/**
+ * Keeps Site, Parking Lot and Partner consistent: a lot can only be assigned to (or commissioned under) a Site of its own
+ * partner, belongs to one Site at a time, and a Site cannot move to another partner while it has lots.
+ */
+async function linkProblem(moduleKey: string, attributes: Record<string, unknown>, recordId: number | null): Promise<string | null> {
+  if (moduleKey === "site" && recordId) {
+    const partnerId = Number(attributes.partnerId);
+    const assignments = await db.select({ attributes: platformMasterRecordsTable.attributes }).from(platformMasterRecordsTable).where(and(
+      eq(platformMasterRecordsTable.moduleKey, "site-lot-assignment"), isNull(platformMasterRecordsTable.archivedAt),
+      sql`(${platformMasterRecordsTable.attributes}->>'siteId')::text = ${String(recordId)}`,
+    ));
+    const lotIds = assignments.map((row) => Number((row.attributes as Record<string, unknown>).lotId)).filter((id) => id > 0);
+    if (!lotIds.length || !partnerId) return null;
+    const lots = await db.select({ id: parkingLotsTable.id, partnerId: parkingLotsTable.partnerId }).from(parkingLotsTable);
+    return lots.some((lot) => lotIds.includes(lot.id) && lot.partnerId !== partnerId)
+      ? "Site đang có bãi xe của đối tác hiện tại. Gỡ các bãi khỏi Site trước khi đổi đối tác." : null;
+  }
+  if (moduleKey !== "site-lot-assignment" && moduleKey !== "site-commissioning") return null;
+  const siteId = Number(attributes.siteId);
+  const lotId = Number(attributes.lotId);
+  if (!siteId || !lotId) return "Chọn Site và bãi xe.";
+  const [site] = await db.select().from(platformMasterRecordsTable).where(and(
+    eq(platformMasterRecordsTable.id, siteId), eq(platformMasterRecordsTable.moduleKey, "site"), isNull(platformMasterRecordsTable.archivedAt),
+  )).limit(1);
+  if (!site) return "Không tìm thấy Site.";
+  const [lot] = await db.select({ partnerId: parkingLotsTable.partnerId }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+  if (!lot) return "Không tìm thấy bãi xe.";
+  const sitePartner = Number((site.attributes as Record<string, unknown>).partnerId);
+  if (sitePartner && sitePartner !== lot.partnerId) return "Bãi xe và Site phải thuộc cùng một đối tác.";
+  if (moduleKey === "site-lot-assignment") {
+    const [other] = await db.select({ code: platformMasterRecordsTable.code }).from(platformMasterRecordsTable).where(and(
+      eq(platformMasterRecordsTable.moduleKey, "site-lot-assignment"), isNull(platformMasterRecordsTable.archivedAt),
+      sql`(${platformMasterRecordsTable.attributes}->>'lotId')::text = ${String(lotId)}`,
+      recordId ? sql`${platformMasterRecordsTable.id} <> ${recordId}` : sql`true`,
+    )).limit(1);
+    if (other) return `Bãi xe này đã thuộc một Site khác (phân bổ ${other.code}). Sửa phân bổ đó thay vì tạo mới.`;
+  }
+  return null;
+}
+
 /** Record counts per module and status, for the dashboards. */
 /**
  * Lost and damaged ticket cases across all parking lots, read only. Site Admins open and review them on their lot;
@@ -161,6 +201,8 @@ router.post("/modules/:module", async (req, res) => {
   if (!moduleKey) return;
   const checked = validateCreate(moduleKey, (req.body ?? {}) as Record<string, unknown>);
   if (!checked.ok) return void res.status(400).json({ error: checked.error });
+  const linkError = await linkProblem(moduleKey, checked.value.attributes, null);
+  if (linkError) return void res.status(409).json({ error: linkError });
   try {
     const record = await db.transaction(async (tx) => {
       const [created] = await tx.insert(platformMasterRecordsTable).values({
@@ -200,6 +242,8 @@ router.patch("/modules/:module/:id", async (req, res) => {
     const checked = validateAttributes(body.attributes);
     if (!checked.ok) return void res.status(400).json({ error: checked.error });
     attributes = checked.attributes;
+    const linkError = await linkProblem(moduleKey, attributes as Record<string, unknown>, id);
+    if (linkError) return void res.status(409).json({ error: linkError });
   }
   let status = contentChanged ? statusAfterEdit(moduleKey, current.status) : current.status;
   if (typeof body.status === "string" && body.status !== status) {
@@ -229,6 +273,17 @@ async function setArchived(req: Request, res: Response, archive: boolean) {
   const current = await loadRecord(moduleKey, id);
   if (!current) return void res.status(404).json({ error: "Không tìm thấy bản ghi." });
   if (Boolean(current.archivedAt) === archive) return void res.json(current);
+  if (archive && moduleKey === "site") {
+    const [linked] = await db.select({ id: platformMasterRecordsTable.id }).from(platformMasterRecordsTable).where(and(
+      eq(platformMasterRecordsTable.moduleKey, "site-lot-assignment"), isNull(platformMasterRecordsTable.archivedAt),
+      sql`(${platformMasterRecordsTable.attributes}->>'siteId')::text = ${String(id)}`,
+    )).limit(1);
+    if (linked) return void res.status(409).json({ error: "Site đang có bãi xe. Gỡ các bãi khỏi Site (Parking Lot Assignment) trước khi lưu trữ." });
+  }
+  if (!archive && moduleKey === "site-lot-assignment") {
+    const linkError = await linkProblem(moduleKey, current.attributes as Record<string, unknown>, id);
+    if (linkError) return void res.status(409).json({ error: linkError });
+  }
   const record = await db.transaction(async (tx) => {
     const [updated] = await tx.update(platformMasterRecordsTable).set({
       archivedAt: archive ? new Date() : null, version: current.version + 1, updatedBy: req.auth!.userId, updatedAt: new Date(),
