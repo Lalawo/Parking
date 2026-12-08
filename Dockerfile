@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # ParkOS: API (Express) + portal (React/Vite) in one small container.
 # Tuned for small hosts (1 vCPU, 2 GB RAM, a few GB of disk).
 
@@ -7,9 +6,10 @@ FROM node:24-bookworm-slim AS build
 
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
-    CI=true \
-    npm_config_store_dir=/pnpm/store
+    CI=true
 RUN corepack enable && corepack prepare pnpm@10.28.0 --activate
+# Set after the pnpm layer so that layer stays cached (it needs the network to rebuild).
+ENV npm_config_store_dir=/pnpm/store
 
 WORKDIR /app
 
@@ -52,7 +52,8 @@ RUN --mount=type=cache,id=parkos-pnpm-store,target=/pnpm/store \
 FROM node:24-alpine
 
 # ffmpeg: live lane camera video and the check run when a camera is attached to a lane.
-RUN for attempt in 1 2 3; do apk add --no-cache ffmpeg && exit 0; sleep 15; done; exit 1
+# Kept exactly as before so the cached layer is reused; a changed command would need the network again.
+RUN apk add --no-cache ffmpeg
 
 WORKDIR /app
 
