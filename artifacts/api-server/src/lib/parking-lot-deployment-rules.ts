@@ -138,3 +138,38 @@ export function carryAssignments<T extends RequirementLine>(lines: T[], previous
     return { ...line, assignedDeviceId: kept.assignedDeviceId, assignedGatewayId: kept.assignedGatewayId, assignedBy: kept.assignedBy, assignedAt: kept.assignedAt };
   });
 }
+
+/** What a stock item of a Device Type becomes when installed: a `devices` row of this type, or a Device Gateway. */
+export function stockInstallKind(deviceTypeCode: string | null, category: string | null):
+  { kind: "gateway" } | { kind: "device"; type: "lpr_camera" | "barrier" | "ticket_machine" | "qr_scanner" | "sensor" } {
+  switch (category) {
+    case "Edge computer": case "Gateway": return { kind: "gateway" };
+    case "Camera": case "ANPR engine": return { kind: "device", type: "lpr_camera" };
+    case "Barrier": return { kind: "device", type: "barrier" };
+    case "Card reader": return { kind: "device", type: "qr_scanner" };
+    case "QR / barcode scanner": return { kind: "device", type: deviceTypeCode === "DT-TICKET" ? "ticket_machine" : "qr_scanner" };
+    default: return { kind: "device", type: "sensor" };
+  }
+}
+
+/** How a device on a lane line is wired to the lane: plate camera, overview camera, barrier, or nothing. */
+export function laneRoleOf(deviceTypeCode: string | null, category: string | null): "anpr" | "overview" | "barrier" | "controller" | null {
+  if (deviceTypeCode === "DT-ANPR" || category === "ANPR engine") return "anpr";
+  if (category === "Camera") return "overview";
+  if (category === "Barrier") return "barrier";
+  if (category === "Controller") return "controller";
+  return null;
+}
+
+/** A stock item fits a requirement line when it has the line's Device Type (by catalog record, else by code). */
+export function stockFitsLine(stock: { deviceTypeRecordId: number | null; deviceTypeCode: string }, line: { deviceTypeRecordId: number | null; deviceTypeCode: string | null }) {
+  if (stock.deviceTypeRecordId && line.deviceTypeRecordId) return stock.deviceTypeRecordId === line.deviceTypeRecordId;
+  return Boolean(line.deviceTypeCode) && stock.deviceTypeCode === line.deviceTypeCode;
+}
+
+/** How a barrier opens when nothing was chosen yet: by the lane's network controller, else by its plate camera's relay, else by hand. */
+export function barrierOpenMethod(lane: { controllerAddress: string | null; hasPlateCamera: boolean }) {
+  if (lane.controllerAddress) return { connectionType: "network_controller", ipAddress: lane.controllerAddress };
+  if (lane.hasPlateCamera) return { connectionType: "camera_relay", ipAddress: null };
+  return { connectionType: "manual", ipAddress: null };
+}

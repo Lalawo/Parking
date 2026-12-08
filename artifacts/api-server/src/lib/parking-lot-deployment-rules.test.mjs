@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  barrierOpenMethod, laneRoleOf, stockFitsLine, stockInstallKind,
   carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor,
 } from "./parking-lot-deployment-rules.ts";
 import {
@@ -99,4 +100,22 @@ test("inventory source per device category", () => {
   assert.deepEqual(inventorySourceFor("Camera"), { deviceTypes: ["lpr_camera"], gateways: false });
   assert.deepEqual(inventorySourceFor("Edge computer"), { deviceTypes: [], gateways: true });
   assert.equal(inventorySourceFor("Controller").gateways, true);
+});
+
+test("device stock: what an item becomes, which lines it fits, how it is wired to the lane", () => {
+  assert.deepEqual(stockInstallKind("DT-ANPR", "Camera"), { kind: "device", type: "lpr_camera" });
+  assert.deepEqual(stockInstallKind("DT-BARRIER", "Barrier"), { kind: "device", type: "barrier" });
+  assert.deepEqual(stockInstallKind("DT-EDGE", "Edge computer"), { kind: "gateway" });
+  assert.deepEqual(stockInstallKind("DT-TICKET", "QR / barcode scanner"), { kind: "device", type: "ticket_machine" });
+  assert.deepEqual(stockInstallKind("DT-CONTROLLER", "Controller"), { kind: "device", type: "sensor" });
+  assert.ok(stockFitsLine({ deviceTypeRecordId: 5, deviceTypeCode: "DT-ANPR" }, { deviceTypeRecordId: 5, deviceTypeCode: "DT-ANPR" }));
+  assert.equal(stockFitsLine({ deviceTypeRecordId: 6, deviceTypeCode: "DT-CCTV" }, { deviceTypeRecordId: 5, deviceTypeCode: "DT-ANPR" }), false);
+  assert.ok(stockFitsLine({ deviceTypeRecordId: null, deviceTypeCode: "DT-ANPR" }, { deviceTypeRecordId: 5, deviceTypeCode: "DT-ANPR" }));
+  assert.equal(laneRoleOf("DT-ANPR", "Camera"), "anpr");
+  assert.equal(laneRoleOf("DT-CCTV", "Camera"), "overview");
+  assert.equal(laneRoleOf("DT-BARRIER", "Barrier"), "barrier");
+  assert.equal(laneRoleOf("DT-LED", "Display / LED"), null);
+  assert.deepEqual(barrierOpenMethod({ controllerAddress: "10.0.0.21", hasPlateCamera: true }), { connectionType: "network_controller", ipAddress: "10.0.0.21" });
+  assert.deepEqual(barrierOpenMethod({ controllerAddress: null, hasPlateCamera: true }), { connectionType: "camera_relay", ipAddress: null });
+  assert.deepEqual(barrierOpenMethod({ controllerAddress: null, hasPlateCamera: false }), { connectionType: "manual", ipAddress: null });
 });
