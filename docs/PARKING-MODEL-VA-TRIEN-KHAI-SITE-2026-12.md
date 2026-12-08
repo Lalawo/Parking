@@ -143,3 +143,38 @@ Thiết bị, Parking Model và bãi nối với nhau bằng **loại thiết b�
 Kỹ thuật: bảng mới `device_stock` (cần `drizzle-kit push`, tự chạy khi deploy). API `/api/platform-admin/site-deployment/stock` (GET, POST, PATCH, DELETE khi còn trong kho); `PUT lots/:id/requirements/:lineId` nhận thêm `{ stockId }`. Màn `/super-admin/device-stock`.
 
 Kiểm thử: kịch bản API 36/36 (khai báo 7 thiết bị, chặn serial trùng, sai loại, lắp 2 lần; lắp đủ SMART-ANPR 7/7 bắt buộc, đủ cấu hình; camera gửi biển số được nhận và chuyển online; barie mở qua controller; bỏ gán trả làn ra về barie thủ công). `test:security` 42/42, hồi quy 237/237, trình duyệt không lỗi.
+
+## 11. Parking Model sinh từ Loại bãi + Lane Type + Mô hình vận hành (08/12/2026)
+
+**Ý tưởng.** Parking Model là mẫu dùng lại: chọn **Parking Lot Type**, **Lane Type** và **Parking Operation Model**, hệ thống tự điền làn, slot thiết bị theo làn, Local Core, Device Gateway, quy trình vào/ra, nhóm xe, phương thức ra vào. Super Admin chỉ cần đặt lại **code** (đề xuất dạng `COM-ANPR-1IN1OUT`) và **tên**, các tab khác sửa nếu cần.
+
+**Dùng lại bảng có sẵn, không tạo bảng mới.**
+
+| Khái niệm trong thiết kế | Lưu ở đâu |
+|---|---|
+| Parking Lot Type | master `parking-lot-type` (thêm `modelPrefix`: RES, COM, OFF, HOS, EDU, IND, PUB, AIR, HOT, EVT, HUB, LOG, MIX, OTH; nhóm xe mặc định) |
+| Lane Type (1IN+1OUT, 2IN+2OUT, 2IN+1OUT, 1IN+2OUT, Custom…) | master `lane-mode` (thêm LM008 2/1, LM009 1/2, `codeSuffix`) |
+| Parking Operation Model | master mới `operation-model` (cùng bảng `platform_master_records`): OM-MANUAL, OM-TICKET, OM-RFID, OM-ANPR, OM-HYBRID, OM-QR, OM-FREEFLOW, OM-MULTI, mỗi cái có phương thức ra vào, quy trình vào/ra/ngoại lệ và **Device Template** |
+| Parking Model | master `parking-model` (thêm `operationModelId`, `generatedFrom`), có version, duyệt, phát hành như trước |
+| Device slot của bãi | `parking_lot_device_requirements` (slot, chưa phải thiết bị thật) |
+| Version model của bãi | `parking_lot_models.snapshot` |
+
+Thêm loại thiết bị DT-GATEWAY (Device Gateway) và hồ sơ cấu hình DP-RFID-TCP, DP-QR-HTTP, DP-TICKET-TCP, DP-GATEWAY-MQTT.
+
+**Màn hình.**
+- 5.1 · Parking Operation Model: danh mục mô hình vận hành, sửa được quy trình và mẫu thiết bị.
+- 5.1 · Parking Model List: nhóm theo loại bãi (chip mỗi loại kèm số model), lọc theo mô hình vận hành và Lane Type.
+- Tạo Parking Model: khung **Sinh Parking Model** (3 ô chọn) → điền sẵn code, tên, mọi tab và hiện cây xem trước (Cổng vào/ra → làn → slot thiết bị; Local Core; Device Gateway; quy trình). Tab Review hiện lại cây theo cấu hình đang sửa.
+- Tạo bãi (Triển khai bước 2 và Parking Lot Management): Đối tác, Site → **Parking Lot Type** → chỉ các model của loại đó → **Mã bãi** + tên → cây cổng/làn/slot → Tạo.
+
+**Model mẫu (17, đã phát hành, sửa hoặc ngừng phát hành được).** Residential: Manual, RFID, ANPR, Hybrid · Commercial: Ticket, QR, ANPR, Hybrid (2/2) · Office: RFID, ANPR, Hybrid (2/1) · Hospital: Ticket, QR, ANPR (2/2) · Industrial: RFID, ANPR, Hybrid (1/2).
+
+**Quy tắc.**
+- Làn free-flow (Lane Type LM007 hoặc OM-FREEFLOW) tự bỏ barie, vòng từ, controller.
+- Mô hình triển khai đề xuất theo số làn: tối đa 2 làn một máy; tối đa 8 làn Site Core + Edge; trên 8 làn dự phòng (HA).
+- Mã bãi: chữ, số, gạch ngang, 3–40 ký tự, không trùng; lưu vào mã bãi (`site_code`), khi duyệt giữ nguyên mã này.
+- Tạo bãi theo model chạy **một transaction**: bãi, mã, làn, slot thiết bị, gắn Site. Lỗi ở bất kỳ bước nào thì không tạo gì.
+- **Version:** bãi giữ version model đã áp dụng. Sửa và phát hành lại model không đổi bãi cũ; đổi số làn của bãi sinh slot theo version đã áp dụng. Chỉ khi bấm “Sinh lại theo model” (bước 4) bãi mới chuyển sang version mới.
+- Chỉ Super Admin gọi được API sinh và xem trước (`POST /api/platform-admin/site-deployment/model-draft`, `/model-preview`); mọi thay đổi master data có lịch sử version như cũ, tạo bãi ghi nhật ký `site_deployment.model_applied`.
+
+**Kiểm thử.** Unit test bộ sinh (`parking-model-generator.test.mjs`, trong `test:security`: 47/47). Kịch bản API 35/35 (seed, sinh, trùng mã, free-flow, xem trước, tạo bãi một transaction, rollback, giữ version). Kiểm tra giao diện bằng trình duyệt.

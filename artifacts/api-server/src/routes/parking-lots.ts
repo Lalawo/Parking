@@ -10,7 +10,8 @@ import { resolveOperatingStatus } from "../lib/operating-hours";
 import { ensureLotLanes, lotSiteCode } from "../lib/lot-lanes";
 import { SITE_CONFIGURATION_CATALOG, CONFIG_VEHICLES, CONFIG_VEHICLE_LABEL, type ConfigVehicle } from "../lib/site-configuration-catalog";
 import { lanesFitModel, loadParkingModels } from "../lib/parking-models";
-import { applyBuiltInModel, applyParkingModel, linkLotToSite, syncLotDeployment, detachSiteOfOtherPartner } from "../lib/parking-lot-deployment";
+import { applyBuiltInModel, applyParkingModel, DeploymentError, linkLotToSite, syncLotDeployment, detachSiteOfOtherPartner } from "../lib/parking-lot-deployment";
+import { ensurePlatformMasterSeed } from "../lib/platform-master-seed";
 import { z } from "zod";
 
 const router = Router();
@@ -396,6 +397,14 @@ async function partnerExists(partnerId: number) {
   return Boolean(partner);
 }
 
+/** Parking Lot Code chosen at creation: letters, digits and dashes, 3–40, upper case. Absent → null, malformed → false. */
+export function parkingLotCodeOf(value: unknown): string | null | false {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") return false;
+  const code = value.trim().toUpperCase();
+  return /^[A-Z0-9][A-Z0-9-]{2,39}$/.test(code) ? code : false;
+}
+
 /**
  * After a lot is created: Super Admin may name the published Parking Model ({ parkingModelRecordId }) and Site
  * ({ siteId }) it is built for; otherwise the master record of its built-in mode is applied. This creates the
@@ -507,19 +516,39 @@ router.post("/", async (req, res): Promise<void> => {
       res.status(403).json({ error: "Đối tác chỉ được đăng ký bãi cho chính tổ chức của mình." });
       return;
     }
+    // Super Admin building a lot from a Parking Model: the lot, its code, lanes, device slots and Site link are created
+    // in one transaction, so a failure leaves nothing half made.
+    const superAdmin = req.auth?.role === "super_admin";
+    const modelRecordId = superAdmin ? Number(req.body?.parkingModelRecordId) : NaN;
+    const fromModel = Number.isSafeInteger(modelRecordId) && modelRecordId > 0;
+    const siteId = superAdmin ? Number(req.body?.siteId) : NaN;
+    const lotCode = superAdmin ? parkingLotCodeOf(req.body?.parkingLotCode) : null;
+    if (lotCode === false) {
+      res.status(400).json({ error: "Mã bãi chỉ gồm chữ, số và dấu gạch ngang, 3–40 ký tự." });
+      return;
+    }
+    if (lotCode) {
+      const [taken] = await db.select({ id: parkingLotsTable.id }).from(parkingLotsTable).where(eq(parkingLotsTable.siteCode, lotCode)).limit(1);
+      if (taken) {
+        res.status(409).json({ error: `Mã bãi ${lotCode} đã được dùng.` });
+        return;
+      }
+    }
+    if (fromModel) await ensurePlatformMasterSeed();
     const { initialDevices = [], ...lotInput } = parsed.data;
     const serialNumbers = initialDevices.map((device) => device.serialNumber.trim().toLowerCase());
     if (new Set(serialNumbers).size !== serialNumbers.length) {
       res.status(400).json({ error: "Số serial của thiết bị không được trùng nhau." });
       return;
     }
-    const lot = await db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       const [createdLot] = await tx.insert(parkingLotsTable).values({
         ...lotInput,
         status: "pending" as any,
         latitude: lotInput.latitude?.toString(),
         longitude: lotInput.longitude?.toString(),
         googleMapsUrl: lotInput.googleMapsUrl ?? null,
+        ...(lotCode ? { siteCode: lotCode } : {}),
       }).returning();
       if (initialDevices.length) {
         await tx.insert(devicesTable).values(initialDevices.map((device, index) => ({
@@ -541,21 +570,35 @@ router.post("/", async (req, res): Promise<void> => {
         })));
       }
       await ensureLotLanes(tx, createdLot.id);
-      return createdLot;
+      if (!fromModel) return { lot: createdLot, deployment: null };
+      const actor = req.auth?.userId ?? null;
+      const applied = await applyParkingModel({
+        lotId: createdLot.id, modelRecordId, entryLanes: req.body?.entryLaneCount, exitLanes: req.body?.exitLaneCount, actorUserId: actor, tx,
+      });
+      const site = Number.isSafeInteger(siteId) && siteId > 0 ? await linkLotToSite(createdLot.id, siteId, actor, tx) : undefined;
+      return { lot: createdLot, deployment: {
+        result: { model: applied, ...(site ? { site } : {}) },
+        lotChanges: { parkingMode: applied.parkingMode, entryLaneCount: applied.entryLanes, exitLaneCount: applied.exitLanes, deploymentMode: applied.deploymentMode },
+      } };
     });
+    const lot = created.lot;
     res.locals.grantLotScope?.(lot.id);
-    const deployment = await deployNewLot(req, lot.id, lot.parkingMode);
+    const deployment = created.deployment ?? await deployNewLot(req, lot.id, lot.parkingMode);
     const [partner] = await db.select().from(partnersTable).where(eq(partnersTable.id, lot.partnerId));
     await enqueueWebhookEvent("parking_lot.created", { parkingLotId: lot.id, partnerId: lot.partnerId, status: lot.status }, `parking_lot.created:${lot.id}`)
       .catch((error) => req.log.error({ error, eventType: "parking_lot.created" }, "could not enqueue webhook event"));
     res.status(201).json({ ...lot, ...deployment.lotChanges, deployment: deployment.result, partnerName: partner?.companyName ?? "", vehiclesInside: 0, occupancyRate: 0, revenueToday: 0, latitude: lot.latitude ? Number(lot.latitude) : null, longitude: lot.longitude ? Number(lot.longitude) : null });
   } catch (err) {
+    if (err instanceof DeploymentError) {
+      res.status(err.status).json({ error: err.message, details: err.details });
+      return;
+    }
     if (getDatabaseErrorCode(err) === "23503") {
       res.status(400).json({ error: "Đối tác được chọn không tồn tại." });
       return;
     }
     if (getDatabaseErrorCode(err) === "23505") {
-      res.status(409).json({ error: "Serial thiết bị đã được đăng ký trong ParkOS." });
+      res.status(409).json({ error: req.body?.parkingLotCode ? "Mã bãi hoặc serial thiết bị đã được dùng." : "Serial thiết bị đã được đăng ký trong ParkOS." });
       return;
     }
     req.log.error({ err }, "createParkingLot error");

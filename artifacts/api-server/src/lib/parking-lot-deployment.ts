@@ -9,8 +9,9 @@ import { ensureLotLanes } from "./lot-lanes";
 import { logger } from "./logger";
 import { ensurePlatformMasterSeed } from "./platform-master-seed";
 import {
-  carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor, type CatalogEntry,
+  carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor, structurePreview, type CatalogEntry,
 } from "./parking-lot-deployment-rules";
+import { generateParkingModel, type CatalogRecord } from "./parking-model-generator";
 import { lanesFitModel } from "./parking-model-rules";
 
 type MasterRecord = typeof platformMasterRecordsTable.$inferSelect;
@@ -41,7 +42,7 @@ async function modelReferences(ex: Executor, model: MasterRecord) {
   const a = attrs(model);
   const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
   const ids = [
-    Number(a.parkingLotTypeId), Number(a.laneModeId), ...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
+    Number(a.parkingLotTypeId), Number(a.laneModeId), Number(a.operationModelId), ...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
     ...rows.map((row) => Number(row.deviceTypeId)), ...rows.map((row) => Number(row.profileId)),
     ...capacityRows(a).map((row) => Number(row.vehicleGroupId ?? row.vehicleTypeId)),
   ].filter((id) => Number.isSafeInteger(id) && id > 0);
@@ -81,7 +82,8 @@ function capacityOf(a: Record<string, unknown>, refs: Map<number, MasterRecord>)
 
 export type ModelSummary = {
   recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
-  parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleGroups: string[]; accessMethods: string[];
+  parkingLotTypeId: number | null; parkingLotType: string | null; parkingLotTypeCode: string | null;
+  operationModelId: number | null; operationModel: string | null; operationModelCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleGroups: string[]; accessMethods: string[];
   entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string; deploymentMode: string | null;
   feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
   capacity: number; carCapacity: number; motorbikeCapacity: number;
@@ -97,7 +99,10 @@ function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelS
   return {
     recordId: model.id, code: model.code, name: model.name, version: model.version,
     description: textOf(a.description), summary: textOf(a.summary),
+    parkingLotTypeId: refs.get(Number(a.parkingLotTypeId))?.id ?? null,
     parkingLotType: name(a.parkingLotTypeId), parkingLotTypeCode: refs.get(Number(a.parkingLotTypeId))?.code ?? null,
+    operationModelId: refs.get(Number(a.operationModelId))?.id ?? null,
+    operationModel: name(a.operationModelId), operationModelCode: refs.get(Number(a.operationModelId))?.code ?? null,
     laneMode: laneMode?.name ?? null, laneLayout: textOf(a.laneDirection) ?? textOf(attrs(laneMode).layout),
     vehicleGroups: [...new Set([...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds)].map((id) => groupOf(id, refs)?.name).filter((value): value is string => Boolean(value)))],
     accessMethods: idList(a.accessMethodIds).map((id) => name(id)).filter((value): value is string => Boolean(value)),
@@ -124,11 +129,112 @@ export async function publishedModelCatalog(): Promise<ModelSummary[]> {
   return summaries;
 }
 
+type AppliedRow = typeof parkingLotModelsTable.$inferSelect;
+
+/** The model version a lot applied, as a record: the snapshot taken when it was applied, not the model as edited since. */
+function appliedRecord(applied: AppliedRow, live: MasterRecord | null): MasterRecord {
+  const snapshot = (applied.snapshot ?? {}) as { attributes?: Record<string, unknown> };
+  return {
+    id: applied.modelRecordId ?? live?.id ?? 0, moduleKey: "parking-model", status: live?.status ?? "published",
+    createdBy: live?.createdBy ?? null, updatedBy: live?.updatedBy ?? null, archivedAt: live?.archivedAt ?? null,
+    createdAt: live?.createdAt ?? applied.appliedAt, updatedAt: live?.updatedAt ?? applied.appliedAt,
+    code: applied.modelCode, name: applied.modelName, version: applied.modelVersion,
+    attributes: snapshot.attributes && typeof snapshot.attributes === "object" ? snapshot.attributes : live?.attributes ?? {},
+  };
+}
+
+const MODULES_OF_GENERATOR = { parkingLotTypeId: "parking-lot-type", laneModeId: "lane-mode", operationModelId: "operation-model" } as const;
+
+/**
+ * What a lot built from a model gets: lanes grouped by gate with their device slots, the lot's slots (Local Core,
+ * Device Gateway), workflow, wheel groups and access methods. From a saved model ({ modelRecordId }, its live version)
+ * or from attributes being edited ({ attributes }); flexible lane modes take { entryLanes, exitLanes }.
+ */
+export async function modelPreview(input: { modelRecordId?: unknown; attributes?: unknown; entryLanes?: unknown; exitLanes?: unknown }) {
+  await ensurePlatformMasterSeed();
+  let record: MasterRecord;
+  const modelRecordId = Number(input.modelRecordId);
+  if (Number.isSafeInteger(modelRecordId) && modelRecordId > 0) {
+    const [found] = await db.select().from(platformMasterRecordsTable).where(and(
+      eq(platformMasterRecordsTable.id, modelRecordId), eq(platformMasterRecordsTable.moduleKey, "parking-model"),
+    )).limit(1);
+    if (!found) throw new DeploymentError(404, "Không tìm thấy Parking Model.");
+    record = found;
+  } else if (input.attributes && typeof input.attributes === "object" && !Array.isArray(input.attributes)) {
+    const now = new Date();
+    record = {
+      id: 0, moduleKey: "parking-model", code: "PREVIEW", name: "Preview", status: "draft", version: 0, createdBy: null, updatedBy: null,
+      archivedAt: null, createdAt: now, updatedAt: now, attributes: input.attributes as Record<string, unknown>,
+    };
+  } else {
+    throw new DeploymentError(400, "Chọn Parking Model hoặc gửi cấu hình cần xem trước.");
+  }
+  return previewOf(db, record, { entry: input.entryLanes, exit: input.exitLanes });
+}
+
+async function previewOf(ex: Executor, model: MasterRecord, requested: { entry?: unknown; exit?: unknown }) {
+  const refs = await modelReferences(ex, model);
+  const a = attrs(model);
+  const laneMode = refs.get(Number(a.laneModeId)) ?? null;
+  const lanes = laneCountsFor(a, laneMode ? attrs(laneMode) : null, requested, null);
+  const catalog = (module: string) => new Map<number, CatalogEntry>([...refs.values()].filter((row) => row.moduleKey === module)
+    .map((row) => [row.id, { id: row.id, code: row.code, name: row.name, category: textOf(attrs(row).category) }]));
+  const laneRefs = lanesOf(0, lanes.entry, lanes.exit);
+  const lines = expandDeviceRequirements(a.deviceRequirements, laneRefs, catalog("device-type"), catalog("device-profile"), null);
+  const summary = summarize(model, refs);
+  return {
+    entryLanes: lanes.entry, exitLanes: lanes.exit, flexibleLanes: lanes.flexible, parkingMode: parkingModeFor(model.code, lanes.entry, lanes.exit),
+    parkingLotType: summary.parkingLotType, laneMode: summary.laneMode, operationModel: summary.operationModel,
+    vehicleGroups: summary.vehicleGroups, accessMethods: summary.accessMethods, deploymentMode: summary.deploymentMode,
+    accessControlMode: summary.accessControlMode, barrierRequirement: summary.barrierRequirement,
+    workflow: { entry: textOf(a.entryFlow), exit: textOf(a.exitFlow), exception: textOf(a.exceptionFlow) },
+    structure: structurePreview(lines, laneRefs),
+  };
+}
+
+/**
+ * Generator of 5.1 Parking Model: Parking Lot Type + Lane Type (lane mode) + Operation Model → a proposed code, name
+ * and every attribute of the model, with its preview. Nothing is saved; Super Admin edits and saves it as a draft.
+ */
+export async function generateModelDraft(input: Record<string, unknown>) {
+  await ensurePlatformMasterSeed();
+  const picked: Partial<Record<keyof typeof MODULES_OF_GENERATOR, MasterRecord>> = {};
+  for (const [key, module] of Object.entries(MODULES_OF_GENERATOR) as Array<[keyof typeof MODULES_OF_GENERATOR, string]>) {
+    const id = Number(input[key]);
+    const [record] = Number.isSafeInteger(id) && id > 0 ? await db.select().from(platformMasterRecordsTable).where(and(
+      eq(platformMasterRecordsTable.id, id), eq(platformMasterRecordsTable.moduleKey, module), isNull(platformMasterRecordsTable.archivedAt),
+    )).limit(1) : [];
+    if (!record) throw new DeploymentError(400, key === "parkingLotTypeId" ? "Chọn Parking Lot Type." : key === "laneModeId" ? "Chọn Lane Type." : "Chọn Parking Operation Model.");
+    if (record.status === "inactive") throw new DeploymentError(409, `${record.code} đang ngừng dùng.`);
+    picked[key] = record;
+  }
+  return draftFrom(db, picked.parkingLotTypeId!, picked.laneModeId!, picked.operationModelId!);
+}
+
+const asCatalog = (record: MasterRecord): CatalogRecord => ({ id: record.id, code: record.code, name: record.name, attributes: attrs(record) });
+
+async function draftFrom(ex: Executor, lotType: MasterRecord, laneMode: MasterRecord, operationModel: MasterRecord) {
+  const template = Array.isArray(attrs(operationModel).deviceTemplate) ? attrs(operationModel).deviceTemplate as Array<Record<string, unknown>> : [];
+  const types = await recordsByIds(ex, template.map((row) => Number(row?.deviceTypeId)).filter((id) => id > 0));
+  const deviceCategories = new Map([...types.values()].map((row) => [row.id, textOf(attrs(row).category)] as const));
+  const taken = await ex.select({ code: platformMasterRecordsTable.code }).from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.moduleKey, "parking-model"));
+  const draft = generateParkingModel({ lotType: asCatalog(lotType), laneMode: asCatalog(laneMode), operationModel: asCatalog(operationModel), deviceCategories },
+    taken.map((row) => row.code));
+  const now = new Date();
+  const preview = await previewOf(ex, {
+    id: 0, moduleKey: "parking-model", code: draft.code, name: draft.name, status: "draft", version: 0, createdBy: null, updatedBy: null,
+    archivedAt: null, createdAt: now, updatedAt: now, attributes: draft.attributes,
+  }, {});
+  return { ...draft, preview };
+}
+
 async function writeLog(ex: Executor, actorUserId: number | null, action: string, lotId: number, details: Record<string, unknown>) {
   await ex.insert(systemLogsTable).values({
     userId: actorUserId, action, module: "platform_admin", entityType: "parking_lot", entityId: lotId, details: JSON.stringify(details), level: "info",
   });
 }
+
+const inTransaction = <T>(tx: Tx | undefined, work: (tx: Tx) => Promise<T>) => tx ? work(tx) : db.transaction(work);
 
 export class DeploymentError extends Error {
   constructor(public status: number, message: string, public details?: unknown) { super(message); }
@@ -163,6 +269,8 @@ async function regenerate(tx: Tx, lotId: number, model: MasterRecord, entry: num
 
 export type ApplyInput = {
   lotId: number; modelRecordId: number; entryLanes?: unknown; exitLanes?: unknown; actorUserId: number | null;
+  /** Run inside this transaction (lot creation) instead of a new one. */
+  tx?: Tx;
   /** Accounts assigned to lanes that would disappear; the change is refused while there are any. */
   laneImpact?: (lotId: number, entry: number, exit: number, tx: Tx) => Promise<unknown[]>;
 };
@@ -173,7 +281,7 @@ export type ApplyInput = {
  */
 export async function applyParkingModel(input: ApplyInput) {
   await ensurePlatformMasterSeed();
-  return db.transaction(async (tx) => {
+  return inTransaction(input.tx, async (tx) => {
     const [lot] = await tx.select().from(parkingLotsTable).where(eq(parkingLotsTable.id, input.lotId)).limit(1);
     if (!lot) throw new DeploymentError(404, "Không tìm thấy bãi xe.");
     const [model] = await tx.select().from(platformMasterRecordsTable).where(and(
@@ -234,8 +342,8 @@ async function siteOfLot(ex: Executor, lotId: number) {
   return { assignment, site: site ?? null };
 }
 
-export async function linkLotToSite(lotId: number, siteId: number, actorUserId: number | null) {
-  return db.transaction(async (tx) => {
+export async function linkLotToSite(lotId: number, siteId: number, actorUserId: number | null, outer?: Tx) {
+  return inTransaction(outer, async (tx) => {
     const [lot] = await tx.select({ id: parkingLotsTable.id, name: parkingLotsTable.name, partnerId: parkingLotsTable.partnerId }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
     if (!lot) throw new DeploymentError(404, "Không tìm thấy bãi xe.");
     const [site] = await tx.select().from(platformMasterRecordsTable).where(and(eq(platformMasterRecordsTable.id, siteId), eq(platformMasterRecordsTable.moduleKey, "site"), isNull(platformMasterRecordsTable.archivedAt))).limit(1);
@@ -280,7 +388,9 @@ export async function loadDeployment(lotId: number) {
   const [applied] = await db.select().from(parkingLotModelsTable).where(eq(parkingLotModelsTable.lotId, lotId)).limit(1);
   const [liveModel] = applied?.modelRecordId
     ? await db.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.id, applied.modelRecordId)).limit(1) : [];
-  const modelSummary = liveModel ? summarize(liveModel, await modelReferences(db, liveModel)) : null;
+  // What the lot runs is the version it applied: later edits of the model reach it only through "Sinh lại theo model".
+  const appliedModel = applied ? appliedRecord(applied, liveModel ?? null) : null;
+  const modelSummary = appliedModel ? summarize(appliedModel, await modelReferences(db, appliedModel)) : null;
   const gates = await db.select({
     id: parkingGatesTable.id, name: parkingGatesTable.name, laneKey: parkingGatesTable.laneKey, gateType: parkingGatesTable.gateType,
     status: parkingGatesTable.status, deviceId: parkingGatesTable.deviceId,
@@ -435,11 +545,12 @@ export async function syncLotDeployment(lotId: number, previous: { parkingMode: 
       await applyBuiltInModel(lotId, lot.parkingMode, actorUserId);
       return;
     }
-    const [model] = applied.modelRecordId ? await db.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.id, applied.modelRecordId)).limit(1) : [];
-    if (!model) return;
+    const [live] = applied.modelRecordId ? await db.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.id, applied.modelRecordId)).limit(1) : [];
+    // A lane change keeps the model version the lot applied; it does not pick up later edits of the model.
+    const model = appliedRecord(applied, live ?? null);
     await db.transaction(async (tx) => {
       const result = await regenerate(tx, lotId, model, lot.entry, lot.exit);
-      await writeLog(tx, actorUserId, "site_deployment.requirements_refreshed", lotId, { model: model.code, entryLanes: lot.entry, exitLanes: lot.exit, ...result });
+      await writeLog(tx, actorUserId, "site_deployment.requirements_refreshed", lotId, { model: model.code, version: model.version, entryLanes: lot.entry, exitLanes: lot.exit, ...result });
     });
   } catch (error) {
     logger.warn({ error, lotId }, "device requirements could not be refreshed after a lane change");

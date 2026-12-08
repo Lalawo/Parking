@@ -4,17 +4,20 @@ import { ExternalLink, MapPin, Plus } from "lucide-react";
 import { Button, Feedback, Field, Hint, Modal, SelectInput, TextInput, api, useAction, useLoad } from "@/pages/cards/shared";
 import { PROVINCES } from "@/lib/provinces";
 import { coordinatesFromGoogleMapsUrl, googleMapsSearchUrl, googleMapsUrlFor, isGoogleMapsUrl } from "@/lib/google-maps";
+import { DEPLOYMENT_API, ModelStructurePreview, useModelPreview } from "./model-structure";
 
 /**
- * Creating a parking lot: pick the Partner, then one of its Sites, then a published Parking Model. Lanes, deployment
- * mode and the device list come from the model (part B and C), so the form asks nothing about devices. Shared by
- * Parking Lot Management (button “Thêm bãi”) and step 2 of Site & Parking Lot Deployment.
+ * Creating a parking lot: pick the Partner and one of its Sites, then the Parking Lot Type and one of its published
+ * Parking Models, then the Parking Lot Code and name. Gates, lanes, deployment mode and device slots come from the
+ * model and are previewed as a tree; the server creates everything in one transaction. Shared by Parking Lot
+ * Management (button “Thêm bãi”) and step 2 of Site & Parking Lot Deployment.
  */
-export const DEPLOYMENT_API = "/platform-admin/site-deployment";
+export { DEPLOYMENT_API };
 
 export type ModelSummary = {
   recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
-  parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null;
+  parkingLotTypeId: number | null; parkingLotType: string | null; parkingLotTypeCode: string | null;
+  operationModelId: number | null; operationModel: string | null; operationModelCode: string | null; laneMode: string | null; laneLayout: string | null;
   vehicleGroups: string[]; accessMethods: string[]; entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string;
   deploymentMode: string | null; feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
   capacity: number; carCapacity: number; motorbikeCapacity: number;
@@ -62,6 +65,16 @@ function Section({ number, title, children, hint }: { number: number; title: str
   </section>;
 }
 
+/** The chosen model as a tree of gates, lanes and device slots (server preview), the short summary until it loads. */
+export function ModelTreePreview({ model, entry, exit }: { model: ModelSummary; entry: number; exit: number }) {
+  const { data, error } = useModelPreview({ modelRecordId: model.recordId, entryLanes: entry, exitLanes: exit });
+  if (data) return <ModelStructurePreview preview={data} title={`Bãi sẽ được tạo với: ${model.name}`} />;
+  return <>
+    <ModelPreview model={model} entry={entry} exit={exit} />
+    {error && <p className="text-xs text-destructive">{error}</p>}
+  </>;
+}
+
 /** What the chosen model sets up: lanes, access, and the devices to install. */
 export function ModelPreview({ model, entry, exit }: { model: ModelSummary; entry: number; exit: number }) {
   const devices = modelDeviceCounts(model, entry, exit);
@@ -98,8 +111,9 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
   const [partnerId, setPartnerId] = useState<number | null>(initialPartnerId);
   const [siteId, setSiteId] = useState<number | null>(initialSiteId);
   const [modelId, setModelId] = useState<number | null>(null);
+  const [lotTypeId, setLotTypeId] = useState<number | null>(null);
   const [creatingSite, setCreatingSite] = useState(false);
-  const [form, setForm] = useState({ name: "", address: "", openingHour: "06:00", closingHour: "22:00", carCapacity: "", motorbikeCapacity: "", paymentMode: "cash_qr", entry: "1", exit: "1", googleMapsUrl: "" });
+  const [form, setForm] = useState({ code: "", name: "", address: "", openingHour: "06:00", closingHour: "22:00", carCapacity: "", motorbikeCapacity: "", paymentMode: "cash_qr", entry: "1", exit: "1", googleMapsUrl: "" });
   const action = useAction();
 
   // A Site given without its partner (e.g. from step 1) brings its partner along.
@@ -111,12 +125,25 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
   useEffect(() => {
     if (modelId || !models.data?.length) return;
     const preferred = models.data.find((model) => model.code === initialModelCode) ?? null;
-    if (preferred) setModelId(preferred.recordId);
+    if (preferred) { setModelId(preferred.recordId); setLotTypeId(preferred.parkingLotTypeId); }
   }, [models.data, initialModelCode, modelId]);
 
   const partnerSites = useMemo(() => sitesOfPartner(sites.data, partnerId), [sites.data, partnerId]);
   const site = partnerSites.find((record) => record.id === siteId) ?? null;
-  const model = (models.data ?? []).find((item) => item.recordId === modelId) ?? null;
+  // Parking Lot Types that have published models; each shows only its own models.
+  const lotTypes = useMemo(() => {
+    const seen = new Map<number, { id: number; label: string; count: number }>();
+    for (const item of models.data ?? []) {
+      if (!item.parkingLotTypeId) continue;
+      const entry = seen.get(item.parkingLotTypeId) ?? { id: item.parkingLotTypeId, label: `${item.parkingLotTypeCode ?? ""} · ${item.parkingLotType ?? ""}`, count: 0 };
+      entry.count += 1;
+      seen.set(item.parkingLotTypeId, entry);
+    }
+    return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label, "vi", { numeric: true }));
+  }, [models.data]);
+  const typeModels = (models.data ?? []).filter((item) => lotTypeId === -1 ? !item.parkingLotTypeId : item.parkingLotTypeId === lotTypeId);
+  const hasUntyped = (models.data ?? []).some((item) => !item.parkingLotTypeId);
+  const model = typeModels.find((item) => item.recordId === modelId) ?? null;
   const entry = model?.flexibleLanes ? Math.min(16, Math.max(1, Number(form.entry) || 1)) : model?.entryLanes ?? 1;
   const exit = model?.flexibleLanes ? Math.min(16, Math.max(1, Number(form.exit) || 1)) : model?.exitLanes ?? 1;
   const set = (key: keyof typeof form) => (value: string) => setForm((previous) => ({ ...previous, [key]: value }));
@@ -136,7 +163,9 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
 
   const province = site ? String(site.attributes.province ?? "") : "";
   const capacity = (Number(form.carCapacity) || 0) + (Number(form.motorbikeCapacity) || 0);
-  const missing = [!partnerId && "Đối tác", !site && "Site", !model && "Parking Model", !form.name.trim() && "Tên bãi", !form.address.trim() && "Địa chỉ",
+  const lotCode = form.code.trim().toUpperCase();
+  const lotCodeValid = /^[A-Z0-9][A-Z0-9-]{2,39}$/.test(lotCode);
+  const missing = [!partnerId && "Đối tác", !site && "Site", !lotTypeId && "Parking Lot Type", !model && "Parking Model", !lotCodeValid && "Mã bãi hợp lệ", !form.name.trim() && "Tên bãi", !form.address.trim() && "Địa chỉ",
     !(capacity > 0) && "Sức chứa", !isGoogleMapsUrl(form.googleMapsUrl) && "Link Google Maps hợp lệ"].filter(Boolean) as string[];
   const mapLink = form.googleMapsUrl.trim();
   const coordinates = coordinatesFromGoogleMapsUrl(mapLink);
@@ -148,7 +177,7 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
       capacity, carCapacity: Number(form.carCapacity) || 0, motorbikeCapacity: Number(form.motorbikeCapacity) || 0,
       siteType: PLT_SITE_TYPES[model.parkingLotTypeCode ?? ""] ?? "other", parkingMode: model.parkingMode, entryLaneCount: entry, exitLaneCount: exit,
       ...(model.deploymentMode ? { deploymentMode: model.deploymentMode } : {}), paymentMode: form.paymentMode,
-      openingHour: form.openingHour, closingHour: form.closingHour, parkingModelRecordId: model.recordId, siteId: site.id,
+      openingHour: form.openingHour, closingHour: form.closingHour, parkingModelRecordId: model.recordId, siteId: site.id, parkingLotCode: lotCode,
       ...(mapLink ? { googleMapsUrl: mapLink } : {}), ...(coordinates ?? {}),
     } });
     if (lot.deployment?.error) throw new Error(`Đã tạo bãi #${lot.id} nhưng: ${lot.deployment.error}`);
@@ -175,20 +204,32 @@ export function NewLotForm({ initialPartnerId = null, initialSiteId = null, init
       {site && <p className="text-xs text-muted-foreground">{String(site.attributes.address ?? "")}{province ? `, ${province}` : ""} · Quản lý: {String(site.attributes.managerName ?? "—")}</p>}
     </Section>
 
-    <Section number={2} title="Parking Model" hint={<>Chọn model đã phát hành. Số làn, mô hình triển khai và danh sách thiết bị lấy theo model. <Link href="/super-admin/module?page=parking-model-list" className="font-semibold text-emerald-700 hover:underline">Quản lý Parking Model <ExternalLink className="inline h-3 w-3" /></Link></>}>
-      <SelectInput testId="select-lot-model" value={modelId ?? ""} placeholder={models.loading ? "Đang tải…" : "— Chọn Parking Model —"}
-        onChange={(value) => setModelId(value ? Number(value) : null)}
-        options={(models.data ?? []).map((item) => ({ value: item.recordId, label: `${item.name} · ${item.code} v${item.version}` }))} />
+    <Section number={2} title="Loại bãi và Parking Model" hint={<>Chọn loại bãi, rồi một Parking Model đã phát hành của loại đó. Cổng, làn, mô hình triển khai và slot thiết bị lấy theo model. <Link href="/super-admin/module?page=parking-model-list" className="font-semibold text-emerald-700 hover:underline">Quản lý Parking Model <ExternalLink className="inline h-3 w-3" /></Link></>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Parking Lot Type" required>
+          <SelectInput testId="select-lot-type" value={lotTypeId ?? ""} placeholder={models.loading ? "Đang tải…" : "— Chọn loại bãi —"}
+            onChange={(value) => { setLotTypeId(value ? Number(value) : null); setModelId(null); }}
+            options={[...lotTypes.map((item) => ({ value: item.id, label: `${item.label} (${item.count} model)` })), ...(hasUntyped ? [{ value: -1, label: "Model chưa gắn loại bãi" }] : [])]} />
+        </Field>
+        <Field label="Parking Model" required>
+          <SelectInput testId="select-lot-model" value={modelId ?? ""} disabled={!lotTypeId} placeholder={lotTypeId ? "— Chọn Parking Model —" : "Chọn loại bãi trước"}
+            onChange={(value) => setModelId(value ? Number(value) : null)}
+            options={typeModels.map((item) => ({ value: item.recordId, label: `${item.name} · ${item.code} v${item.version}` }))} />
+        </Field>
+      </div>
       {model?.description && <p className="text-xs text-muted-foreground">{model.description}</p>}
       {model?.flexibleLanes && <div className="grid grid-cols-2 gap-3">
         <Field label="Số làn vào" hint="Lane Mode linh hoạt: 1–16."><TextInput data-testid="input-lot-entry" type="number" min={1} max={16} value={form.entry} onChange={(event) => set("entry")(event.target.value)} /></Field>
         <Field label="Số làn ra"><TextInput data-testid="input-lot-exit" type="number" min={1} max={16} value={form.exit} onChange={(event) => set("exit")(event.target.value)} /></Field>
       </div>}
-      {model && <ModelPreview model={model} entry={entry} exit={exit} />}
+      {model && <ModelTreePreview model={model} entry={entry} exit={exit} />}
     </Section>
 
-    <Section number={3} title="Thông tin bãi" hint="Điền sẵn từ Site và Parking Model, sửa nếu cần.">
+    <Section number={3} title="Thông tin bãi" hint="Đặt mã và tên bãi; các mục khác điền sẵn từ Site và Parking Model, sửa nếu cần.">
       <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Mã bãi (Parking Lot Code)" required hint={form.code && !lotCodeValid ? "Chỉ chữ, số và dấu gạch ngang, 3–40 ký tự." : "Không đổi sau khi tạo; dùng làm mã bãi khi duyệt."}>
+          <TextInput data-testid="input-new-lot-code" value={form.code} placeholder="VD: COM-HN-001" onChange={(event) => set("code")(event.target.value.toUpperCase())} />
+        </Field>
         <Field label="Tên bãi xe" required><TextInput data-testid="input-new-lot-name" value={form.name} onChange={(event) => set("name")(event.target.value)} /></Field>
         <Field label="Địa chỉ" required><TextInput data-testid="input-new-lot-address" value={form.address} onChange={(event) => set("address")(event.target.value)} /></Field>
         <Field label="Sức chứa ô tô"><TextInput type="number" min={0} value={form.carCapacity} onChange={(event) => set("carCapacity")(event.target.value)} data-testid="input-new-lot-car" /></Field>

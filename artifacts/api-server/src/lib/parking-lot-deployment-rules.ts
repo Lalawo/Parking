@@ -110,6 +110,39 @@ export function expandDeviceRequirements(
   return lines;
 }
 
+export type SlotPreview = { deviceTypeName: string; deviceTypeCode: string | null; deviceCategory: string | null; required: boolean; profileName: string | null };
+export type StructurePreview = {
+  gates: Array<{ direction: "entry" | "exit"; name: string; lanes: Array<{ index: number; name: string; slots: SlotPreview[] }> }>;
+  lot: SlotPreview[]; site: SlotPreview[];
+  localCore: SlotPreview[]; deviceGateway: SlotPreview[];
+  totals: { lanes: number; slots: number; required: number };
+};
+
+/**
+ * What a lot built from a model will get, as a tree: the entry gate with its lanes, the exit gate with its lanes, the
+ * device slots of each lane, and the slots of the lot (Local Core, Device Gateway…) and of the Site. Slots are the
+ * places to fill with real devices later (step 5), not devices.
+ */
+export function structurePreview(lines: RequirementLine[], lanes: LaneRef[]): StructurePreview {
+  const slot = (line: RequirementLine): SlotPreview => ({
+    deviceTypeName: line.deviceTypeName, deviceTypeCode: line.deviceTypeCode, deviceCategory: line.deviceCategory, required: line.required, profileName: line.profileName,
+  });
+  const gate = (direction: "entry" | "exit") => ({
+    direction, name: direction === "entry" ? "Cổng vào" : "Cổng ra",
+    lanes: lanes.filter((lane) => lane.direction === direction).map((lane) => ({
+      index: lane.index, name: laneName(lane.laneKey) ?? lane.laneKey, slots: lines.filter((line) => line.laneKey === lane.laneKey).map(slot),
+    })),
+  });
+  const lot = lines.filter((line) => line.scope === "lot").map(slot);
+  return {
+    gates: [gate("entry"), gate("exit")].filter((item) => item.lanes.length > 0),
+    lot, site: lines.filter((line) => line.scope === "site").map(slot),
+    localCore: lot.filter((item) => item.deviceCategory === "Edge computer"),
+    deviceGateway: lot.filter((item) => item.deviceCategory === "Gateway"),
+    totals: { lanes: lanes.length, slots: lines.length, required: lines.filter((line) => line.required).length },
+  };
+}
+
 /** Which inventory a device line is filled from: rows of `devices` of these types, and/or Device Gateways. */
 export function inventorySourceFor(category: string | null): { deviceTypes: string[]; gateways: boolean } {
   switch (category) {

@@ -40,6 +40,12 @@ export type ModuleSpec = {
   workflow?: boolean;
   /** A case worked to an outcome: Mở → Đang xử lý → Đã xử lý / Từ chối → Đóng. The server lists these modules too. */
   case?: boolean;
+  /** The list is grouped by this ref field (chips per referenced record), e.g. Parking Models by Parking Lot Type. */
+  groupBy?: string;
+  /** Ref fields offered as filters above the list. */
+  filters?: string[];
+  /** New records start from the Parking Model generator (Parking Lot Type + Lane Type + Operation Model). */
+  generator?: boolean;
 };
 
 /** A menu entry's view of a module. `preset` fixes one attribute (e.g. the pricing type of "Hourly Pricing"). */
@@ -190,8 +196,9 @@ export const LANE_TYPE: ModuleSpec = {
 };
 
 export const LANE_MODE: ModuleSpec = {
-  module: "lane-mode", noun: "chế độ làn", codeLabel: "Mã (LM…)", nameLabel: "Lane Mode",
+  module: "lane-mode", noun: "Lane Type (bố trí làn)", codeLabel: "Mã (LM…)", nameLabel: "Lane Type · 1IN+1OUT, 2IN+2OUT…",
   fields: [
+    { key: "codeSuffix", label: "Đuôi mã Parking Model", type: "text", list: true, hint: "Phần cuối mã model sinh ra, ví dụ 1IN1OUT, 2IN1OUT. Bỏ trống: lấy theo số làn." },
     { key: "description", label: "Mô tả", type: "textarea", list: true },
     { key: "entryLanes", label: "Số làn vào", type: "number", list: true, hint: "Bỏ trống khi số làn linh hoạt (chọn khi tạo bãi)." },
     { key: "exitLanes", label: "Số làn ra", type: "number", list: true },
@@ -203,7 +210,7 @@ export const LANE_MODE: ModuleSpec = {
     { key: "accessMethodIds", label: "Phương thức ra vào", type: "refs", module: "access-method" },
     { key: "attended", label: "Có nhân viên trực", type: "boolean" },
   ],
-  backrefs: [{ module: "parking-model", field: "laneModeId", title: "Parking Model dùng chế độ làn này" }],
+  backrefs: [{ module: "parking-model", field: "laneModeId", title: "Parking Model dùng Lane Type này" }],
 };
 
 const DEVICE_ROWS: FieldSpec = {
@@ -305,13 +312,15 @@ export const PARKING_LOT_TYPE: ModuleSpec = {
   module: "parking-lot-type", noun: "loại bãi", codeLabel: "Mã (PLT…)", nameLabel: "Parking Lot Type",
   fields: [
     { key: "nameVi", label: "Tên tiếng Việt", type: "text", list: true },
+    { key: "modelPrefix", label: "Tiền tố mã Parking Model", type: "text", list: true, hint: "Ví dụ COM cho Commercial: model sinh ra có mã COM-ANPR-1IN1OUT." },
     { key: "characteristics", label: "Đặc điểm", type: "text", list: true, hint: "Nhóm khách hàng, đặc thù lưu lượng." },
     { key: "structure", label: "Kết cấu", type: "select", options: ["Ngoài trời", "Trong nhà / hầm", "Nhà xe nhiều tầng", "Bãi cơ khí / tự động"] },
     { key: "defaultParkingModelId", label: "Parking Model mặc định", type: "ref", module: "parking-model" },
-    VEHICLE_GROUPS_FIELD("vehicleGroupIds", "Nhóm xe phục vụ"),
+    VEHICLE_GROUPS_FIELD("vehicleGroupIds", "Nhóm xe phục vụ", { hint: "Parking Model sinh cho loại bãi này nhận sẵn các nhóm xe này." }),
     { key: "requiresLanes", label: "Có làn vào/ra kiểm soát", type: "boolean" },
     { key: "description", label: "Mô tả", type: "textarea" },
   ],
+  backrefs: [{ module: "parking-model", field: "parkingLotTypeId", title: "Parking Model của loại bãi" }],
 };
 
 export const PARKING_AREA_TYPE: ModuleSpec = {
@@ -357,17 +366,46 @@ export const DEVICE_PROFILE: ModuleSpec = {
   ],
 };
 
+const DEVICE_RULE_COLUMNS: FieldSpec[] = [
+  { key: "deviceTypeId", label: "Loại thiết bị", type: "ref", module: "device-type", required: true },
+  { key: "mandatory", label: "Bắt buộc", type: "boolean" },
+  { key: "quantityRule", label: "Quy tắc số lượng", type: "select", options: ["Mỗi làn", "Mỗi làn vào", "Mỗi làn ra", "Mỗi bãi", "Mỗi Site", "Cố định"], required: true },
+  { key: "quantity", label: "Số lượng", type: "number", required: true },
+  { key: "scope", label: "Phạm vi gán", type: "select", options: ["Lane", "Parking Lot", "Site"] },
+  { key: "profileId", label: "Hồ sơ cấu hình mặc định", type: "ref", module: "device-profile" },
+];
+
+/**
+ * Parking Operation Model: how vehicles are checked at the lanes (Manual, Ticket, RFID, ANPR, ANPR + RFID, QR,
+ * Free-flow, Multi-Mode), with its workflow and device template. The Parking Model generator combines it with a
+ * Parking Lot Type and a Lane Type.
+ */
+export const OPERATION_MODEL: ModuleSpec = {
+  module: "operation-model", noun: "mô hình vận hành", codeLabel: "Mã (OM-…)", nameLabel: "Parking Operation Model",
+  fields: [
+    { key: "shortCode", label: "Mã ngắn trong mã Parking Model", type: "text", required: true, list: true, hint: "Ví dụ ANPR: model sinh ra có mã COM-ANPR-1IN1OUT." },
+    { key: "description", label: "Mô tả", type: "textarea", list: true },
+    { key: "suitableFor", label: "Phù hợp cho", type: "textarea" },
+    { key: "accessMethodIds", label: "Phương thức ra vào", type: "refs", module: "access-method", list: true },
+    { key: "accessControlMode", label: "Access Control Mode", type: "select", options: ACCESS_CONTROL_MODES },
+    { key: "barrierRequirement", label: "Barrier Control Requirement", type: "select", options: ["Bắt buộc mỗi làn", "Chỉ làn vào", "Chỉ làn ra", "Không dùng barie (free-flow)"] },
+    { key: "accessValidation", label: "Cách kiểm tra quyền", type: "select", options: ["Không kiểm tra", "Theo quyền gửi xe (entitlement)", "Danh sách biển số", "Thẻ + biển số", "Mã vé / QR một lần"] },
+    { key: "feeModel", label: "Fee Model mặc định", type: "select", options: ["Theo giờ", "Theo lượt", "Theo ngày", "Vé tháng", "Hỗn hợp", "Miễn phí"] },
+    { key: "paymentFlow", label: "Thanh toán", type: "select", options: ["Trả khi ra", "Trả trước", "Trả sau theo tháng", "Miễn phí"] },
+    { key: "entryFlow", label: "Entry Workflow · Quy trình vào", type: "textarea" },
+    { key: "exitFlow", label: "Exit Workflow · Quy trình ra", type: "textarea" },
+    { key: "exceptionFlow", label: "Xử lý ngoại lệ", type: "textarea" },
+    { key: "deviceTemplate", label: "Device Template · thiết bị theo làn và theo bãi", type: "rows", columns: DEVICE_RULE_COLUMNS,
+      hint: "Parking Model sinh ra nhận nguyên danh sách này; làn free-flow tự bỏ barie, vòng từ, controller." },
+    { key: "compatibilityProtocols", label: "Giao thức thiết bị", type: "multiselect", options: PROTOCOLS },
+  ],
+  backrefs: [{ module: "parking-model", field: "operationModelId", title: "Parking Model dùng mô hình vận hành này" }],
+};
+
 const PARKING_MODEL_DEVICE_ROWS: FieldSpec = {
   key: "deviceRequirements", label: "Required / Optional Device Types · Device Quantity Rules", type: "rows", tab: "devices",
   hint: "Mỗi dòng một loại thiết bị (danh mục Device Type). Khi tạo bãi, hệ thống nhân số lượng theo quy tắc và số làn để sinh danh sách thiết bị cần lắp.",
-  columns: [
-    { key: "deviceTypeId", label: "Loại thiết bị", type: "ref", module: "device-type", required: true },
-    { key: "mandatory", label: "Bắt buộc", type: "boolean" },
-    { key: "quantityRule", label: "Quy tắc số lượng", type: "select", options: ["Mỗi làn", "Mỗi làn vào", "Mỗi làn ra", "Mỗi bãi", "Mỗi Site", "Cố định"], required: true },
-    { key: "quantity", label: "Số lượng", type: "number", required: true },
-    { key: "scope", label: "Phạm vi gán", type: "select", options: ["Lane", "Parking Lot", "Site"] },
-    { key: "profileId", label: "Hồ sơ cấu hình mặc định", type: "ref", module: "device-profile" },
-  ],
+  columns: DEVICE_RULE_COLUMNS,
 };
 
 /**
@@ -377,6 +415,7 @@ const PARKING_MODEL_DEVICE_ROWS: FieldSpec = {
  */
 export const PARKING_MODEL: ModuleSpec = {
   module: "parking-model", noun: "Parking Model", codeLabel: "Parking Model Code", nameLabel: "Parking Model Name", workflow: true,
+  generator: true, groupBy: "parkingLotTypeId", filters: ["operationModelId", "laneModeId"],
   tabs: [
     { key: "operation", label: "A · Parking Operation", description: "Parking Lot Type, Vehicle Groups (2W, 4W, 6W, 10W), Lane Mode, Entry / Exit Workflow, Parking Rules, Fee Model, Capacity" },
     { key: "lane", label: "B · Lane & Access", description: "Entry / Exit Lane, Lane Direction, Access Control Mode, ANPR / RFID / Ticket, Barrier, Entry / Exit Validation" },
@@ -389,7 +428,8 @@ export const PARKING_MODEL: ModuleSpec = {
     { key: "summary", label: "Phù hợp cho", type: "textarea", tab: "operation", hint: "Hiện dưới ô chọn Parking Model khi tạo bãi." },
     { key: "parkingLotTypeId", label: "Parking Lot Type", type: "ref", module: "parking-lot-type", tab: "operation", list: true },
     VEHICLE_GROUPS_FIELD("vehicleGroupIds", "Vehicle Groups · Nhóm xe", { tab: "operation", list: true }),
-    { key: "laneModeId", label: "Lane Mode", type: "ref", module: "lane-mode", tab: "operation", list: true, hint: "Số làn mặc định lấy theo Lane Mode khi phần B để trống." },
+    { key: "laneModeId", label: "Lane Type", type: "ref", module: "lane-mode", tab: "operation", list: true, hint: "1IN+1OUT, 2IN+2OUT, 2IN+1OUT, 1IN+2OUT, linh hoạt… Số làn lấy theo Lane Type khi phần B để trống." },
+    { key: "operationModelId", label: "Parking Operation Model", type: "ref", module: "operation-model", tab: "operation", list: true, hint: "Manual, Ticket, RFID, ANPR, ANPR + RFID, QR, Free-flow, Multi-Mode." },
     { key: "entryFlow", label: "Entry Workflow · Quy trình vào", type: "textarea", tab: "operation" },
     { key: "exitFlow", label: "Exit Workflow · Quy trình ra", type: "textarea", tab: "operation" },
     { key: "exceptionFlow", label: "Xử lý ngoại lệ", type: "textarea", tab: "operation", hint: "Không đọc được biển, mất thẻ, sai làn, xe quá giờ…" },
@@ -434,7 +474,7 @@ export const PARKING_MODEL: ModuleSpec = {
 };
 
 export const ALL_SPECS = [
-  SITE, SITE_LOT_ASSIGNMENT, PARKING_MODEL, PARKING_LOT_TYPE, PARKING_AREA_TYPE, AREA_LAYOUT, AREA_VEHICLE_TYPE, VEHICLE_CATEGORY, VEHICLE_TYPE,
+  SITE, SITE_LOT_ASSIGNMENT, PARKING_MODEL, OPERATION_MODEL, PARKING_LOT_TYPE, PARKING_AREA_TYPE, AREA_LAYOUT, AREA_VEHICLE_TYPE, VEHICLE_CATEGORY, VEHICLE_TYPE,
   ACCESS_METHOD, PRICING_PLAN, PARKING_RULE, LANE_TYPE, LANE_MODE, LANE_TEMPLATE, LANE_SETTING, ENTRY_EXIT_CONFIG, CAPACITY_RULE,
   OPERATING_SCHEDULE, MONTHLY_PLAN, MONTHLY_RULE, DEVICE_TYPE, DEVICE_BRAND, DEVICE_PROFILE,
 ];
@@ -639,6 +679,7 @@ export const MODULE_VIEWS: Record<string, ModuleView> = {
   "area-vehicle-type-assignment": list(AREA_VEHICLE_TYPE),
   // 5.4
   "vehicle-category": list(VEHICLE_CATEGORY),
+  "operation-model": list(OPERATION_MODEL, { intro: "Mô hình vận hành quyết định phương thức ra vào, quy trình vào/ra và thiết bị cần có ở mỗi làn. Parking Model được sinh từ Parking Lot Type + Lane Type + mô hình vận hành." }),
   "vehicle-type-list": list(VEHICLE_TYPE),
   "vehicle-type-configuration": list(VEHICLE_TYPE, { intro: "Biển số, kích thước tối đa và số chỗ quy đổi của từng loại xe." }),
   // 5.5

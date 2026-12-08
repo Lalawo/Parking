@@ -5,7 +5,7 @@ import {
   Button, Feedback, Field, Hint, LoadState, Modal, Page, Panel, SelectInput, StatusBadge, TextInput, api, inputClass, useAction, useLoad,
 } from "@/pages/cards/shared";
 import {
-  CreateSiteModal, ModelPreview, NewLotForm, deploymentLabel, sitesOfPartner, usePartners, usePublishedModels, useSiteRecords, type ModelSummary,
+  CreateSiteModal, ModelTreePreview, NewLotForm, deploymentLabel, sitesOfPartner, usePartners, usePublishedModels, useSiteRecords, type ModelSummary,
 } from "./lot-create";
 
 /**
@@ -255,7 +255,7 @@ function LotStep({ deployment, models, onCreated, onApplied }: {
           <Field label="Số làn vào" hint="Lane Mode linh hoạt: 1–16."><TextInput data-testid="input-entry-lanes" type="number" min={1} max={16} value={lanes.entry} onChange={(event) => setLanes((previous) => ({ ...previous, entry: event.target.value }))} /></Field>
           <Field label="Số làn ra"><TextInput data-testid="input-exit-lanes" type="number" min={1} max={16} value={lanes.exit} onChange={(event) => setLanes((previous) => ({ ...previous, exit: event.target.value }))} /></Field>
         </div>}
-        {model && <ModelPreview model={model} entry={entry} exit={exit} />}
+        {model && <ModelTreePreview model={model} entry={entry} exit={exit} />}
         <Feedback error={action.error} notice={action.notice} />
         <Button type="button" disabled={!model || action.busy} onClick={apply} data-testid="button-apply-model">{deployment.model ? "Áp dụng Parking Model" : "Áp dụng và sinh làn, thiết bị"}</Button>
       </div>
