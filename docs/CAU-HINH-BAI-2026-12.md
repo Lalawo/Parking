@@ -29,6 +29,7 @@ Quy trình trên màn hình:
 Chi tiết xử lý:
 
 - **Parking model quyết định số làn**: chọn Mode 1–4 thì số làn vào/ra tự điền và khóa lại; chọn “Tùy chỉnh” mới chọn số làn riêng (1–16). Sau khi lưu, hệ thống tự tạo cổng cho làn mới; làn bị bỏ được chuyển sang trạng thái bảo trì.
+- **Danh sách Parking model là dữ liệu gốc**: 5 mô hình chuẩn (MODE_1 đến MODE_4, CUSTOM) được tạo sẵn và phát hành trong Super Admin › 05 · Parking Configuration › 5.1 Parking Model Management. Tên, mô tả, mô hình triển khai và ghi chú của bản đã phát hành là thứ hiện ở form tạo bãi và ở đây; số làn của MODE_1 đến MODE_4 cố định theo mã (nguồn: `artifacts/api-server/src/lib/parking-models.ts`, API `GET /api/parking-lots/parking-models`). Trang "Mẫu cấu hình theo MODE" cũ đã bỏ; nút "Tạo bãi theo mô hình này" trên Parking Model Detail / 360 mở form tạo bãi điền sẵn.
 - Giảm số làn mà còn tài khoản đang được giao làn đó thì bị chặn, kèm tên tài khoản bị ảnh hưởng.
 - **Giờ hoạt động** được ghi đồng thời vào lịch tuần chi tiết (có lịch sử phiên bản); ngày nghỉ ngoại lệ được giữ nguyên.
 - **Biểu giá**: chọn giá là hệ thống tạo hoặc cập nhật biểu giá mặc định của bãi cho loại xe đó; chọn “Chưa áp dụng” thì gỡ biểu giá và quay về giá mặc định của hệ thống. Phí xe ra dùng ngay giá mới.

@@ -47,7 +47,6 @@ const SuperAdminDashboard = lazyPage(() => import("@/pages/super-admin/dashboard
 const SuperAdminPartners = lazyPage(() => import("@/pages/super-admin/partners-directory"));
 const SuperAdminParkingLots = lazyPage(() => import("@/pages/super-admin/parking-lots"));
 const SuperAdminOperatingHours = lazyPage(() => import("@/pages/super-admin/operating-hours"));
-const SuperAdminLotConfigurationTemplates = lazyPage(() => import("@/pages/super-admin/lot-configuration-templates"));
 const SuperAdminPortfolioMap = lazyPage(() => import("@/pages/super-admin/portfolio-map"));
 const SuperAdminStaff = lazyPage(() => import("@/pages/super-admin/staff-live"));
 const SuperAdminDevices = lazyPage(() => import("@/pages/super-admin/devices"));
@@ -98,7 +97,6 @@ const LotParkingMap = lazyPage(() => import("@/pages/lot/parking-map"));
 const LotStaff = lazyPage(() => import("@/pages/lot/staff-live"));
 const LotEntry = lazyPage(() => import("@/pages/lot/entry"));
 const LotExit = lazyPage(() => import("@/pages/lot/exit"));
-const LotManagement = lazyPage(() => import("@/pages/lot/management"));
 const LotMonthlyTickets = lazyPage(() => import("@/pages/lot/monthly-tickets"));
 const LotTransactions = lazyPage(() => import("@/pages/lot/transactions"));
 const CashConfirmationAuditPage = lazyPage(() => import("@/pages/lot/cash-confirmation-audit"));
@@ -196,7 +194,8 @@ const PORTAL_PAGES = {
   "/super-admin/partners": SuperAdminPartners,
   "/super-admin/parking-lots": SuperAdminParkingLots,
   "/super-admin/operating-hours": SuperAdminOperatingHours,
-  "/super-admin/lot-templates": SuperAdminLotConfigurationTemplates,
+  // Parking models are master data now (5.1 Parking Model Management); the old MODE template page is gone.
+  "/super-admin/lot-templates": () => <Redirect to="/super-admin/module?page=parking-model-list" />,
   "/super-admin/site-configuration": SiteConfigurationPage,
   "/super-admin/module": SuperAdminModulePlaceholder,
   "/super-admin/lane-equipment": LaneEquipmentPage,
@@ -281,7 +280,8 @@ const PORTAL_PAGES = {
   "/lot/staff": LotStaff,
   "/lot/entry": LotEntry,
   "/lot/exit": LotExit,
-  "/lot/management": LotManagement,
+  // The old "Quản lý bãi xe" hub only repeated menu entries.
+  "/lot/management": () => <Redirect to={useAuthStore.getState().user?.role === "partner_admin" ? "/partner/parking-lots" : "/lot/site-information"} />,
   "/lot/monthly-tickets": VehicleCardsLotGate,
   "/lot/transactions": LotTransactions,
   "/partner/audit-logs": CashConfirmationAuditPage,

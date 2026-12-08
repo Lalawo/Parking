@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import { Form } from "@/components/ui/form";
 import { CleanupPreviewDialog } from "@/components/cleanup-preview-dialog";
-import { getLotConfigurationTemplate } from "./lot-configuration-templates-data";
+import { parkingModelFromParam, parkingModelOptionLabel, useParkingModels, type ParkingModel } from "@/lib/parking-models";
 import { parkingLotCsvRows, parseParkingLotImport, PARKING_LOT_CSV_HEADERS } from "@/lib/parking-lots-csv";
 import { serializeCsv } from "@/lib/safe-csv";
 import { LotReadiness } from "@/components/lot-readiness";
@@ -54,13 +54,6 @@ const SITE_TYPES = [
   { value: "other", label: "Khác" },
 ] as const;
 
-const MODE_OPTIONS = [
-  { value: "MODE_1", label: "Mode 1 — 1 vào / 1 ra", count: 1 },
-  { value: "MODE_2", label: "Mode 2 — 2 vào / 2 ra", count: 2 },
-  { value: "MODE_3", label: "Mode 3 — 3 vào / 3 ra", count: 3 },
-  { value: "MODE_4", label: "Mode 4 — 4 vào / 4 ra", count: 4 },
-  { value: "CUSTOM", label: "Tùy chỉnh", count: null },
-] as const;
 const DEPLOYMENT_OPTIONS = [
   { value: "SINGLE_LOCAL", label: "Single Local", detail: "Một máy tại bãi xử lý Site Core và thiết bị." },
   { value: "SITE_CORE_EDGE", label: "Site Core + Multi-Edge", detail: "Site Core dùng chung; nhiều Edge xử lý các nhóm làn." },
@@ -163,8 +156,9 @@ function siteLabel(value: string) {
   return SITE_TYPES.find((item) => item.value === value)?.label ?? value;
 }
 
-function modeLabel(value: string) {
-  return MODE_OPTIONS.find((item) => item.value === value)?.label ?? value;
+function modeLabel(models: ParkingModel[], value: string) {
+  const model = models.find((item) => item.value === value);
+  return model ? parkingModelOptionLabel(model) : value;
 }
 
 function statusLabel(status: string) {
@@ -203,6 +197,7 @@ const inputClass = "w-full rounded-xl border border-[#d8ddd5] bg-[#fffefa] px-3.
 const labelClass = "mb-1.5 block text-xs font-semibold text-[#48564d]";
 
 export default function SuperAdminParkingLots() {
+  const { models: parkingModels, loaded: parkingModelsLoaded } = useParkingModels();
   const queryClient = useQueryClient();
   const { data: lotsData, isLoading, isError, error, refetch } = useListParkingLots();
   const { data: partnersData, isLoading: partnersLoading, isError: partnersError } = useListPartners();
@@ -338,26 +333,28 @@ export default function SuperAdminParkingLots() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("create") !== "1" || partnersLoading) return;
+    if (params.get("create") !== "1" || partnersLoading || !parkingModelsLoaded) return;
     openCreate();
-    const template = getLotConfigurationTemplate(params.get("template"));
-    if (template) {
+    const modelCode = parkingModelFromParam(params.get("model") ?? params.get("template"));
+    const model = parkingModels.find((item) => item.value === modelCode);
+    if (model) {
       reset({
         ...EMPTY_FORM,
         partnerId: partners[0] ? String(partners[0].id) : "",
-        parkingMode: template.parkingMode,
-        deploymentMode: template.deploymentMode,
+        parkingMode: model.value,
+        deploymentMode: model.deploymentMode as FormValues["deploymentMode"],
         paymentMode: "cash_qr",
-        entryLaneCount: String(template.entryLanes),
-        exitLaneCount: String(template.exitLanes),
+        entryLaneCount: String(model.entryLaneCount ?? 1),
+        exitLaneCount: String(model.exitLaneCount ?? 1),
       });
-      setSuccessMessage(`Đã áp dụng ${template.modeLabel} · ${template.name}. Hãy khai báo thiết bị thật cho từng làn.`);
+      setSuccessMessage(`Đã áp dụng mô hình ${model.label}. Hãy khai báo thiết bị thật cho từng làn.`);
     }
     params.delete("create");
     params.delete("template");
+    params.delete("model");
     const suffix = params.toString();
     window.history.replaceState({}, "", `${window.location.pathname}${suffix ? `?${suffix}` : ""}`);
-  }, [partnersLoading, partners.length]);
+  }, [partnersLoading, partners.length, parkingModelsLoaded]);
 
   function openEdit(lot: ParkingLot) {
     setEditingLot(lot);
@@ -394,10 +391,10 @@ export default function SuperAdminParkingLots() {
 
   function chooseMode(value: FormValues["parkingMode"]) {
     setValue("parkingMode", value, { shouldDirty: true, shouldValidate: true });
-    const preset = MODE_OPTIONS.find((option) => option.value === value);
-    if (preset?.count) {
-      setValue("entryLaneCount", String(preset.count), { shouldDirty: true, shouldValidate: true });
-      setValue("exitLaneCount", String(preset.count), { shouldDirty: true, shouldValidate: true });
+    const preset = parkingModels.find((option) => option.value === value);
+    if (preset?.entryLaneCount && preset.exitLaneCount) {
+      setValue("entryLaneCount", String(preset.entryLaneCount), { shouldDirty: true, shouldValidate: true });
+      setValue("exitLaneCount", String(preset.exitLaneCount), { shouldDirty: true, shouldValidate: true });
     }
   }
 
@@ -479,7 +476,7 @@ export default function SuperAdminParkingLots() {
 
   const isSaving = createLot.isPending || updateLot.isPending;
   const selectedSiteLabel = siteLabel(siteType);
-  const selectedModeLabel = modeLabel(mode);
+  const selectedModeLabel = modeLabel(parkingModels, mode);
   const exportParkingLots = () => {
     if (isLoading || isError || !lots.length) return;
     const csv = serializeCsv([[...PARKING_LOT_CSV_HEADERS], ...parkingLotCsvRows(lots)]);
@@ -715,7 +712,7 @@ export default function SuperAdminParkingLots() {
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{siteLabel(lot.siteType)}</span>
-                        <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{modeLabel(lot.parkingMode)}</span>
+                        <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{modeLabel(parkingModels, lot.parkingMode)}</span>
                         <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{lot.entryLaneCount} làn vào · {lot.exitLaneCount} làn ra</span>
                       </div>
                       <div data-testid={`organization-links-parking-lot-${lot.id}`} className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
@@ -771,7 +768,7 @@ export default function SuperAdminParkingLots() {
                         { label: "Mã bãi", value: (lot as ParkingLot & { siteCode?: string | null }).siteCode ?? "Chưa cấp · chờ duyệt" },
                         { label: "Trạng thái", value: statusLabel(lot.status) },
                         { label: "Loại hình bãi", value: siteLabel(lot.siteType) },
-                        { label: "Parking Mode", value: modeLabel(lot.parkingMode) },
+                        { label: "Parking Mode", value: modeLabel(parkingModels, lot.parkingMode) },
                         { label: "Thanh toán", value: lot.paymentMode === "cash" ? "Tiền mặt" : lot.paymentMode === "qr" ? "QR code" : "Tiền mặt & QR code" },
                         { label: "Làn xe", value: `${lot.entryLaneCount} làn vào · ${lot.exitLaneCount} làn ra` },
                         { label: "Giờ hoạt động", value: `${lot.openingHour} – ${lot.closingHour}` },
@@ -945,7 +942,7 @@ export default function SuperAdminParkingLots() {
                       <p className="mt-1.5 text-[11px] leading-5 text-[#7c887f]">Lựa chọn này giới hạn phương thức thu tiền được phép dùng tại bãi xe.</p>
                       <label className={`${labelClass} mt-4`} htmlFor="lot-parking-mode">Chế độ vận hành làn</label>
                       <select id="lot-parking-mode" data-testid="select-parking-mode" value={mode} onChange={(event) => chooseMode(event.target.value as FormValues["parkingMode"])} className={inputClass}>
-                        {MODE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        {parkingModels.map((option) => <option key={option.value} value={option.value}>{parkingModelOptionLabel(option)}</option>)}
                       </select>
                       <div className="mt-3 grid grid-cols-2 gap-3">
                         <div>
@@ -959,7 +956,8 @@ export default function SuperAdminParkingLots() {
                           <FieldError message={errors.exitLaneCount?.message} />
                         </div>
                       </div>
-                      <p className="mt-2 text-[11px] leading-5 text-[#7c887f]">{mode === "CUSTOM" ? "Chế độ tùy chỉnh cho phép thiết lập số làn vào và ra độc lập." : "Chọn mẫu sẽ đặt số làn vào và ra bằng nhau theo cấu hình."}</p>
+                      <p className="mt-2 text-[11px] leading-5 text-[#7c887f]">{mode === "CUSTOM" ? "Chế độ tùy chỉnh cho phép thiết lập số làn vào và ra độc lập." : "Chọn mẫu sẽ đặt số làn vào và ra bằng nhau theo cấu hình."}{" "}
+                        {parkingModels.find((option) => option.value === mode)?.summary}</p>
                       {editingLot && isReducingLanes && laneImpact.key === laneImpactKey && (
                         <div
                           role={laneImpact.error ? "alert" : "status"}

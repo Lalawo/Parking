@@ -32,8 +32,7 @@ function liveName(path: PortalRoutePath) {
     const item = group.items.find((candidate) => candidate.path === path && !candidate.query);
     if (item) return { name: item.name, hint: item.hint, group: group.label.replace(/^\d+\s*·\s*/, "") };
   }
-  const known: Partial<Record<PortalRoutePath, string>> = { "/super-admin/lot-templates": "Mẫu cấu hình theo MODE" };
-  return { name: known[path] ?? path, hint: undefined, group: "" };
+  return { name: path, hint: undefined, group: "" };
 }
 
 /** Site and Parking Lot deployment, in order. `href` is where each step is done today. */
@@ -41,7 +40,7 @@ const DEPLOYMENT_STEPS: Array<{ slug: string; title: string; detail: string; hre
   { slug: "create-site", title: "Create Site", detail: "Nhập Partner, địa chỉ, thông tin địa điểm và người quản lý.", href: moduleHref("create-site"), where: "Create Site" },
   { slug: "create-parking-lot", title: "Create Parking Lot", detail: "Chọn Site, Parking Model, Parking Lot Type và thông tin bãi.", href: "/super-admin/parking-lots?create=1", where: "Create Parking Lot" },
   { slug: "generate-parking-structure", title: "Generate Parking Structure", detail: "Sinh khu vực và làn Entry / Exit theo cấu hình.", href: "/super-admin/site-configuration", where: "Site Configuration Overview" },
-  { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: "/super-admin/lot-templates", where: "Mẫu cấu hình theo MODE" },
+  { slug: "generate-device-requirements", title: "Generate Device Requirements", detail: "Sinh danh sách thiết bị yêu cầu theo Parking Model.", href: moduleHref("parking-model-detail-360"), where: "Parking Model Detail / 360" },
   { slug: "device-assignment", title: "Device Assignment", detail: "Chọn thiết bị vật lý từ Device Inventory để gán vào Site, Parking Lot hoặc Lane.", href: "/super-admin/lane-equipment", where: "Lane Assignment" },
   { slug: "device-configuration", title: "Device Configuration", detail: "Cấu hình IP, giao thức, thông số camera, controller, barrier và kết nối.", href: "/super-admin/camera-config", where: "Camera Technical Configuration" },
   { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra, chạy thử, nghiệm thu và kích hoạt.", href: moduleHref("site-deployment-commissioning"), where: "Site Deployment & Commissioning" },
