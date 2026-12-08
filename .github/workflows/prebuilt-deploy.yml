@@ -1,0 +1,61 @@
+name: Prebuilt deploy branch
+
+# Builds the app with the main Dockerfile's build stage and publishes the result to the branch
+# `deploy-prebuilt` (one commit, force-pushed). Hosts whose build servers cannot download
+# packages (Vibe Hosting: no DNS inside build containers) deploy from that branch; its
+# Dockerfile (deploy/prebuilt/Dockerfile) only copies files.
+
+on:
+  push:
+    branches: [claude/project-thread-6zy9rg]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prebuilt-deploy
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build (same steps as the Dockerfile build stage)
+        run: docker build --target build -t parkos-build .
+
+      - name: Collect the built files
+        run: |
+          set -eu
+          id=$(docker create parkos-build)
+          mkdir -p release/artifacts/api-server release/artifacts/parking-platform/dist release/lib
+          docker cp "$id:/app/artifacts/api-server/dist" release/artifacts/api-server/dist
+          docker cp "$id:/app/artifacts/parking-platform/dist/public" release/artifacts/parking-platform/dist/public
+          docker cp "$id:/out/db" release/lib/db
+          docker rm "$id"
+          cp -R deploy release/deploy
+          cp deploy/prebuilt/Dockerfile release/Dockerfile
+          cp deploy/prebuilt/README.md release/README.md
+          printf '%s\n' "$GITHUB_SHA" > release/SOURCE_COMMIT
+          test -f release/artifacts/api-server/dist/index.mjs
+          test -f release/artifacts/parking-platform/dist/public/index.html
+          test -e release/lib/db/node_modules/.bin/drizzle-kit
+          du -sh release
+
+      - name: Publish branch deploy-prebuilt
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          cd release
+          git init -q -b deploy-prebuilt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # -f: package folders may ship their own .gitignore; every built file must be committed.
+          git add -A -f .
+          git commit -q -m "Prebuilt from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" deploy-prebuilt
