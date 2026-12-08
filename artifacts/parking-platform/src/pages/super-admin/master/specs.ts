@@ -87,17 +87,31 @@ export const SITE_LOT_ASSIGNMENT: ModuleSpec = {
   ],
 };
 
+/** Wheel groups 2W, 4W, 6W, 10W: what Parking Models, lane types and parking lot types pick, each with its own settings. */
 export const VEHICLE_CATEGORY: ModuleSpec = {
-  module: "vehicle-category", noun: "nhóm phương tiện",
-  fields: [{ key: "description", label: "Mô tả", type: "textarea", list: true }],
-  backrefs: [{ module: "vehicle-type", field: "categoryId", title: "Loại xe trong nhóm" }],
+  module: "vehicle-category", noun: "nhóm xe", codeLabel: "Mã nhóm", nameLabel: "Tên nhóm (2W, 4W, 6W, 10W…)",
+  fields: [
+    { key: "wheels", label: "Số bánh", type: "number", required: true, list: true },
+    { key: "capacityClass", label: "Tính sức chứa là", type: "select", options: ["Xe máy", "Ô tô"], required: true, list: true, hint: "Chỗ của nhóm cộng vào sức chứa xe máy hay ô tô của bãi." },
+    { key: "slotUnits", label: "Số chỗ quy đổi", type: "number", list: true, hint: "Một xe của nhóm chiếm bao nhiêu chỗ ô tô chuẩn, ví dụ 2W là 0,2." },
+    { key: "plateFormat", label: "Định dạng biển số", type: "select", options: ["Ô tô Việt Nam", "Xe máy Việt Nam", "Ngoại giao / nước ngoài", "Không có biển"] },
+    { key: "maxLengthM", label: "Chiều dài tối đa (m)", type: "number" },
+    { key: "maxHeightM", label: "Chiều cao tối đa (m)", type: "number" },
+    { key: "description", label: "Gồm các loại xe", type: "textarea", list: true },
+  ],
+  backrefs: [
+    { module: "vehicle-type", field: "categoryId", title: "Loại xe trong nhóm" },
+  ],
 };
+
+const VEHICLE_GROUPS_FIELD = (key: string, label: string, extra: Partial<FieldSpec> = {}): FieldSpec =>
+  ({ key, label, type: "refs", module: "vehicle-category", hint: "Chọn nhóm 2W, 4W, 6W, 10W; cấu hình từng nhóm ở Vehicle Type Master." , ...extra });
 
 export const VEHICLE_TYPE: ModuleSpec = {
   module: "vehicle-type", noun: "loại xe", codeLabel: "Mã (VT…)", nameLabel: "Vehicle Type",
   fields: [
     { key: "nameVi", label: "Tên tiếng Việt", type: "text", list: true },
-    { key: "categoryId", label: "Nhóm phương tiện", type: "ref", module: "vehicle-category", required: true, list: true },
+    { key: "categoryId", label: "Nhóm xe (2W, 4W, 6W, 10W)", type: "ref", module: "vehicle-category", required: true, list: true },
     { key: "plateRequired", label: "Bắt buộc biển số", type: "boolean", list: true },
     { key: "plateFormat", label: "Định dạng biển số", type: "select", options: ["Ô tô Việt Nam", "Xe máy Việt Nam", "Ngoại giao / nước ngoài", "Không có biển"] },
     { key: "maxLengthM", label: "Chiều dài tối đa (m)", type: "number" },
@@ -170,7 +184,7 @@ export const LANE_TYPE: ModuleSpec = {
   module: "lane-type", noun: "loại làn",
   fields: [
     { key: "direction", label: "Chiều", type: "select", options: ["Vào", "Ra", "Vào/ra"], required: true, list: true },
-    { key: "vehicleTypeIds", label: "Loại xe đi được", type: "refs", module: "vehicle-type", list: true },
+    VEHICLE_GROUPS_FIELD("vehicleGroupIds", "Nhóm xe đi được", { list: true }),
     { key: "description", label: "Mô tả", type: "textarea" },
   ],
 };
@@ -294,7 +308,7 @@ export const PARKING_LOT_TYPE: ModuleSpec = {
     { key: "characteristics", label: "Đặc điểm", type: "text", list: true, hint: "Nhóm khách hàng, đặc thù lưu lượng." },
     { key: "structure", label: "Kết cấu", type: "select", options: ["Ngoài trời", "Trong nhà / hầm", "Nhà xe nhiều tầng", "Bãi cơ khí / tự động"] },
     { key: "defaultParkingModelId", label: "Parking Model mặc định", type: "ref", module: "parking-model" },
-    { key: "vehicleTypeIds", label: "Loại xe phục vụ", type: "refs", module: "vehicle-type" },
+    VEHICLE_GROUPS_FIELD("vehicleGroupIds", "Nhóm xe phục vụ"),
     { key: "requiresLanes", label: "Có làn vào/ra kiểm soát", type: "boolean" },
     { key: "description", label: "Mô tả", type: "textarea" },
   ],
@@ -364,7 +378,7 @@ const PARKING_MODEL_DEVICE_ROWS: FieldSpec = {
 export const PARKING_MODEL: ModuleSpec = {
   module: "parking-model", noun: "Parking Model", codeLabel: "Parking Model Code", nameLabel: "Parking Model Name", workflow: true,
   tabs: [
-    { key: "operation", label: "A · Parking Operation", description: "Parking Lot Type, Vehicle Types, Lane Mode, Entry / Exit Workflow, Parking Rules, Fee Model, Capacity" },
+    { key: "operation", label: "A · Parking Operation", description: "Parking Lot Type, Vehicle Groups (2W, 4W, 6W, 10W), Lane Mode, Entry / Exit Workflow, Parking Rules, Fee Model, Capacity" },
     { key: "lane", label: "B · Lane & Access", description: "Entry / Exit Lane, Lane Direction, Access Control Mode, ANPR / RFID / Ticket, Barrier, Entry / Exit Validation" },
     { key: "devices", label: "C · Device Requirements", description: "Required / Optional Device Types, Quantity Rules, Assignment Scope, Default Profile, Compatibility" },
     { key: "review", label: "Review & Publish", description: "Kiểm tra, version, phê duyệt, phát hành" },
@@ -374,7 +388,7 @@ export const PARKING_MODEL: ModuleSpec = {
     { key: "description", label: "Description", type: "textarea", tab: "operation", list: true },
     { key: "summary", label: "Phù hợp cho", type: "textarea", tab: "operation", hint: "Hiện dưới ô chọn Parking Model khi tạo bãi." },
     { key: "parkingLotTypeId", label: "Parking Lot Type", type: "ref", module: "parking-lot-type", tab: "operation", list: true },
-    { key: "vehicleTypeIds", label: "Vehicle Types", type: "refs", module: "vehicle-type", tab: "operation" },
+    VEHICLE_GROUPS_FIELD("vehicleGroupIds", "Vehicle Groups · Nhóm xe", { tab: "operation", list: true }),
     { key: "laneModeId", label: "Lane Mode", type: "ref", module: "lane-mode", tab: "operation", list: true, hint: "Số làn mặc định lấy theo Lane Mode khi phần B để trống." },
     { key: "entryFlow", label: "Entry Workflow · Quy trình vào", type: "textarea", tab: "operation" },
     { key: "exitFlow", label: "Exit Workflow · Quy trình ra", type: "textarea", tab: "operation" },
@@ -385,8 +399,8 @@ export const PARKING_MODEL: ModuleSpec = {
     { key: "paymentFlow", label: "Thanh toán", type: "select", options: ["Trả khi ra", "Trả trước", "Trả sau theo tháng", "Miễn phí"], tab: "operation" },
     { key: "offlineMode", label: "Khi mất kết nối", type: "select", options: ["Không cho phép", "Local Core xếp hàng rồi đồng bộ", "Ghi sổ tay"], tab: "operation" },
     { key: "capacity", label: "Capacity · Sức chứa chuẩn (chỗ)", type: "number", tab: "operation" },
-    { key: "capacityByVehicle", label: "Capacity Configuration · theo loại xe", type: "rows", tab: "operation", columns: [
-      { key: "vehicleTypeId", label: "Loại xe", type: "ref", module: "vehicle-type", required: true },
+    { key: "capacityByVehicle", label: "Capacity Configuration · theo nhóm xe", type: "rows", tab: "operation", columns: [
+      { key: "vehicleGroupId", label: "Nhóm xe", type: "ref", module: "vehicle-category", required: true },
       { key: "slots", label: "Số chỗ", type: "number", required: true },
     ] },
     { key: "acceptance", label: "Điều kiện tiếp nhận xe", type: "textarea", tab: "operation", hint: "Chiều cao, tải trọng, giấy tờ, xe cấm…" },

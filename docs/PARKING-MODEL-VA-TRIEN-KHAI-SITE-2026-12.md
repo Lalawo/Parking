@@ -108,3 +108,19 @@ Bỏ hai submenu **Create Site** và **Create Parking Lot** vì đã trùng vớ
 - Parking Lot Management: nút thêm bãi (cùng form với bước 2).
 
 Link cũ `?page=create-site` và `?page=create-parking-lot` tự chuyển sang bước 1 và bước 2; `/super-admin/parking-lots?create=1` vẫn mở form tạo bãi.
+
+## 9. Nhóm xe 2W, 4W, 6W, 10W (08/12/2026)
+
+Menu 05 › 5.4 Vehicle Type Master › **Vehicle Group · 2W / 4W / 6W / 10W** (trước là Vehicle Category). Mỗi nhóm có cấu hình riêng: số bánh, tính sức chứa là xe máy hay ô tô, số chỗ quy đổi, định dạng biển số, chiều dài và chiều cao tối đa, các loại xe trong nhóm.
+
+| Nhóm | Tính sức chứa | Chỗ quy đổi | Loại xe |
+|---|---|---|---|
+| 2W · Xe 2 bánh | Xe máy | 0,2 | Xe đạp, xe đạp điện, xe máy, xe máy điện, xe tay ga, xe 3 bánh |
+| 4W · Xe 4 bánh | Ô tô | 1 | Sedan, hatchback, SUV, MPV, bán tải, van, xe khách nhỏ, cứu thương, công an |
+| 6W · Xe 6 bánh | Ô tô | 2 | Xe buýt, xe khách, tải nhẹ, tải trung, cứu hỏa, xe chuyên dụng |
+| 10W · Xe 10 bánh trở lên | Ô tô | 3 | Tải nặng, đầu kéo, container |
+
+- Parking Model (tab A) chọn **Vehicle Groups** thay cho từng loại xe; Capacity Configuration nhập số chỗ theo nhóm. Sức chứa ô tô / xe máy khi tạo bãi cộng theo ô “Tính sức chứa là” của nhóm.
+- Loại làn (“Nhóm xe đi được”) và Parking Lot Type (“Nhóm xe phục vụ”) cũng chọn theo nhóm.
+- Vehicle Type List vẫn giữ 24 loại xe, mỗi loại thuộc một nhóm; đổi nhóm của loại xe ở đây.
+- Dữ liệu cũ tự chuyển khi khởi động: loại xe chuẩn vào nhóm mới; các nhóm cũ (3 bánh, Xe chở người, Xe thương mại, Xe tải, Chuyên dụng) không còn loại xe thì được lưu trữ; model, loại làn, loại bãi đã chọn loại xe được đổi sang nhóm của các loại xe đó, số chỗ cộng theo nhóm. Model được chuyển tăng version, nên bãi đang theo model có thể hiện nhắc “Sinh lại theo model” (giữ nguyên thiết bị đã gán).

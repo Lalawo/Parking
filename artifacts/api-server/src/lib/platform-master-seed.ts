@@ -2,7 +2,9 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, platformMasterRecordHistoryTable, platformMasterRecordsTable } from "@workspace/db";
 import { logger } from "./logger";
 import { ensureParkingModelSeed } from "./parking-models";
-import { standardMasterRecords, type SeedRecord, type SeedValue } from "./platform-master-catalog";
+import {
+  LEGACY_VC2W_NAME, LEGACY_VEHICLE_CATEGORIES, VEHICLE_GROUP_MODULES, VEHICLE_GROUPS, VEHICLE_TYPES, standardMasterRecords, toVehicleGroups, type SeedRecord, type SeedValue,
+} from "./platform-master-catalog";
 
 type MasterRecord = typeof platformMasterRecordsTable.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -20,7 +22,7 @@ const BUILT_IN_MODEL_SETTINGS: Record<string, Record<string, SeedValue>> = Objec
     });
     return [code, {
       laneModeId: { ref: `lane-mode:${laneMode}` },
-      vehicleTypeIds: ["VT003", "VT005", "VT007", "VT008", "VT009", "VT010"].map((vt) => ({ ref: `vehicle-type:${vt}` })),
+      vehicleGroupIds: [{ ref: "vehicle-category:VC-2W" }, { ref: "vehicle-category:VC-4W" }],
       feeModel: "Theo giờ",
       laneDirection: "Làn vào và làn ra riêng",
       accessControlMode: "Bán tự động (nhân viên xác nhận)",
@@ -75,7 +77,9 @@ async function seedOnce() {
         recordId: record.id, moduleKey: record.moduleKey, version: record.version, action: "seed", snapshot: snapshotOf(record), actorUserId: null,
       });
     }
-    const builtIns = existing.filter((row) => row.moduleKey === "parking-model" && BUILT_IN_MODEL_SETTINGS[row.code] && !row.archivedAt);
+    await upgradeToVehicleGroups(tx, ids);
+    const models = await tx.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.moduleKey, "parking-model"));
+    const builtIns = models.filter((row) => row.moduleKey === "parking-model" && BUILT_IN_MODEL_SETTINGS[row.code] && !row.archivedAt);
     for (const row of builtIns) {
       const attributes = { ...((row.attributes ?? {}) as Record<string, unknown>) };
       const settings = resolveRefs(BUILT_IN_MODEL_SETTINGS[row.code] as SeedValue, ids) as Record<string, unknown>;
@@ -92,6 +96,58 @@ async function seedOnce() {
       }
     }
   });
+}
+
+/**
+ * One-time move to wheel groups: standard vehicle types still in a former category join their group, former categories
+ * left empty are archived, VC-2W gets its new name and settings if untouched, and models, lane types and parking lot
+ * types that picked vehicle types pick the groups of those types.
+ */
+async function upgradeToVehicleGroups(tx: Tx, ids: Map<string, number>) {
+  const save = async (row: MasterRecord, change: Partial<Pick<MasterRecord, "name" | "attributes" | "archivedAt">>) => {
+    const [record] = await tx.update(platformMasterRecordsTable).set({ ...change, version: row.version + 1, updatedAt: new Date() })
+      .where(and(eq(platformMasterRecordsTable.id, row.id), eq(platformMasterRecordsTable.version, row.version))).returning();
+    if (record) {
+      await tx.insert(platformMasterRecordHistoryTable).values({
+        recordId: record.id, moduleKey: record.moduleKey, version: record.version, action: "seed-update", snapshot: snapshotOf(record), actorUserId: null,
+      });
+    }
+    return record;
+  };
+  const rows = await tx.select().from(platformMasterRecordsTable)
+    .where(inArray(platformMasterRecordsTable.moduleKey, ["vehicle-category", "vehicle-type", ...VEHICLE_GROUP_MODULES]));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const legacyIds = new Map<number, number>();
+  for (const [code, target] of Object.entries(LEGACY_VEHICLE_CATEGORIES)) {
+    const from = ids.get(`vehicle-category:${code}`), to = ids.get(`vehicle-category:${target}`);
+    if (from && to) legacyIds.set(from, to);
+  }
+  const standardGroup = new Map(VEHICLE_TYPES.map(([code, , , group]) => [code, ids.get(`vehicle-category:${group}`)]));
+  for (const row of rows.filter((item) => item.moduleKey === "vehicle-type")) {
+    const attributes = (row.attributes ?? {}) as Record<string, unknown>;
+    const current = Number(attributes.categoryId);
+    if (!legacyIds.has(current)) continue;
+    const target = standardGroup.get(row.code) ?? legacyIds.get(current)!;
+    const saved = await save(row, { attributes: { ...attributes, categoryId: target } });
+    if (saved) byId.set(saved.id, saved);
+  }
+  const types = [...byId.values()].filter((row) => row.moduleKey === "vehicle-type" && !row.archivedAt);
+  for (const legacyId of legacyIds.keys()) {
+    const row = byId.get(legacyId);
+    if (!row || row.archivedAt || types.some((type) => Number((type.attributes as Record<string, unknown>).categoryId) === legacyId)) continue;
+    await save(row, { archivedAt: new Date() });
+  }
+  const twoWheel = byId.get(ids.get("vehicle-category:VC-2W") ?? 0);
+  if (twoWheel && twoWheel.name === LEGACY_VC2W_NAME) {
+    const { code: _code, name, ...settings } = VEHICLE_GROUPS[0];
+    await save(twoWheel, { name, attributes: { ...settings, ...((twoWheel.attributes ?? {}) as Record<string, unknown>), description: settings.description } });
+  }
+  const groupOfType = new Map(types.map((type) => [type.id, Number((type.attributes as Record<string, unknown>).categoryId)] as const)
+    .filter(([, group]) => group > 0));
+  for (const row of [...byId.values()].filter((item) => VEHICLE_GROUP_MODULES.includes(item.moduleKey))) {
+    const next = toVehicleGroups((row.attributes ?? {}) as Record<string, unknown>, groupOfType);
+    if (next) await save(row, { attributes: next });
+  }
 }
 
 let seeded: Promise<void> | null = null;

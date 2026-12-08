@@ -39,12 +39,12 @@ async function modelReferences(ex: Executor, model: MasterRecord) {
   const a = attrs(model);
   const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
   const ids = [
-    Number(a.parkingLotTypeId), Number(a.laneModeId), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
+    Number(a.parkingLotTypeId), Number(a.laneModeId), ...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
     ...rows.map((row) => Number(row.deviceTypeId)), ...rows.map((row) => Number(row.profileId)),
-    ...capacityRows(a).map((row) => Number(row.vehicleTypeId)),
+    ...capacityRows(a).map((row) => Number(row.vehicleGroupId ?? row.vehicleTypeId)),
   ].filter((id) => Number.isSafeInteger(id) && id > 0);
   const refs = await recordsByIds(ex, ids);
-  // Vehicle categories, to tell two-wheelers from cars in the capacity split.
+  // Groups of vehicle types still named directly (records saved before wheel groups), to tell two-wheelers from cars.
   const categoryIds = [...refs.values()].filter((row) => row.moduleKey === "vehicle-type").map((row) => Number(attrs(row).categoryId)).filter((id) => id > 0 && !refs.has(id));
   for (const [id, row] of await recordsByIds(ex, categoryIds)) refs.set(id, row);
   return refs;
@@ -53,16 +53,24 @@ async function modelReferences(ex: Executor, model: MasterRecord) {
 const capacityRows = (a: Record<string, unknown>) => Array.isArray(a.capacityByVehicle) ? a.capacityByVehicle as Array<Record<string, unknown>> : [];
 const TWO_WHEEL_CATEGORIES = new Set(["VC-2W", "VC-3W"]);
 
-/** Car and motorbike slots of a model from its capacity rows (2- and 3-wheelers count as motorbike), else its total as car slots. */
+/** The wheel group (vehicle-category record) a capacity row or reference points to: directly, or through a vehicle type. */
+function groupOf(id: unknown, refs: Map<number, MasterRecord>) {
+  const record = refs.get(Number(id));
+  if (!record) return null;
+  return record.moduleKey === "vehicle-type" ? refs.get(Number(attrs(record).categoryId)) ?? null : record;
+}
+const countsAsMotorbike = (group: MasterRecord | null) =>
+  Boolean(group) && (textOf(attrs(group!).capacityClass) ? attrs(group!).capacityClass === "Xe máy" : TWO_WHEEL_CATEGORIES.has(group!.code));
+
+/** Car and motorbike slots of a model from its capacity rows by wheel group (groups counted as "Xe máy" are motorbike slots), else its total as car slots. */
 function capacityOf(a: Record<string, unknown>, refs: Map<number, MasterRecord>) {
   let car = 0;
   let motorbike = 0;
   for (const row of capacityRows(a)) {
     const slots = Number(row.slots);
-    const type = refs.get(Number(row.vehicleTypeId));
-    if (!type || !(slots > 0)) continue;
-    const category = refs.get(Number(attrs(type).categoryId));
-    if (category && TWO_WHEEL_CATEGORIES.has(category.code)) motorbike += Math.round(slots); else car += Math.round(slots);
+    const group = groupOf(row.vehicleGroupId ?? row.vehicleTypeId, refs);
+    if (!group || !(slots > 0)) continue;
+    if (countsAsMotorbike(group)) motorbike += Math.round(slots); else car += Math.round(slots);
   }
   const total = Number(a.capacity) > 0 ? Math.round(Number(a.capacity)) : null;
   if (!car && !motorbike && total) car = total;
@@ -71,7 +79,7 @@ function capacityOf(a: Record<string, unknown>, refs: Map<number, MasterRecord>)
 
 export type ModelSummary = {
   recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
-  parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleTypes: string[]; accessMethods: string[];
+  parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleGroups: string[]; accessMethods: string[];
   entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string; deploymentMode: string | null;
   feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
   capacity: number; carCapacity: number; motorbikeCapacity: number;
@@ -89,7 +97,7 @@ function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelS
     description: textOf(a.description), summary: textOf(a.summary),
     parkingLotType: name(a.parkingLotTypeId), parkingLotTypeCode: refs.get(Number(a.parkingLotTypeId))?.code ?? null,
     laneMode: laneMode?.name ?? null, laneLayout: textOf(a.laneDirection) ?? textOf(attrs(laneMode).layout),
-    vehicleTypes: idList(a.vehicleTypeIds).map((id) => name(id)).filter((value): value is string => Boolean(value)),
+    vehicleGroups: [...new Set([...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds)].map((id) => groupOf(id, refs)?.name).filter((value): value is string => Boolean(value)))],
     accessMethods: idList(a.accessMethodIds).map((id) => name(id)).filter((value): value is string => Boolean(value)),
     entryLanes: lanes.entry, exitLanes: lanes.exit, flexibleLanes: lanes.flexible, parkingMode: parkingModeFor(model.code, lanes.entry, lanes.exit),
     deploymentMode: deploymentCodeOf(a.deploymentMode), feeModel: textOf(a.feeModel), accessControlMode: textOf(a.accessControlMode),
