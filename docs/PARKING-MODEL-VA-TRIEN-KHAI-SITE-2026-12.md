@@ -178,3 +178,17 @@ Thêm loại thiết bị DT-GATEWAY (Device Gateway) và hồ sơ cấu hình D
 - Chỉ Super Admin gọi được API sinh và xem trước (`POST /api/platform-admin/site-deployment/model-draft`, `/model-preview`); mọi thay đổi master data có lịch sử version như cũ, tạo bãi ghi nhật ký `site_deployment.model_applied`.
 
 **Kiểm thử.** Unit test bộ sinh (`parking-model-generator.test.mjs`, trong `test:security`: 47/47). Kịch bản API 35/35 (seed, sinh, trùng mã, free-flow, xem trước, tạo bãi một transaction, rollback, giữ version). Kiểm tra giao diện bằng trình duyệt.
+
+## 12. Danh mục Parking Model theo ma trận 20 loại bãi × 11 Lane Type (08/12/2026)
+
+**Parking Lot Type (20 loại, theo thứ tự hiển thị):** RES Residential, APT Apartment / Condominium, OFF Office Building, COM Commercial / Shopping Mall, SUP Supermarket, HOS Hospital / Healthcare, EDU School / University, IND Industrial / Factory, PUB Public, STR Street, AIR Airport, BUS Bus Station, RAI Railway Station, HOT Hotel / Resort, ENT Restaurant / Entertainment, EVT Event / Stadium, LOG Logistics / Warehouse, POR Port / Seaport, GOV Government Building, MIX Mixed-use Development. Dùng lại bản ghi cũ (PLT001–PLT013, đổi tên nếu chưa bị sửa; tiền tố HUB đổi thành BUS), thêm PLT015–PLT021. PLT014 "Other Parking" được lưu trữ nếu chưa có model hay Site nào dùng.
+
+**Lane Type (11 loại của ma trận, thuộc tính `matrixNo`):** 01 1 IN + 1 OUT (LM001), 02 2 IN + 2 OUT (LM002), 03 2 IN + 1 OUT (LM008), 04 1 IN + 2 OUT (LM009), 05 3 IN + 3 OUT (LM010), 06 3 IN + 2 OUT (LM011), 07 2 IN + 3 OUT (LM012), 08 4 IN + 4 OUT (LM013), 09 4 IN + 2 OUT (LM014), 10 2 IN + 4 OUT (LM015), 11 Custom Lane Configuration (LM006, số làn nhập khi tạo bãi). Bốn lane mode cũ (LM003, LM004, LM005, LM007) chuyển "Ngừng dùng", model cũ dùng chúng vẫn chạy.
+
+**Parking Model:** mỗi cặp loại bãi × Lane Type có một model, mã `TIỀN TỐ-NN` (RES-01 … MIX-11), tên "Residential – 1 IN + 1 OUT", trạng thái đã phát hành, đánh dấu `matrix: true`. Model chỉ có cấu trúc làn: barie, controller, vòng từ mỗi làn, camera giám sát tùy chọn, Local Core, Device Gateway tùy chọn. Phương thức vận hành (ANPR, RFID, QR, Ticket…) cấu hình riêng trong model (trường Parking Operation Model) hoặc sinh biến thể từ bộ sinh model (mã RES-01-ANPR).
+
+**Bật/tắt:** Parking Lot Type có trường "Lane Type kích hoạt" (`laneModeIds`, mặc định cả 11). Lưu loại bãi thì model của Lane Type mới bật được tạo ngay; Lane Type tắt thì model không hiện khi tạo bãi (không xóa, không đổi trạng thái). 220 là số tối đa, không bắt buộc bật hết.
+
+**Site và tạo bãi:** Site có trường Parking Lot Type (bắt buộc khi tạo Site mới). Tạo bãi: chọn Đối tác, Site (loại bãi lấy theo Site), Lane Type (chỉ Lane Type đã bật), rồi Parking Model của cặp đó hiện ra để chọn (model ma trận được chọn sẵn, các biến thể có phương thức vận hành nếu có). Máy chủ từ chối model khác loại bãi của Site (409).
+
+**Mã nguồn:** `platform-master-catalog.ts` (20 loại bãi, 15 lane mode, `BASE_DEVICE_TEMPLATE`), `parking-model-generator.ts` (`modelCodeFor`, `modelNameFor`, `matrixPairsToCreate`, `modelEnabled`), `parking-model-matrix.ts` (`syncParkingModelMatrix`, gọi khi seed và khi lưu Parking Lot Type), `platform-master-seed.ts` (nâng cấp `catalogSeed` 3), `lot-create.tsx`.

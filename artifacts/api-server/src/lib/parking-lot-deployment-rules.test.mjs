@@ -8,12 +8,12 @@ import {
   LANE_MODES, LEGACY_VEHICLE_CATEGORIES, PARKING_LOT_TYPES, SAMPLE_PARKING_MODELS, VEHICLE_GROUPS, VEHICLE_TYPES, standardMasterRecords, toVehicleGroups,
 } from "./platform-master-catalog.ts";
 
-test("standard catalogs: 14 parking lot types, 24 vehicle types, 9 lane modes, unique codes, references point backwards", () => {
-  assert.equal(PARKING_LOT_TYPES.length, 14);
-  assert.deepEqual(PARKING_LOT_TYPES.map(([code]) => code), Array.from({ length: 14 }, (_, i) => `PLT${String(i + 1).padStart(3, "0")}`));
+test("standard catalogs: 20 parking lot types, 24 vehicle types, 15 lane modes, unique codes, references point backwards", () => {
+  assert.equal(PARKING_LOT_TYPES.length, 20);
+  assert.deepEqual(PARKING_LOT_TYPES.map(([code]) => code).sort(), [...Array.from({ length: 13 }, (_, i) => `PLT${String(i + 1).padStart(3, "0")}`), "PLT015", "PLT016", "PLT017", "PLT018", "PLT019", "PLT020", "PLT021"]);
   assert.equal(VEHICLE_TYPES.length, 24);
   assert.equal(VEHICLE_TYPES.at(-1)[1], "Special Equipment Vehicle");
-  assert.equal(LANE_MODES.length, 9);
+  assert.equal(LANE_MODES.length, 15);
   assert.equal(LANE_MODES.find((mode) => mode.code === "LM007").barrier, "Không barie (free-flow)");
   const records = standardMasterRecords();
   const seen = new Set();

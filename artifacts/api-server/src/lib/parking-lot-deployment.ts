@@ -11,7 +11,8 @@ import { ensurePlatformMasterSeed } from "./platform-master-seed";
 import {
   carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor, structurePreview, type CatalogEntry,
 } from "./parking-lot-deployment-rules";
-import { generateParkingModel, type CatalogRecord } from "./parking-model-generator";
+import { generateParkingModel, modelEnabled, type CatalogRecord } from "./parking-model-generator";
+import { baseDeviceTemplate } from "./parking-model-matrix";
 import { lanesFitModel } from "./parking-model-rules";
 
 type MasterRecord = typeof platformMasterRecordsTable.$inferSelect;
@@ -38,19 +39,8 @@ async function recordsByIds(ex: Executor, ids: number[]) {
 }
 
 /** Every record a Parking Model refers to, by id: lot type, vehicle types, lane mode, access methods, device types and profiles. */
-async function modelReferences(ex: Executor, model: MasterRecord) {
-  const a = attrs(model);
-  const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
-  const ids = [
-    Number(a.parkingLotTypeId), Number(a.laneModeId), Number(a.operationModelId), ...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
-    ...rows.map((row) => Number(row.deviceTypeId)), ...rows.map((row) => Number(row.profileId)),
-    ...capacityRows(a).map((row) => Number(row.vehicleGroupId ?? row.vehicleTypeId)),
-  ].filter((id) => Number.isSafeInteger(id) && id > 0);
-  const refs = await recordsByIds(ex, ids);
-  // Groups of vehicle types still named directly (records saved before wheel groups), to tell two-wheelers from cars.
-  const categoryIds = [...refs.values()].filter((row) => row.moduleKey === "vehicle-type").map((row) => Number(attrs(row).categoryId)).filter((id) => id > 0 && !refs.has(id));
-  for (const [id, row] of await recordsByIds(ex, categoryIds)) refs.set(id, row);
-  return refs;
+function modelReferences(ex: Executor, model: MasterRecord) {
+  return modelReferencesOfAll(ex, [model]);
 }
 
 const capacityRows = (a: Record<string, unknown>) => Array.isArray(a.capacityByVehicle) ? a.capacityByVehicle as Array<Record<string, unknown>> : [];
@@ -82,7 +72,10 @@ function capacityOf(a: Record<string, unknown>, refs: Map<number, MasterRecord>)
 
 export type ModelSummary = {
   recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
-  parkingLotTypeId: number | null; parkingLotType: string | null; parkingLotTypeCode: string | null;
+  parkingLotTypeId: number | null; parkingLotType: string | null; parkingLotTypeCode: string | null; parkingLotTypeOrder: number | null;
+  laneModeId: number | null; laneModeCode: string | null; laneModeOrder: number | null; matrix: boolean;
+  /** Offered when creating a lot: the Lane Type is one the Parking Lot Type enables. */
+  enabled: boolean;
   operationModelId: number | null; operationModel: string | null; operationModelCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleGroups: string[]; accessMethods: string[];
   entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string; deploymentMode: string | null;
   feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
@@ -90,10 +83,14 @@ export type ModelSummary = {
   deviceRequirements: Array<{ deviceType: string; category: string | null; mandatory: boolean; quantityRule: string | null; quantity: number; scope: string | null; profile: string | null }>;
 };
 
+const orderOf = (value: unknown) => Number.isFinite(Number(value)) && value !== null && value !== "" ? Number(value) : null;
+
 function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelSummary {
   const a = attrs(model);
   const name = (id: unknown) => refs.get(Number(id))?.name ?? null;
   const laneMode = refs.get(Number(a.laneModeId)) ?? null;
+  const lotType = refs.get(Number(a.parkingLotTypeId)) ?? null;
+  const lotTypes = new Map(lotType ? [[lotType.id, attrs(lotType)]] : []);
   const lanes = laneCountsFor(a, laneMode ? attrs(laneMode) : null, {}, null);
   const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
   return {
@@ -101,6 +98,9 @@ function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelS
     description: textOf(a.description), summary: textOf(a.summary),
     parkingLotTypeId: refs.get(Number(a.parkingLotTypeId))?.id ?? null,
     parkingLotType: name(a.parkingLotTypeId), parkingLotTypeCode: refs.get(Number(a.parkingLotTypeId))?.code ?? null,
+    parkingLotTypeOrder: orderOf(attrs(lotType).sortOrder),
+    laneModeId: laneMode?.id ?? null, laneModeCode: laneMode?.code ?? null, laneModeOrder: orderOf(attrs(laneMode).matrixNo), matrix: a.matrix === true,
+    enabled: !lotType?.archivedAt && lotType?.status !== "inactive" && modelEnabled(a, lotTypes),
     operationModelId: refs.get(Number(a.operationModelId))?.id ?? null,
     operationModel: name(a.operationModelId), operationModelCode: refs.get(Number(a.operationModelId))?.code ?? null,
     laneMode: laneMode?.name ?? null, laneLayout: textOf(a.laneDirection) ?? textOf(attrs(laneMode).layout),
@@ -118,15 +118,43 @@ function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelS
   };
 }
 
-/** Published Parking Models a lot can be built from: the built-in MODE_1..CUSTOM and every model Super Admin published. */
+/** Published Parking Models a lot can be built from: the built-in MODE_1..CUSTOM, the matrix and every model Super Admin published. */
 export async function publishedModelCatalog(): Promise<ModelSummary[]> {
   await ensurePlatformMasterSeed();
   const models = await db.select().from(platformMasterRecordsTable).where(and(
     eq(platformMasterRecordsTable.moduleKey, "parking-model"), eq(platformMasterRecordsTable.status, "published"), isNull(platformMasterRecordsTable.archivedAt),
   )).orderBy(asc(platformMasterRecordsTable.code));
-  const summaries: ModelSummary[] = [];
-  for (const model of models) summaries.push(summarize(model, await modelReferences(db, model)));
-  return summaries;
+  const refs = await modelReferencesOfAll(db, models);
+  return models.map((model) => summarize(model, refs));
+}
+
+/** modelReferences of many models in two queries; vehicle types still named directly (records saved before wheel groups) bring their group. */
+async function modelReferencesOfAll(ex: Executor, models: MasterRecord[]) {
+  const ids = models.flatMap((model) => {
+    const a = attrs(model);
+    const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
+    return [
+      Number(a.parkingLotTypeId), Number(a.laneModeId), Number(a.operationModelId), ...idList(a.vehicleGroupIds), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
+      ...rows.map((row) => Number(row.deviceTypeId)), ...rows.map((row) => Number(row.profileId)),
+      ...capacityRows(a).map((row) => Number(row.vehicleGroupId ?? row.vehicleTypeId)),
+    ];
+  }).filter((id) => Number.isSafeInteger(id) && id > 0);
+  const refs = await recordsByIds(ex, ids);
+  const categoryIds = [...refs.values()].filter((row) => row.moduleKey === "vehicle-type").map((row) => Number(attrs(row).categoryId)).filter((id) => id > 0 && !refs.has(id));
+  for (const [id, row] of await recordsByIds(ex, categoryIds)) refs.set(id, row);
+  return refs;
+}
+
+/** A model built on a Site must be of the Site's Parking Lot Type, when the Site has one. */
+export async function assertModelFitsSite(modelRecordId: number, siteId: number) {
+  const rows = await recordsByIds(db, [modelRecordId, siteId]);
+  const model = rows.get(modelRecordId), site = rows.get(siteId);
+  if (!model || model.moduleKey !== "parking-model" || !site || site.moduleKey !== "site") return;
+  const siteType = Number(attrs(site).parkingLotTypeId);
+  const modelType = Number(attrs(model).parkingLotTypeId);
+  if (siteType > 0 && modelType > 0 && siteType !== modelType) {
+    throw new DeploymentError(409, `Parking Model ${model.code} không thuộc loại bãi của Site ${site.code}. Chọn model của đúng loại bãi.`);
+  }
 }
 
 type AppliedRow = typeof parkingLotModelsTable.$inferSelect;
@@ -204,22 +232,25 @@ export async function generateModelDraft(input: Record<string, unknown>) {
     const [record] = Number.isSafeInteger(id) && id > 0 ? await db.select().from(platformMasterRecordsTable).where(and(
       eq(platformMasterRecordsTable.id, id), eq(platformMasterRecordsTable.moduleKey, module), isNull(platformMasterRecordsTable.archivedAt),
     )).limit(1) : [];
-    if (!record) throw new DeploymentError(400, key === "parkingLotTypeId" ? "Chọn Parking Lot Type." : key === "laneModeId" ? "Chọn Lane Type." : "Chọn Parking Operation Model.");
+    if (!record && key === "operationModelId" && (input[key] === undefined || input[key] === null || input[key] === "")) continue;
+    if (!record) throw new DeploymentError(400, key === "parkingLotTypeId" ? "Chọn Parking Lot Type." : key === "laneModeId" ? "Chọn Lane Type." : "Parking Operation Model không hợp lệ.");
     if (record.status === "inactive") throw new DeploymentError(409, `${record.code} đang ngừng dùng.`);
     picked[key] = record;
   }
-  return draftFrom(db, picked.parkingLotTypeId!, picked.laneModeId!, picked.operationModelId!);
+  return draftFrom(db, picked.parkingLotTypeId!, picked.laneModeId!, picked.operationModelId ?? null);
 }
 
 const asCatalog = (record: MasterRecord): CatalogRecord => ({ id: record.id, code: record.code, name: record.name, attributes: attrs(record) });
 
-async function draftFrom(ex: Executor, lotType: MasterRecord, laneMode: MasterRecord, operationModel: MasterRecord) {
-  const template = Array.isArray(attrs(operationModel).deviceTemplate) ? attrs(operationModel).deviceTemplate as Array<Record<string, unknown>> : [];
+async function draftFrom(ex: Executor, lotType: MasterRecord, laneMode: MasterRecord, operationModel: MasterRecord | null) {
+  const baseTemplate = operationModel ? [] : await baseDeviceTemplate(ex);
+  const template = operationModel ? Array.isArray(attrs(operationModel).deviceTemplate) ? attrs(operationModel).deviceTemplate as Array<Record<string, unknown>> : [] : baseTemplate;
   const types = await recordsByIds(ex, template.map((row) => Number(row?.deviceTypeId)).filter((id) => id > 0));
   const deviceCategories = new Map([...types.values()].map((row) => [row.id, textOf(attrs(row).category)] as const));
   const taken = await ex.select({ code: platformMasterRecordsTable.code }).from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.moduleKey, "parking-model"));
-  const draft = generateParkingModel({ lotType: asCatalog(lotType), laneMode: asCatalog(laneMode), operationModel: asCatalog(operationModel), deviceCategories },
-    taken.map((row) => row.code));
+  const draft = generateParkingModel({
+    lotType: asCatalog(lotType), laneMode: asCatalog(laneMode), operationModel: operationModel ? asCatalog(operationModel) : null, deviceCategories, baseTemplate,
+  }, taken.map((row) => row.code));
   const now = new Date();
   const preview = await previewOf(ex, {
     id: 0, moduleKey: "parking-model", code: draft.code, name: draft.name, status: "draft", version: 0, createdBy: null, updatedBy: null,

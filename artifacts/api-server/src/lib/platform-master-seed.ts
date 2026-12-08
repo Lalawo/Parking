@@ -2,9 +2,10 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, platformMasterRecordHistoryTable, platformMasterRecordsTable } from "@workspace/db";
 import { logger } from "./logger";
 import { ensureParkingModelSeed } from "./parking-models";
-import { generateParkingModel, modelCodeFor, type CatalogRecord } from "./parking-model-generator";
+import { syncParkingModelMatrix } from "./parking-model-matrix";
 import {
-  EXAMPLE_MODEL_PLAN, LANE_MODES, LOT_TYPE_MODEL_DEFAULTS, LEGACY_VC2W_NAME, LEGACY_VEHICLE_CATEGORIES, VEHICLE_GROUP_MODULES, VEHICLE_GROUPS, VEHICLE_TYPES, standardMasterRecords, toVehicleGroups, type SeedRecord, type SeedValue,
+  LANE_MODES, LEGACY_LANE_MODE_NAMES, LEGACY_LOT_TYPE_NAMES, LEGACY_LOT_TYPE_PREFIXES, LOT_TYPE_MODEL_DEFAULTS, LEGACY_VC2W_NAME, LEGACY_VEHICLE_CATEGORIES,
+  MATRIX_LANE_MODES, PARKING_LOT_TYPES, RETIRED_LOT_TYPES, VEHICLE_GROUP_MODULES, VEHICLE_GROUPS, VEHICLE_TYPES, standardMasterRecords, toVehicleGroups, type SeedRecord, type SeedValue,
 } from "./platform-master-catalog";
 
 type MasterRecord = typeof platformMasterRecordsTable.$inferSelect;
@@ -80,7 +81,8 @@ async function seedOnce() {
     }
     await upgradeToVehicleGroups(tx, ids);
     await fillGeneratorSettings(tx, ids);
-    await seedExampleModels(tx);
+    await retireOldLotTypes(tx);
+    await syncParkingModelMatrix(tx);
     const models = await tx.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.moduleKey, "parking-model"));
     const builtIns = models.filter((row) => row.moduleKey === "parking-model" && BUILT_IN_MODEL_SETTINGS[row.code] && !row.archivedAt);
     for (const row of builtIns) {
@@ -153,29 +155,60 @@ async function upgradeToVehicleGroups(tx: Tx, ids: Map<string, number>) {
   }
 }
 
-const CATALOG_SEED_LEVEL = 2;
+const CATALOG_SEED_LEVEL = 3;
 
 /**
- * Parking lot types and lane modes seeded before the Parking Model generator get its settings once: the model code
- * prefix and wheel groups of each lot type, the code suffix of each lane mode. Only empty keys are filled, and only
- * once per record (`catalogSeed`), so what Super Admin clears or edits stays.
+ * Settings of the Parking Model matrix, once per record (`catalogSeed`), filling only what is empty so Super Admin's
+ * edits stay: each standard lot type gets its code prefix (RES, APT…), model label, order and wheel groups, and the
+ * name of the 20-type list while it still has its old seeded name; each standard lane mode gets its matrix number
+ * and new name ("1 IN + 1 OUT"), and the lane modes outside the matrix become inactive. Standard lot types that never
+ * had `laneModeIds` enable all 11 Lane Types of the matrix.
  */
 async function fillGeneratorSettings(tx: Tx, ids: Map<string, number>) {
   const rows = await tx.select().from(platformMasterRecordsTable).where(inArray(platformMasterRecordsTable.moduleKey, ["parking-lot-type", "lane-mode"]));
+  const matrixLaneIds = MATRIX_LANE_MODES.map((mode) => ids.get(`lane-mode:${mode.code}`)).filter((id): id is number => Boolean(id));
   for (const row of rows) {
     const attributes = { ...((row.attributes ?? {}) as Record<string, unknown>) };
-    if (Number(attributes.catalogSeed) >= CATALOG_SEED_LEVEL) continue;
-    const defaults: Record<string, unknown> = {};
-    if (row.moduleKey === "parking-lot-type" && LOT_TYPE_MODEL_DEFAULTS[row.code]) {
-      const lotType = LOT_TYPE_MODEL_DEFAULTS[row.code];
-      defaults.modelPrefix = lotType.prefix;
-      defaults.vehicleGroupIds = lotType.groups.map((code) => ids.get(`vehicle-category:${code}`)).filter((id): id is number => Boolean(id));
+    let name = row.name;
+    let status = row.status;
+    const lotType = row.moduleKey === "parking-lot-type" ? LOT_TYPE_MODEL_DEFAULTS[row.code] : undefined;
+    const fresh = Number(attributes.catalogSeed) < CATALOG_SEED_LEVEL || !("catalogSeed" in attributes);
+    let changed = false;
+    if (fresh) {
+      const defaults: Record<string, unknown> = {};
+      if (lotType) {
+        const seed = PARKING_LOT_TYPES.find(([code]) => code === row.code)!;
+        if (LEGACY_LOT_TYPE_NAMES[row.code] === row.name && seed[1] !== row.name) {
+          name = seed[1];
+          attributes.nameVi = seed[2];
+          attributes.characteristics = seed[3];
+        }
+        if (LEGACY_LOT_TYPE_PREFIXES[row.code] && attributes.modelPrefix === LEGACY_LOT_TYPE_PREFIXES[row.code]) attributes.modelPrefix = lotType.prefix;
+        defaults.modelPrefix = lotType.prefix;
+        defaults.modelLabel = lotType.label;
+        defaults.sortOrder = lotType.order;
+        defaults.vehicleGroupIds = lotType.groups.map((code) => ids.get(`vehicle-category:${code}`)).filter((id): id is number => Boolean(id));
+      }
+      const laneMode = row.moduleKey === "lane-mode" ? LANE_MODES.find((mode) => mode.code === row.code) : undefined;
+      if (laneMode) {
+        defaults.codeSuffix = laneMode.codeSuffix;
+        if (laneMode.matrixNo !== null) defaults.matrixNo = laneMode.matrixNo;
+        if (LEGACY_LANE_MODE_NAMES[row.code] === row.name) {
+          name = laneMode.name;
+          attributes.description = laneMode.description;
+        }
+        if (laneMode.inactive && status === "active") status = "inactive";
+      }
+      for (const [key, value] of Object.entries(defaults)) if (isEmpty(attributes[key])) attributes[key] = value;
+      attributes.catalogSeed = CATALOG_SEED_LEVEL;
+      changed = true;
     }
-    const laneMode = row.moduleKey === "lane-mode" ? LANE_MODES.find((mode) => mode.code === row.code) : undefined;
-    if (laneMode) defaults.codeSuffix = laneMode.codeSuffix;
-    for (const [key, value] of Object.entries(defaults)) if (isEmpty(attributes[key])) attributes[key] = value;
-    attributes.catalogSeed = CATALOG_SEED_LEVEL;
-    const [record] = await tx.update(platformMasterRecordsTable).set({ attributes, version: row.version + 1, updatedAt: new Date() })
+    if (lotType && !("laneModeIds" in attributes) && matrixLaneIds.length) {
+      attributes.laneModeIds = matrixLaneIds;
+      changed = true;
+    }
+    if (!changed) continue;
+    const [record] = await tx.update(platformMasterRecordsTable).set({ name, status, attributes, version: row.version + 1, updatedAt: new Date() })
       .where(and(eq(platformMasterRecordsTable.id, row.id), eq(platformMasterRecordsTable.version, row.version))).returning();
     if (record) {
       await tx.insert(platformMasterRecordHistoryTable).values({
@@ -185,44 +218,32 @@ async function fillGeneratorSettings(tx: Tx, ids: Map<string, number>) {
   }
 }
 
-const catalogRecord = (row: MasterRecord): CatalogRecord => ({ id: row.id, code: row.code, name: row.name, attributes: (row.attributes ?? {}) as Record<string, unknown> });
-
-/**
- * The example models of each parking lot type (EXAMPLE_MODEL_PLAN), generated from lot type + lane mode + operation
- * model and published once. A code already there (edited, retired or archived) is left alone.
- */
-async function seedExampleModels(tx: Tx) {
+/** Standard lot types no longer in the list (PLT014 Other Parking) are archived once, when no model or Site uses them. */
+async function retireOldLotTypes(tx: Tx) {
   const rows = await tx.select().from(platformMasterRecordsTable)
-    .where(inArray(platformMasterRecordsTable.moduleKey, ["parking-lot-type", "lane-mode", "operation-model", "parking-model", "device-type"]));
-  const byCode = (module: string, code: string) => rows.find((row) => row.moduleKey === module && row.code === code) ?? null;
-  const deviceCategories = new Map(rows.filter((row) => row.moduleKey === "device-type")
-    .map((row) => [row.id, ((row.attributes ?? {}) as Record<string, unknown>).category as string | null ?? null] as const));
-  for (const [lotTypeCode, operationCode, laneModeCode] of EXAMPLE_MODEL_PLAN) {
-    const lotType = byCode("parking-lot-type", lotTypeCode), laneMode = byCode("lane-mode", laneModeCode), operation = byCode("operation-model", operationCode);
-    if (!lotType || !laneMode || !operation) continue;
-    const input = { lotType: catalogRecord(lotType), laneMode: catalogRecord(laneMode), operationModel: catalogRecord(operation), deviceCategories };
-    const code = modelCodeFor(input.lotType, input.laneMode, input.operationModel);
-    if (byCode("parking-model", code)) continue;
-    const draft = generateParkingModel(input);
-    const [record] = await tx.insert(platformMasterRecordsTable).values({
-      moduleKey: "parking-model", code, name: draft.name, status: "published",
-      attributes: { ...draft.attributes, releaseNote: "Model mẫu của loại bãi: sửa, ngừng phát hành hoặc lưu trữ nếu không dùng." },
-    }).onConflictDoNothing().returning();
-    if (!record) continue;
-    rows.push(record);
-    await tx.insert(platformMasterRecordHistoryTable).values({
-      recordId: record.id, moduleKey: record.moduleKey, version: record.version, action: "seed", snapshot: snapshotOf(record), actorUserId: null,
-    });
+    .where(and(inArray(platformMasterRecordsTable.moduleKey, ["parking-lot-type", "parking-model", "site"]), isNull(platformMasterRecordsTable.archivedAt)));
+  for (const row of rows.filter((item) => item.moduleKey === "parking-lot-type" && RETIRED_LOT_TYPES.includes(item.code))) {
+    const attributes = (row.attributes ?? {}) as Record<string, unknown>;
+    if (attributes.retiredSeed === true) continue;
+    const used = rows.some((item) => item.moduleKey !== "parking-lot-type" && Number(((item.attributes ?? {}) as Record<string, unknown>).parkingLotTypeId) === row.id);
+    const [record] = await tx.update(platformMasterRecordsTable).set({
+      attributes: { ...attributes, retiredSeed: true }, ...(used ? {} : { archivedAt: new Date() }), version: row.version + 1, updatedAt: new Date(),
+    }).where(and(eq(platformMasterRecordsTable.id, row.id), eq(platformMasterRecordsTable.version, row.version))).returning();
+    if (record) {
+      await tx.insert(platformMasterRecordHistoryTable).values({
+        recordId: record.id, moduleKey: record.moduleKey, version: record.version, action: "seed-update", snapshot: snapshotOf(record), actorUserId: null,
+      });
+    }
   }
 }
 
 let seeded: Promise<void> | null = null;
 
 /**
- * Inserts the standard catalogs (14 parking lot types, 24 vehicle types, 9 lane modes, device types, access methods,
- * device profiles, 8 operation models), the sample model "Smart Parking ANPR" and the example models of each parking
- * lot type once. Records already there, edited or archived, are left
- * alone. Never throws: a failed seed is logged and retried on the next call.
+ * Inserts the standard catalogs (20 parking lot types, 24 vehicle types, 11 Lane Types of the matrix and 4 former
+ * lane modes kept inactive, device types, access methods, device profiles, 8 operation models), the sample model
+ * "Smart Parking ANPR" and the Parking Model matrix (lot type × enabled Lane Type) once. Records already there,
+ * edited or archived, are left alone. Never throws: a failed seed is logged and retried on the next call.
  */
 export async function ensurePlatformMasterSeed(): Promise<void> {
   if (!seeded) {
