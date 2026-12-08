@@ -21,6 +21,15 @@ test("attributes must be a bounded plain object", () => {
   assert.deepEqual(validateAttributes(undefined), { ok: true, attributes: {} });
 });
 
+test("a location link must be an https Google Maps link", () => {
+  assert.ok(validateAttributes({ googleMapsUrl: "https://maps.app.goo.gl/AbC123" }).ok);
+  assert.ok(validateAttributes({ googleMapsUrl: "https://www.google.com/maps/place/@21.0245,105.8412,17z" }).ok);
+  assert.ok(validateAttributes({ googleMapsUrl: "" }).ok);
+  assert.equal(validateAttributes({ googleMapsUrl: "javascript:alert(1)" }).ok, false);
+  assert.equal(validateAttributes({ googleMapsUrl: "http://maps.app.goo.gl/x" }).ok, false);
+  assert.equal(validateAttributes({ googleMapsUrl: "https://evil.example/maps.app.goo.gl/" }).ok, false);
+});
+
 test("parking model review and publishing follow the workflow", () => {
   assert.ok(transitionAllowed("parking-model", "draft", "in_review"));
   assert.ok(transitionAllowed("parking-model", "in_review", "approved"));

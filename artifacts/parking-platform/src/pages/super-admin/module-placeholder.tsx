@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, Redirect, useSearch } from "wouter";
 import { ArrowRight, CheckCircle2, Construction } from "lucide-react";
 import { Page, Panel } from "@/pages/cards/shared";
 import { MasterModuleView } from "./master/master-module";
@@ -46,7 +46,9 @@ const DEPLOYMENT_STEPS: Array<{ slug: string; title: string; detail: string; hre
   { slug: "device-configuration", title: "Device Configuration", detail: "IP, giao thức, cấu hình camera, kết nối controller.", href: wizard(6), where: "Triển khai · bước 6" },
   { slug: "commissioning-activation", title: "Commissioning & Activation", detail: "Kiểm tra kết nối, chạy thử, nghiệm thu rồi kích hoạt.", href: wizard(7), where: "Triển khai · bước 7" },
 ];
-const DEPLOYMENT_PAGES: Record<string, number> = { "create-site": 0, "create-parking-lot": 1, "site-deployment-commissioning": 6 };
+const DEPLOYMENT_PAGES: Record<string, number> = { "site-deployment-commissioning": 6 };
+/** Former menu entries, now steps 1 and 2 of Site & Parking Lot Deployment (old links and bookmarks still land there). */
+const MOVED_PAGES: Record<string, string> = { "create-site": wizard(1), "create-parking-lot": wizard(2) };
 
 function DeploymentWorkflow({ current }: { current: number }) {
   return <Panel title="Quy trình triển khai Site và Parking Lot" description="7 bước, theo thứ tự. Mỗi bước mở trang đang dùng cho việc đó." testId="panel-site-deployment-workflow">
@@ -71,6 +73,7 @@ export default function SuperAdminModulePlaceholder() {
   const slug = new URLSearchParams(search).get("page") ?? "";
   const located = useMemo(() => locate(slug), [slug]);
 
+  if (!located && MOVED_PAGES[slug]) return <Redirect to={MOVED_PAGES[slug]} replace />;
   if (!located) return <Page eyebrow="Super Admin" title="Không tìm thấy chức năng" testId="page-super-admin-module">
     <Panel><p className="text-sm text-muted-foreground">Đường dẫn này không ứng với mục nào trong menu. Chọn chức năng từ menu bên trái.</p></Panel>
   </Page>;

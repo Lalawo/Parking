@@ -5,7 +5,7 @@
 
 export type FieldType =
   | "text" | "textarea" | "number" | "money" | "percent" | "select" | "multiselect" | "boolean" | "date" | "time"
-  | "email" | "phone" | "ref" | "refs" | "partner" | "lot" | "province" | "rows";
+  | "email" | "phone" | "map" | "ref" | "refs" | "partner" | "lot" | "province" | "rows";
 
 export type FieldSpec = {
   key: string;
@@ -68,8 +68,7 @@ export const SITE: ModuleSpec = {
     { key: "managerName", label: "Người quản lý", type: "text", required: true, list: true },
     { key: "managerPhone", label: "Điện thoại người quản lý", type: "phone" },
     { key: "managerEmail", label: "Email người quản lý", type: "email" },
-    { key: "latitude", label: "Vĩ độ", type: "number" },
-    { key: "longitude", label: "Kinh độ", type: "number" },
+    { key: "googleMapsUrl", label: "Vị trí Google Maps", type: "map", hint: "Mở Google Maps, chọn đúng địa điểm, bấm Chia sẻ rồi dán link vào đây." },
     { key: "description", label: "Ghi chú", type: "textarea" },
   ],
   backrefs: [
@@ -606,7 +605,6 @@ export const MODULE_VIEWS: Record<string, ModuleView> = {
   // 04 · Site & Parking Lot
   "site-dashboard": { kind: "dashboard", spec: SITE, modules: [SITE, SITE_LOT_ASSIGNMENT] },
   "site-list": list(SITE),
-  "create-site": list(SITE, { create: true }),
   "site-360": { kind: "detail", spec: SITE },
   "site-information": list(SITE, { intro: "Sửa thông tin địa điểm: đối tác, địa chỉ, người quản lý, tọa độ." }),
   "parking-lot-assignment": list(SITE_LOT_ASSIGNMENT),

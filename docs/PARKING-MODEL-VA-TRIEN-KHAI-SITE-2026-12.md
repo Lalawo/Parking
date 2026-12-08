@@ -90,3 +90,21 @@ Bãi tạo từ form Create Parking Lot hoặc từ Partner portal cũng tự á
 ### Đã kiểm thử
 
 Typecheck toàn repo; `test:security` 38/38; bộ hồi quy 237/237; `test:security:http` 12 lỗi giống nhánh deploy (có từ trước). API: sai đối tác bị chặn, gán trùng bị chặn, lưu trữ Site bị chặn, đổi Mode 1 sang Mode 3 sinh lại 19 dòng giữ 5 thiết bị đã gán. Trình duyệt: tạo bãi bằng form mới, sửa bãi, bước 1 sang bước 2 điền sẵn đối tác và Site, Parking Lot Assignment lọc bãi theo Site, Lot 360; không lỗi trang.
+
+## 7. Vị trí bằng link Google Maps (08/12/2026)
+
+- Form Tạo / Sửa Site (Site List, Create Site, nút “+” khi tạo bãi): bỏ ô Vĩ độ và Kinh độ, thay bằng ô **Vị trí Google Maps**. Dán link chia sẻ của Google Maps; có link “Tìm địa chỉ trên Google Maps” theo địa chỉ đã nhập và link “Mở link” để kiểm tra.
+- Nếu link có tọa độ (link đầy đủ `google.com/maps/...@lat,lng` hoặc `?q=lat,lng`), hệ thống tự đọc và lưu kèm tọa độ để ghim trên Bản đồ portfolio. Link rút gọn `maps.app.goo.gl` vẫn lưu được nhưng không có tọa độ.
+- Site cũ đã có vĩ độ, kinh độ được hiển thị thành link Google Maps khi mở form.
+- Tạo bãi: ô Vị trí Google Maps lấy sẵn từ Site. Sửa bãi: bỏ ô vĩ độ, kinh độ, chỉ còn link.
+- API chỉ nhận link `https` của Google Maps (cùng quy tắc với link của bãi xe).
+
+## 8. Gọn menu 04 (08/12/2026)
+
+Bỏ hai submenu **Create Site** và **Create Parking Lot** vì đã trùng với bước 1 và bước 2 của Site & Parking Lot Deployment. Việc tạo vẫn làm được ở:
+
+- Site & Parking Lot Deployment: bước 1 (chọn hoặc “Tạo Site mới”), bước 2 (tạo bãi theo Parking Model). Đây là đường chính khi triển khai bãi mới.
+- Site List: nút “Tạo Site” (thêm nhanh một Site).
+- Parking Lot Management: nút thêm bãi (cùng form với bước 2).
+
+Link cũ `?page=create-site` và `?page=create-parking-lot` tự chuyển sang bước 1 và bước 2; `/super-admin/parking-lots?create=1` vẫn mở form tạo bãi.

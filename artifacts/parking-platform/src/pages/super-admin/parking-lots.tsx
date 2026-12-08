@@ -39,6 +39,7 @@ import { parkingLotCsvRows, parseParkingLotImport, PARKING_LOT_CSV_HEADERS } fro
 import { serializeCsv } from "@/lib/safe-csv";
 import { LotReadiness } from "@/components/lot-readiness";
 import { PROVINCES } from "@/lib/provinces";
+import { coordinatesFromGoogleMapsUrl, googleMapsUrlFor, isGoogleMapsUrl } from "@/lib/google-maps";
 import { useLoad } from "@/pages/cards/shared";
 import { CreateLotDialog, deploymentLabel } from "./lot-create";
 
@@ -89,24 +90,6 @@ function normalizeProvince(city: string) {
 }
 const PAGE_SIZE = 8;
 
-function isGoogleMapsUrl(value: string) {
-  if (!value) return true;
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase();
-    return url.protocol === "https:" && (
-      host === "maps.app.goo.gl" ||
-      host === "goo.gl" ||
-      host === "google.com" ||
-      host.endsWith(".google.com") ||
-      host === "google.com.vn" ||
-      host.endsWith(".google.com.vn")
-    );
-  } catch {
-    return false;
-  }
-}
-
 const formSchema = z.object({
   name: z.string().trim().min(1, "Vui lòng nhập tên bãi xe."),
   partnerId: z.string().min(1, "Vui lòng chọn đối tác."),
@@ -125,12 +108,7 @@ const formSchema = z.object({
   paymentMode: z.enum(["cash", "qr", "cash_qr"]),
   entryLaneCount: z.string().refine((value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 16, "Số làn phải từ 1 đến 16."),
   exitLaneCount: z.string().refine((value) => Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 16, "Số làn phải từ 1 đến 16."),
-  googleMapsUrl: z.string().trim().max(2048, "Liên kết Google Maps quá dài.").refine(isGoogleMapsUrl, "Hãy nhập liên kết Google Maps bảo mật bắt đầu bằng https://."),
-  latitude: z.string().trim().refine((value) => value === "" || (Number.isFinite(Number(value)) && Number(value) >= -90 && Number(value) <= 90), "Vĩ độ phải nằm trong khoảng -90 đến 90."),
-  longitude: z.string().trim().refine((value) => value === "" || (Number.isFinite(Number(value)) && Number(value) >= -180 && Number(value) <= 180), "Kinh độ phải nằm trong khoảng -180 đến 180."),
-}).refine((values) => (values.latitude === "") === (values.longitude === ""), {
-  message: "Nhập cả vĩ độ và kinh độ hoặc để trống cả hai.",
-  path: ["longitude"],
+  googleMapsUrl: z.string().trim().max(2048, "Liên kết Google Maps quá dài.").refine(isGoogleMapsUrl, "Hãy dán link Google Maps bắt đầu bằng https:// (ví dụ https://maps.app.goo.gl/…)."),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -153,8 +131,6 @@ const EMPTY_FORM: FormValues = {
   entryLaneCount: "2",
   exitLaneCount: "2",
   googleMapsUrl: "",
-  latitude: "",
-  longitude: "",
 };
 
 function siteLabel(value: string) {
@@ -329,7 +305,7 @@ export default function SuperAdminParkingLots() {
     setPage(1);
   }, [search, cityFilter, statusFilter, siteFilter, sortKey, sortDirection]);
 
-  /** Create Parking Lot: Partner → Site → Parking Model; lanes and devices come from the model. */
+  /** Creating a lot (button, or ?create=1): Partner → Site → Parking Model; lanes and devices come from the model. */
   function openCreate(modelCode: string | null = null) {
     setCreateModelCode(modelCode);
     setCreateOpen(true);
@@ -365,9 +341,7 @@ export default function SuperAdminParkingLots() {
       paymentMode: lot.paymentMode ?? "cash_qr",
       entryLaneCount: String(lot.entryLaneCount),
       exitLaneCount: String(lot.exitLaneCount),
-      googleMapsUrl: lot.googleMapsUrl ?? "",
-      latitude: lot.latitude == null ? "" : String(lot.latitude),
-      longitude: lot.longitude == null ? "" : String(lot.longitude),
+      googleMapsUrl: lot.googleMapsUrl ?? (lot.latitude != null && lot.longitude != null ? googleMapsUrlFor(lot.latitude, lot.longitude) : ""),
     });
     setEditorOpen(true);
   }
@@ -418,8 +392,8 @@ export default function SuperAdminParkingLots() {
       openingHour: values.openingHour,
       closingHour: values.closingHour,
       googleMapsUrl: values.googleMapsUrl.trim() || null,
-      ...(values.latitude.trim() ? { latitude: Number(values.latitude) } : {}),
-      ...(values.longitude.trim() ? { longitude: Number(values.longitude) } : {}),
+      // The map pin follows the link when it carries coordinates; a short link keeps the saved pin.
+      ...(coordinatesFromGoogleMapsUrl(values.googleMapsUrl) ?? {}),
     };
 
     try {
@@ -881,24 +855,9 @@ export default function SuperAdminParkingLots() {
                           <FieldError message={errors.motorbikeCapacity?.message} />
                         </div>
                         <div className="sm:col-span-2">
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                              <label className={labelClass} htmlFor="lot-latitude">Vĩ độ <span className="font-normal text-[#879289]">(không bắt buộc)</span></label>
-                              <input id="lot-latitude" data-testid="input-lot-latitude" type="number" min="-90" max="90" step="any" {...register("latitude")} placeholder="10.7769" className={inputClass} />
-                              <FieldError message={errors.latitude?.message} />
-                            </div>
-                            <div>
-                              <label className={labelClass} htmlFor="lot-longitude">Kinh độ <span className="font-normal text-[#879289]">(không bắt buộc)</span></label>
-                              <input id="lot-longitude" data-testid="input-lot-longitude" type="number" min="-180" max="180" step="any" {...register("longitude")} placeholder="106.7009" className={inputClass} />
-                              <FieldError message={errors.longitude?.message} />
-                            </div>
-                          </div>
-                          <p className="mt-1 text-[11px] leading-5 text-[#7c887f]">Nhập tọa độ thập phân để hiển thị ghim chính xác trên Bản đồ portfolio.</p>
-                        </div>
-                        <div className="sm:col-span-2">
                           <label className={labelClass} htmlFor="lot-google-maps">Vị trí Google Maps <span className="font-normal text-[#879289]">(không bắt buộc)</span></label>
                           <input id="lot-google-maps" data-testid="input-lot-google-maps" type="url" {...register("googleMapsUrl")} placeholder="https://maps.app.goo.gl/..." className={inputClass} />
-                          <p className="mt-1 text-[11px] leading-5 text-[#7c887f]">Mở Google Maps tại đúng vị trí, chọn Chia sẻ → Sao chép đường liên kết rồi dán vào đây.</p>
+                          <p className="mt-1 text-[11px] leading-5 text-[#7c887f]">Mở Google Maps tại đúng vị trí, chọn Chia sẻ, sao chép đường liên kết rồi dán vào đây. Ghim trên Bản đồ portfolio lấy tọa độ từ link khi link có tọa độ.</p>
                           <FieldError message={errors.googleMapsUrl?.message} />
                         </div>
                       </div>
