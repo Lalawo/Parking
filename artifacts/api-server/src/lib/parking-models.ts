@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, platformMasterRecordHistoryTable, platformMasterRecordsTable } from "@workspace/db";
 import { logger } from "./logger";
+import { ensurePlatformMasterSeed } from "./platform-master-seed";
 import { BUILT_IN_PARKING_MODELS, PARKING_MODEL_CODES, type ParkingModelCode } from "./parking-model-rules";
 
 export { lanesFitModel, BUILT_IN_PARKING_MODELS, PARKING_MODEL_CODES } from "./parking-model-rules";
@@ -84,11 +85,8 @@ function deploymentCode(value: unknown, fallback: string) {
  * existing lots invalid.
  */
 export async function loadParkingModels(): Promise<ParkingModelOption[]> {
-  try {
-    await ensureParkingModelSeed();
-  } catch (error) {
-    logger.warn({ error }, "parking model seed failed; using built-in models");
-  }
+  // Also seeds the catalogs the models refer to (lane modes, device types…); never throws.
+  await ensurePlatformMasterSeed();
   let records: Array<typeof platformMasterRecordsTable.$inferSelect> = [];
   try {
     records = await db.select().from(platformMasterRecordsTable).where(and(

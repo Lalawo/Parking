@@ -10,6 +10,7 @@ import { resolveOperatingStatus } from "../lib/operating-hours";
 import { ensureLotLanes, lotSiteCode } from "../lib/lot-lanes";
 import { SITE_CONFIGURATION_CATALOG, CONFIG_VEHICLES, CONFIG_VEHICLE_LABEL, type ConfigVehicle } from "../lib/site-configuration-catalog";
 import { lanesFitModel, loadParkingModels } from "../lib/parking-models";
+import { applyBuiltInModel, applyParkingModel, linkLotToSite } from "../lib/parking-lot-deployment";
 import { z } from "zod";
 
 const router = Router();
@@ -73,7 +74,7 @@ function unavailableAssignedLanes(assignedLanes: string[], lotId: number, entryL
   });
 }
 
-async function laneAssignmentImpact(lotId: number, entryLaneCount: number, exitLaneCount: number, queryDb: any = db) {
+export async function laneAssignmentImpact(lotId: number, entryLaneCount: number, exitLaneCount: number, queryDb: any = db) {
   const accounts = await queryDb.select({
     id: usersTable.id,
     name: usersTable.name,
@@ -395,6 +396,40 @@ async function partnerExists(partnerId: number) {
   return Boolean(partner);
 }
 
+/**
+ * After a lot is created: Super Admin may name the published Parking Model ({ parkingModelRecordId }) and Site
+ * ({ siteId }) it is built for; otherwise the master record of its built-in mode is applied. This creates the
+ * device list of the deployment workflow. Never fails the creation: problems are returned as `deployment.error`.
+ */
+async function deployNewLot(req: Request, lotId: number, parkingMode: string) {
+  const superAdmin = req.auth?.role === "super_admin";
+  const modelRecordId = superAdmin ? Number(req.body?.parkingModelRecordId) : NaN;
+  const siteId = superAdmin ? Number(req.body?.siteId) : NaN;
+  const actor = req.auth?.userId ?? null;
+  const result: { model?: unknown; site?: unknown; error?: string } = {};
+  let lotChanges: Record<string, unknown> = {};
+  try {
+    const applied = Number.isSafeInteger(modelRecordId) && modelRecordId > 0
+      ? await applyParkingModel({ lotId, modelRecordId, entryLanes: req.body?.entryLaneCount, exitLanes: req.body?.exitLaneCount, actorUserId: actor })
+      : await applyBuiltInModel(lotId, parkingMode, actor);
+    if (applied) {
+      result.model = applied;
+      lotChanges = { parkingMode: applied.parkingMode, entryLaneCount: applied.entryLanes, exitLaneCount: applied.exitLanes, deploymentMode: applied.deploymentMode };
+    }
+  } catch (error) {
+    req.log.warn({ error, lotId }, "parking model could not be applied to the new lot");
+    result.error = error instanceof Error ? error.message : "Không áp dụng được Parking Model.";
+  }
+  if (Number.isSafeInteger(siteId) && siteId > 0) {
+    try {
+      result.site = await linkLotToSite(lotId, siteId, actor);
+    } catch (error) {
+      result.error = error instanceof Error ? error.message : "Không gắn được Site.";
+    }
+  }
+  return { result, lotChanges };
+}
+
 /** Parking models (MODE) a lot can use, as published in Super Admin master data (5.1 Parking Model Management). */
 router.get("/parking-models", async (req, res): Promise<void> => {
   try {
@@ -509,10 +544,11 @@ router.post("/", async (req, res): Promise<void> => {
       return createdLot;
     });
     res.locals.grantLotScope?.(lot.id);
+    const deployment = await deployNewLot(req, lot.id, lot.parkingMode);
     const [partner] = await db.select().from(partnersTable).where(eq(partnersTable.id, lot.partnerId));
     await enqueueWebhookEvent("parking_lot.created", { parkingLotId: lot.id, partnerId: lot.partnerId, status: lot.status }, `parking_lot.created:${lot.id}`)
       .catch((error) => req.log.error({ error, eventType: "parking_lot.created" }, "could not enqueue webhook event"));
-    res.status(201).json({ ...lot, partnerName: partner?.companyName ?? "", vehiclesInside: 0, occupancyRate: 0, revenueToday: 0, latitude: lot.latitude ? Number(lot.latitude) : null, longitude: lot.longitude ? Number(lot.longitude) : null });
+    res.status(201).json({ ...lot, ...deployment.lotChanges, deployment: deployment.result, partnerName: partner?.companyName ?? "", vehiclesInside: 0, occupancyRate: 0, revenueToday: 0, latitude: lot.latitude ? Number(lot.latitude) : null, longitude: lot.longitude ? Number(lot.longitude) : null });
   } catch (err) {
     if (getDatabaseErrorCode(err) === "23503") {
       res.status(400).json({ error: "Đối tác được chọn không tồn tại." });

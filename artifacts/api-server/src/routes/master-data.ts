@@ -6,6 +6,7 @@ import {
 import {
   MODULE_KEY_PATTERN, normalizeName, statusAfterEdit, statusAllowed, transitionAllowed, validateAttributes, validateCreate,
 } from "../lib/master-data";
+import { ensurePlatformMasterSeed } from "../lib/platform-master-seed";
 
 /**
  * Super Admin master data: /api/platform-admin/master-data/modules/:module[/:id]. Super Admin only.
@@ -94,6 +95,7 @@ router.get("/lost-damaged-cases", async (req, res) => {
 
 router.get("/summary", async (req, res) => {
   if (!superAdminOnly(req, res)) return;
+  await ensurePlatformMasterSeed();
   const rows = await db.select({
     moduleKey: platformMasterRecordsTable.moduleKey, status: platformMasterRecordsTable.status, total: count(),
   }).from(platformMasterRecordsTable).where(isNull(platformMasterRecordsTable.archivedAt))
@@ -121,6 +123,7 @@ router.get("/modules/:module", async (req, res) => {
   if (!superAdminOnly(req, res)) return;
   const moduleKey = moduleKeyOf(req, res);
   if (!moduleKey) return;
+  await ensurePlatformMasterSeed();
   const q = String(req.query.q ?? "").trim().slice(0, 100);
   const status = String(req.query.status ?? "").trim();
   const archived = req.query.archived === "1";

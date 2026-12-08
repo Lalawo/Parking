@@ -329,6 +329,15 @@ function ListView({ view }: { view: Extract<ModuleView, { kind: "list" }> }) {
   const [formOpen, setFormOpen] = useState(Boolean(view.create));
   const [historyOf, setHistoryOf] = useState<MasterRecord | null>(null);
   const action = useAction(reload);
+  // ?id= opens that record's form once the list is loaded (links from other screens, e.g. the deployment workflow).
+  const [openId, setOpenId] = useQueryParam("id");
+  useEffect(() => {
+    const record = openId ? data?.find((row) => row.id === Number(openId)) : undefined;
+    if (!record) return;
+    setEditing(record);
+    setFormOpen(true);
+    setOpenId("");
+  }, [openId, data]);
   const rows = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase("vi");
     return (data ?? []).filter((row) => (!preset || row.attributes[preset.key] === preset.value)

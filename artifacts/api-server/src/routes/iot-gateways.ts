@@ -118,8 +118,9 @@ router.post("/", async (req, res): Promise<void> => {
   try {
     const [lot] = await db.select({ id: parkingLotsTable.id, status: parkingLotsTable.status })
       .from(parkingLotsTable).where(eq(parkingLotsTable.id, parsed.data.lotId)).limit(1);
-    if (!lot || lot.status !== "active") {
-      res.status(400).json({ error: "Chỉ đăng ký gateway vào bãi đang hoạt động." });
+    // A lot being deployed (pending approval) gets its Edge / gateway installed before it is activated.
+    if (!lot || !["active", "pending", "maintenance"].includes(lot.status)) {
+      res.status(400).json({ error: "Chỉ đăng ký gateway vào bãi đang hoạt động hoặc đang triển khai." });
       return;
     }
     const [gateway] = await db.insert(iotGatewaysTable).values({

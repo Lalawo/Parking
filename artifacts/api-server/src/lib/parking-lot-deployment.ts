@@ -1,0 +1,358 @@
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  db, devicesTable, iotGatewaysTable, parkingGatesTable, parkingLotDeviceRequirementsTable, parkingLotModelsTable, parkingLotsTable, partnersTable,
+  platformMasterRecordHistoryTable, platformMasterRecordsTable, systemLogsTable,
+} from "@workspace/db";
+import { ensureLotLanes } from "./lot-lanes";
+import { ensurePlatformMasterSeed } from "./platform-master-seed";
+import {
+  carryAssignments, expandDeviceRequirements, inventorySourceFor, laneCountsFor, laneName, lanesOf, parkingModeFor, type CatalogEntry,
+} from "./parking-lot-deployment-rules";
+import { lanesFitModel } from "./parking-model-rules";
+
+type MasterRecord = typeof platformMasterRecordsTable.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+export const DEPLOYMENT_MODES = ["SINGLE_LOCAL", "SITE_CORE_EDGE", "HIGH_AVAILABILITY", "MULTI_SITE"] as const;
+
+const attrs = (record: MasterRecord | null | undefined) => ((record?.attributes ?? {}) as Record<string, unknown>);
+const idList = (value: unknown) => Array.isArray(value) ? value.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0) : [];
+const textOf = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
+
+/** "SINGLE_LOCAL · Một máy tại bãi" → "SINGLE_LOCAL". */
+export function deploymentCodeOf(value: unknown) {
+  const code = typeof value === "string" ? value.split("·")[0].trim().toUpperCase() : "";
+  return (DEPLOYMENT_MODES as readonly string[]).includes(code) ? code as typeof DEPLOYMENT_MODES[number] : null;
+}
+
+async function recordsByIds(ex: Executor, ids: number[]) {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return new Map<number, MasterRecord>();
+  const rows = await ex.select().from(platformMasterRecordsTable).where(inArray(platformMasterRecordsTable.id, unique));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** Every record a Parking Model refers to, by id: lot type, vehicle types, lane mode, access methods, device types and profiles. */
+async function modelReferences(ex: Executor, model: MasterRecord) {
+  const a = attrs(model);
+  const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
+  const ids = [
+    Number(a.parkingLotTypeId), Number(a.laneModeId), ...idList(a.vehicleTypeIds), ...idList(a.accessMethodIds),
+    ...rows.map((row) => Number(row.deviceTypeId)), ...rows.map((row) => Number(row.profileId)),
+  ].filter((id) => Number.isSafeInteger(id) && id > 0);
+  return recordsByIds(ex, ids);
+}
+
+export type ModelSummary = {
+  recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
+  parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null; vehicleTypes: string[]; accessMethods: string[];
+  entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string; deploymentMode: string | null;
+  feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
+  deviceRequirements: Array<{ deviceType: string; category: string | null; mandatory: boolean; quantityRule: string | null; quantity: number; scope: string | null; profile: string | null }>;
+};
+
+function summarize(model: MasterRecord, refs: Map<number, MasterRecord>): ModelSummary {
+  const a = attrs(model);
+  const name = (id: unknown) => refs.get(Number(id))?.name ?? null;
+  const laneMode = refs.get(Number(a.laneModeId)) ?? null;
+  const lanes = laneCountsFor(a, laneMode ? attrs(laneMode) : null, {}, null);
+  const rows = Array.isArray(a.deviceRequirements) ? a.deviceRequirements as Array<Record<string, unknown>> : [];
+  return {
+    recordId: model.id, code: model.code, name: model.name, version: model.version,
+    description: textOf(a.description), summary: textOf(a.summary),
+    parkingLotType: name(a.parkingLotTypeId), parkingLotTypeCode: refs.get(Number(a.parkingLotTypeId))?.code ?? null,
+    laneMode: laneMode?.name ?? null, laneLayout: textOf(a.laneDirection) ?? textOf(attrs(laneMode).layout),
+    vehicleTypes: idList(a.vehicleTypeIds).map((id) => name(id)).filter((value): value is string => Boolean(value)),
+    accessMethods: idList(a.accessMethodIds).map((id) => name(id)).filter((value): value is string => Boolean(value)),
+    entryLanes: lanes.entry, exitLanes: lanes.exit, flexibleLanes: lanes.flexible, parkingMode: parkingModeFor(model.code, lanes.entry, lanes.exit),
+    deploymentMode: deploymentCodeOf(a.deploymentMode), feeModel: textOf(a.feeModel), accessControlMode: textOf(a.accessControlMode),
+    barrierRequirement: textOf(a.barrierRequirement),
+    deviceRequirements: rows.filter((row) => refs.has(Number(row.deviceTypeId))).map((row) => ({
+      deviceType: name(row.deviceTypeId)!, category: textOf(attrs(refs.get(Number(row.deviceTypeId))).category),
+      mandatory: row.mandatory !== false, quantityRule: textOf(row.quantityRule), quantity: Number(row.quantity) > 0 ? Number(row.quantity) : 1,
+      scope: textOf(row.scope), profile: name(row.profileId),
+    })),
+  };
+}
+
+/** Published Parking Models a lot can be built from: the built-in MODE_1..CUSTOM and every model Super Admin published. */
+export async function publishedModelCatalog(): Promise<ModelSummary[]> {
+  await ensurePlatformMasterSeed();
+  const models = await db.select().from(platformMasterRecordsTable).where(and(
+    eq(platformMasterRecordsTable.moduleKey, "parking-model"), eq(platformMasterRecordsTable.status, "published"), isNull(platformMasterRecordsTable.archivedAt),
+  )).orderBy(asc(platformMasterRecordsTable.code));
+  const summaries: ModelSummary[] = [];
+  for (const model of models) summaries.push(summarize(model, await modelReferences(db, model)));
+  return summaries;
+}
+
+async function writeLog(ex: Executor, actorUserId: number | null, action: string, lotId: number, details: Record<string, unknown>) {
+  await ex.insert(systemLogsTable).values({
+    userId: actorUserId, action, module: "platform_admin", entityType: "parking_lot", entityId: lotId, details: JSON.stringify(details), level: "info",
+  });
+}
+
+export class DeploymentError extends Error {
+  constructor(public status: number, message: string, public details?: unknown) { super(message); }
+}
+
+/** Builds the device lines of a lot from its applied model and current lanes, keeping devices already assigned. */
+async function regenerate(tx: Tx, lotId: number, model: MasterRecord, entry: number, exit: number) {
+  const refs = await modelReferences(tx, model);
+  const a = attrs(model);
+  const catalog = (module: string) => new Map<number, CatalogEntry>([...refs.values()].filter((row) => row.moduleKey === module)
+    .map((row) => [row.id, { id: row.id, code: row.code, name: row.name, category: textOf(attrs(row).category) }]));
+  const protocols = Array.isArray(a.compatibilityProtocols) ? (a.compatibilityProtocols as unknown[]).filter((p) => typeof p === "string").join(", ") : "";
+  const compatibility = [protocols, textOf(a.compatibilityNote)].filter(Boolean).join(" · ") || null;
+  const lines = expandDeviceRequirements(a.deviceRequirements, lanesOf(lotId, entry, exit), catalog("device-type"), catalog("device-profile"), compatibility);
+  const previous = await tx.select().from(parkingLotDeviceRequirementsTable).where(eq(parkingLotDeviceRequirementsTable.lotId, lotId));
+  const kept = carryAssignments(lines, previous);
+  // The exit barrier every exit lane already has (lib/lot-lanes.ts) fills that lane's barrier line.
+  const gates = await tx.select({ laneKey: parkingGatesTable.laneKey, deviceId: parkingGatesTable.deviceId }).from(parkingGatesTable).where(eq(parkingGatesTable.lotId, lotId));
+  const used = new Set(kept.map((line) => line.assignedDeviceId).filter((id): id is number => id !== null));
+  for (const line of kept) {
+    if (line.deviceCategory !== "Barrier" || line.laneDirection !== "exit" || line.assignedDeviceId || line.assignedGatewayId) continue;
+    const barrier = gates.find((gate) => gate.laneKey === line.laneKey)?.deviceId ?? null;
+    if (barrier && !used.has(barrier)) {
+      used.add(barrier);
+      Object.assign(line, { assignedDeviceId: barrier, assignedAt: new Date() });
+    }
+  }
+  await tx.delete(parkingLotDeviceRequirementsTable).where(eq(parkingLotDeviceRequirementsTable.lotId, lotId));
+  if (kept.length) await tx.insert(parkingLotDeviceRequirementsTable).values(kept.map((line) => ({ ...line, lotId })));
+  return { lines: kept.length, kept: kept.filter((line) => line.assignedDeviceId || line.assignedGatewayId).length };
+}
+
+export type ApplyInput = {
+  lotId: number; modelRecordId: number; entryLanes?: unknown; exitLanes?: unknown; actorUserId: number | null;
+  /** Accounts assigned to lanes that would disappear; the change is refused while there are any. */
+  laneImpact?: (lotId: number, entry: number, exit: number, tx: Tx) => Promise<unknown[]>;
+};
+
+/**
+ * Steps 2–4: builds a lot from a published Parking Model. Sets the lot's Parking Mode, lane counts and deployment mode,
+ * creates the Entry / Exit lanes (gates) and the device list. Applying again (or another model) keeps assigned devices.
+ */
+export async function applyParkingModel(input: ApplyInput) {
+  await ensurePlatformMasterSeed();
+  return db.transaction(async (tx) => {
+    const [lot] = await tx.select().from(parkingLotsTable).where(eq(parkingLotsTable.id, input.lotId)).limit(1);
+    if (!lot) throw new DeploymentError(404, "Không tìm thấy bãi xe.");
+    const [model] = await tx.select().from(platformMasterRecordsTable).where(and(
+      eq(platformMasterRecordsTable.id, input.modelRecordId), eq(platformMasterRecordsTable.moduleKey, "parking-model"),
+    )).limit(1);
+    if (!model || model.archivedAt) throw new DeploymentError(404, "Không tìm thấy Parking Model.");
+    if (model.status !== "published") throw new DeploymentError(409, "Chỉ dùng được Parking Model đã phát hành.");
+    const a = attrs(model);
+    const laneModeRecord = (await recordsByIds(tx, [Number(a.laneModeId)].filter((id) => id > 0))).get(Number(a.laneModeId)) ?? null;
+    const lanes = laneCountsFor(a, laneModeRecord ? attrs(laneModeRecord) : null, { entry: input.entryLanes, exit: input.exitLanes },
+      { entry: lot.entryLaneCount, exit: lot.exitLaneCount });
+    const parkingMode = parkingModeFor(model.code, lanes.entry, lanes.exit);
+    if (!lanesFitModel(parkingMode, lanes.entry, lanes.exit)) throw new DeploymentError(400, "Số làn vào/ra không hợp lệ (1–16 mỗi chiều).");
+    if (input.laneImpact && (lanes.entry < lot.entryLaneCount || lanes.exit < lot.exitLaneCount)) {
+      const affected = await input.laneImpact(lot.id, lanes.entry, lanes.exit, tx);
+      if (affected.length) throw new DeploymentError(409, "Có tài khoản đang được phân công vào làn sẽ bị bỏ. Đổi phân công trước khi giảm số làn.", { affected });
+    }
+    const deploymentMode = deploymentCodeOf(a.deploymentMode) ?? lot.deploymentMode;
+    await tx.update(parkingLotsTable).set({
+      parkingMode: parkingMode as typeof lot.parkingMode, entryLaneCount: lanes.entry, exitLaneCount: lanes.exit, deploymentMode,
+    }).where(eq(parkingLotsTable.id, lot.id));
+    const lanesResult = await ensureLotLanes(tx, lot.id);
+    const snapshot = { code: model.code, name: model.name, version: model.version, attributes: a };
+    await tx.insert(parkingLotModelsTable).values({
+      lotId: lot.id, modelRecordId: model.id, modelCode: model.code, modelName: model.name, modelVersion: model.version, snapshot, appliedBy: input.actorUserId,
+    }).onConflictDoUpdate({
+      target: parkingLotModelsTable.lotId,
+      set: { modelRecordId: model.id, modelCode: model.code, modelName: model.name, modelVersion: model.version, snapshot, appliedBy: input.actorUserId, appliedAt: new Date() },
+    });
+    const requirements = await regenerate(tx, lot.id, model, lanes.entry, lanes.exit);
+    await writeLog(tx, input.actorUserId, "site_deployment.model_applied", lot.id, {
+      model: model.code, version: model.version, parkingMode, entryLanes: lanes.entry, exitLanes: lanes.exit, ...requirements,
+    });
+    return { lotId: lot.id, parkingMode, entryLanes: lanes.entry, exitLanes: lanes.exit, deploymentMode, createdGates: lanesResult.createdGates, requirements };
+  });
+}
+
+/** Applies the published master record of a built-in mode (MODE_1..CUSTOM) to a newly created lot. Best effort. */
+export async function applyBuiltInModel(lotId: number, parkingMode: string, actorUserId: number | null) {
+  await ensurePlatformMasterSeed();
+  const [model] = await db.select({ id: platformMasterRecordsTable.id }).from(platformMasterRecordsTable).where(and(
+    eq(platformMasterRecordsTable.moduleKey, "parking-model"), eq(platformMasterRecordsTable.code, parkingMode),
+    eq(platformMasterRecordsTable.status, "published"), isNull(platformMasterRecordsTable.archivedAt),
+  )).limit(1);
+  if (!model) return null;
+  return applyParkingModel({ lotId, modelRecordId: model.id, actorUserId });
+}
+
+/** Step 1 ↔ 2: which Site a lot belongs to (master record "site-lot-assignment"). */
+async function siteOfLot(ex: Executor, lotId: number) {
+  const [assignment] = await ex.select().from(platformMasterRecordsTable).where(and(
+    eq(platformMasterRecordsTable.moduleKey, "site-lot-assignment"), isNull(platformMasterRecordsTable.archivedAt),
+    sql`(${platformMasterRecordsTable.attributes}->>'lotId')::text = ${String(lotId)}`,
+  )).limit(1);
+  const siteId = Number(attrs(assignment).siteId);
+  if (!assignment || !siteId) return { assignment: assignment ?? null, site: null };
+  const [site] = await ex.select().from(platformMasterRecordsTable).where(and(eq(platformMasterRecordsTable.id, siteId), eq(platformMasterRecordsTable.moduleKey, "site"))).limit(1);
+  return { assignment, site: site ?? null };
+}
+
+export async function linkLotToSite(lotId: number, siteId: number, actorUserId: number | null) {
+  return db.transaction(async (tx) => {
+    const [lot] = await tx.select({ id: parkingLotsTable.id, name: parkingLotsTable.name, partnerId: parkingLotsTable.partnerId }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+    if (!lot) throw new DeploymentError(404, "Không tìm thấy bãi xe.");
+    const [site] = await tx.select().from(platformMasterRecordsTable).where(and(eq(platformMasterRecordsTable.id, siteId), eq(platformMasterRecordsTable.moduleKey, "site"), isNull(platformMasterRecordsTable.archivedAt))).limit(1);
+    if (!site) throw new DeploymentError(404, "Không tìm thấy Site.");
+    const sitePartner = Number(attrs(site).partnerId);
+    if (sitePartner && sitePartner !== lot.partnerId) throw new DeploymentError(409, "Site thuộc đối tác khác với đối tác sở hữu bãi.");
+    const { assignment } = await siteOfLot(tx, lotId);
+    const attributes = { ...attrs(assignment), siteId, lotId, effectiveFrom: attrs(assignment).effectiveFrom ?? new Date().toISOString().slice(0, 10) };
+    let record: MasterRecord | undefined;
+    if (assignment) {
+      [record] = await tx.update(platformMasterRecordsTable).set({ attributes, version: assignment.version + 1, updatedAt: new Date() })
+        .where(eq(platformMasterRecordsTable.id, assignment.id)).returning();
+    } else {
+      [record] = await tx.insert(platformMasterRecordsTable).values({
+        moduleKey: "site-lot-assignment", code: `SLA-${String(lotId).padStart(6, "0")}`, name: `${site.name} · ${lot.name}`.slice(0, 200), status: "active", attributes,
+      }).onConflictDoUpdate({ target: [platformMasterRecordsTable.moduleKey, platformMasterRecordsTable.code], set: { attributes, archivedAt: null, updatedAt: new Date() } }).returning();
+    }
+    if (record) {
+      await tx.insert(platformMasterRecordHistoryTable).values({
+        recordId: record.id, moduleKey: record.moduleKey, version: record.version, action: assignment ? "update" : "create",
+        snapshot: { code: record.code, name: record.name, status: record.status, attributes: record.attributes, archived: false }, actorUserId,
+      });
+    }
+    await writeLog(tx, actorUserId, "site_deployment.site_linked", lotId, { siteId, site: site.code });
+    return { siteId, assignmentId: record?.id ?? null };
+  });
+}
+
+const laneLabel = (laneKey: string | null) => laneName(laneKey);
+
+/** Everything the 7-step deployment page shows for one lot. */
+export async function loadDeployment(lotId: number) {
+  await ensurePlatformMasterSeed();
+  const [lot] = await db.select({
+    id: parkingLotsTable.id, name: parkingLotsTable.name, address: parkingLotsTable.address, city: parkingLotsTable.city, status: parkingLotsTable.status,
+    siteCode: parkingLotsTable.siteCode, partnerId: parkingLotsTable.partnerId, partnerName: partnersTable.companyName, partnerStatus: partnersTable.status,
+    parkingMode: parkingLotsTable.parkingMode, deploymentMode: parkingLotsTable.deploymentMode, capacity: parkingLotsTable.capacity,
+    entryLaneCount: parkingLotsTable.entryLaneCount, exitLaneCount: parkingLotsTable.exitLaneCount,
+  }).from(parkingLotsTable).innerJoin(partnersTable, eq(partnersTable.id, parkingLotsTable.partnerId)).where(eq(parkingLotsTable.id, lotId)).limit(1);
+  if (!lot) return null;
+  const { site } = await siteOfLot(db, lotId);
+  const [applied] = await db.select().from(parkingLotModelsTable).where(eq(parkingLotModelsTable.lotId, lotId)).limit(1);
+  const [liveModel] = applied?.modelRecordId
+    ? await db.select().from(platformMasterRecordsTable).where(eq(platformMasterRecordsTable.id, applied.modelRecordId)).limit(1) : [];
+  const modelSummary = liveModel ? summarize(liveModel, await modelReferences(db, liveModel)) : null;
+  const gates = await db.select({
+    id: parkingGatesTable.id, name: parkingGatesTable.name, laneKey: parkingGatesTable.laneKey, gateType: parkingGatesTable.gateType,
+    status: parkingGatesTable.status, deviceId: parkingGatesTable.deviceId,
+  }).from(parkingGatesTable).where(eq(parkingGatesTable.lotId, lotId)).orderBy(asc(parkingGatesTable.id));
+  const lanes = gates.filter((gate) => gate.laneKey && /^\d+:(entry|exit):\d+$/.test(gate.laneKey) && gate.status !== "maintenance");
+  const requirements = await db.select().from(parkingLotDeviceRequirementsTable).where(eq(parkingLotDeviceRequirementsTable.lotId, lotId))
+    .orderBy(asc(parkingLotDeviceRequirementsTable.lineNo));
+  const devices = await db.select({
+    id: devicesTable.id, deviceId: devicesTable.deviceId, name: devicesTable.name, type: devicesTable.type, vendor: devicesTable.vendor, model: devicesTable.model,
+    serialNumber: devicesTable.serialNumber, ipAddress: devicesTable.ipAddress, port: devicesTable.port, protocol: devicesTable.protocol,
+    connectionType: devicesTable.connectionType, laneCode: devicesTable.laneCode, laneDirection: devicesTable.laneDirection,
+    firmwareVersion: devicesTable.firmwareVersion, status: devicesTable.status, lastOnline: devicesTable.lastOnline,
+  }).from(devicesTable).where(eq(devicesTable.lotId, lotId)).orderBy(asc(devicesTable.deviceId));
+  const gateways = await db.select({
+    id: iotGatewaysTable.id, name: iotGatewaysTable.name, serialNumber: iotGatewaysTable.serialNumber, ipAddress: iotGatewaysTable.ipAddress,
+    model: iotGatewaysTable.model, manufacturer: iotGatewaysTable.manufacturer, firmwareVersion: iotGatewaysTable.firmwareVersion,
+    status: iotGatewaysTable.status, lastHeartbeat: iotGatewaysTable.lastHeartbeat,
+  }).from(iotGatewaysTable).where(eq(iotGatewaysTable.lotId, lotId)).orderBy(asc(iotGatewaysTable.name));
+  const deviceById = new Map(devices.map((device) => [device.id, device]));
+  const gatewayById = new Map(gateways.map((gateway) => [gateway.id, gateway]));
+  const lines = requirements.map((line) => {
+    const device = line.assignedDeviceId ? deviceById.get(line.assignedDeviceId) ?? null : null;
+    const gateway = line.assignedGatewayId ? gatewayById.get(line.assignedGatewayId) ?? null : null;
+    const configured = device ? device.connectionType === "manual" || Boolean(device.ipAddress && device.protocol) : gateway ? Boolean(gateway.ipAddress) : false;
+    const online = device ? device.status === "online" : gateway ? gateway.status === "online" : false;
+    return {
+      id: line.id, lineNo: line.lineNo, deviceTypeCode: line.deviceTypeCode, deviceTypeName: line.deviceTypeName, deviceCategory: line.deviceCategory,
+      required: line.required, scope: line.scope, laneKey: line.laneKey, laneName: laneLabel(line.laneKey), laneDirection: line.laneDirection,
+      profileName: line.profileName, compatibility: line.compatibility, source: inventorySourceFor(line.deviceCategory),
+      assignedDeviceId: line.assignedDeviceId, assignedGatewayId: line.assignedGatewayId, assignedAt: line.assignedAt,
+      assigned: device ? { kind: "device" as const, ...device } : gateway ? { kind: "gateway" as const, ...gateway } : null,
+      configured, online,
+    };
+  });
+  const required = lines.filter((line) => line.required);
+  const assignedRequired = required.filter((line) => line.assigned).length;
+  const configuredRequired = required.filter((line) => line.assigned && line.configured).length;
+  const onlineRequired = required.filter((line) => line.assigned && line.online).length;
+  const entryLanes = lanes.filter((gate) => gate.laneKey!.includes(":entry:")).length;
+  const exitLanes = lanes.filter((gate) => gate.laneKey!.includes(":exit:")).length;
+  const steps = [
+    { key: "site", done: Boolean(site) },
+    { key: "lot", done: Boolean(applied) },
+    { key: "structure", done: entryLanes >= lot.entryLaneCount && exitLanes >= lot.exitLaneCount && lot.entryLaneCount > 0 },
+    { key: "requirements", done: requirements.length > 0 },
+    { key: "assignment", done: required.length > 0 && assignedRequired === required.length },
+    { key: "configuration", done: required.length > 0 && configuredRequired === required.length },
+    { key: "commissioning", done: lot.status === "active" && Boolean(lot.siteCode) },
+  ];
+  return {
+    lot, site: site ? { id: site.id, code: site.code, name: site.name, attributes: site.attributes } : null,
+    model: applied ? {
+      recordId: applied.modelRecordId, code: applied.modelCode, name: applied.modelName, version: applied.modelVersion, appliedAt: applied.appliedAt,
+      latestVersion: liveModel?.version ?? null, latestStatus: liveModel?.status ?? null, summary: modelSummary,
+    } : null,
+    lanes: lanes.map((gate) => ({ ...gate, laneName: laneLabel(gate.laneKey), direction: gate.laneKey!.includes(":entry:") ? "entry" : "exit" })),
+    requirements: lines, devices, gateways,
+    totals: { lines: lines.length, required: required.length, assignedRequired, configuredRequired, onlineRequired },
+    steps,
+  };
+}
+
+/** Step 5: puts a device (or Device Gateway) of the lot's inventory on a requirement line, or takes it off (both null). */
+export async function assignRequirement(lotId: number, requirementId: number, choice: { deviceId?: unknown; gatewayId?: unknown }, actorUserId: number | null) {
+  return db.transaction(async (tx) => {
+    const [line] = await tx.select().from(parkingLotDeviceRequirementsTable)
+      .where(and(eq(parkingLotDeviceRequirementsTable.id, requirementId), eq(parkingLotDeviceRequirementsTable.lotId, lotId))).limit(1);
+    if (!line) throw new DeploymentError(404, "Không tìm thấy dòng thiết bị.");
+    const deviceId = choice.deviceId === null || choice.deviceId === undefined || choice.deviceId === "" ? null : Number(choice.deviceId);
+    const gatewayId = choice.gatewayId === null || choice.gatewayId === undefined || choice.gatewayId === "" ? null : Number(choice.gatewayId);
+    if ((deviceId !== null && !(Number.isSafeInteger(deviceId) && deviceId > 0)) || (gatewayId !== null && !(Number.isSafeInteger(gatewayId) && gatewayId > 0))) {
+      throw new DeploymentError(400, "Mã thiết bị không hợp lệ.");
+    }
+    if (deviceId !== null && gatewayId !== null) throw new DeploymentError(400, "Chọn một thiết bị hoặc một gateway.");
+    const source = inventorySourceFor(line.deviceCategory);
+    if (deviceId !== null) {
+      const [device] = await tx.select().from(devicesTable).where(eq(devicesTable.id, deviceId)).limit(1);
+      if (!device || device.lotId !== lotId) throw new DeploymentError(400, "Thiết bị không thuộc Device Inventory của bãi này.");
+      if (!source.deviceTypes.includes(device.type)) throw new DeploymentError(400, `Thiết bị loại ${device.type} không dùng được cho ${line.deviceTypeName}.`);
+      const [taken] = await tx.select({ id: parkingLotDeviceRequirementsTable.id }).from(parkingLotDeviceRequirementsTable)
+        .where(and(eq(parkingLotDeviceRequirementsTable.assignedDeviceId, deviceId), sql`${parkingLotDeviceRequirementsTable.id} <> ${line.id}`)).limit(1);
+      if (taken) throw new DeploymentError(409, "Thiết bị này đã được gán cho dòng khác.");
+      if (line.scope === "lane" && line.laneKey) {
+        await tx.update(devicesTable).set({ laneCode: line.laneKey, laneDirection: line.laneDirection }).where(eq(devicesTable.id, deviceId));
+        if (device.type === "barrier" && line.laneDirection === "exit") {
+          await tx.update(parkingGatesTable).set({ deviceId }).where(and(eq(parkingGatesTable.lotId, lotId), eq(parkingGatesTable.laneKey, line.laneKey)));
+        }
+      }
+    }
+    if (gatewayId !== null) {
+      if (!source.gateways) throw new DeploymentError(400, `${line.deviceTypeName} không lấy từ danh sách gateway.`);
+      const [gateway] = await tx.select().from(iotGatewaysTable).where(eq(iotGatewaysTable.id, gatewayId)).limit(1);
+      if (!gateway || gateway.lotId !== lotId) throw new DeploymentError(400, "Gateway không thuộc bãi này.");
+      const [taken] = await tx.select({ id: parkingLotDeviceRequirementsTable.id }).from(parkingLotDeviceRequirementsTable)
+        .where(and(eq(parkingLotDeviceRequirementsTable.assignedGatewayId, gatewayId), sql`${parkingLotDeviceRequirementsTable.id} <> ${line.id}`)).limit(1);
+      if (taken) throw new DeploymentError(409, "Gateway này đã được gán cho dòng khác.");
+    }
+    const assigned = deviceId !== null || gatewayId !== null;
+    await tx.update(parkingLotDeviceRequirementsTable).set({
+      assignedDeviceId: deviceId, assignedGatewayId: gatewayId, assignedBy: assigned ? actorUserId : null, assignedAt: assigned ? new Date() : null,
+    }).where(eq(parkingLotDeviceRequirementsTable.id, line.id));
+    await writeLog(tx, actorUserId, assigned ? "site_deployment.device_assigned" : "site_deployment.device_unassigned", lotId, { line: line.lineNo, deviceId, gatewayId });
+    return { id: line.id, assignedDeviceId: deviceId, assignedGatewayId: gatewayId };
+  });
+}
+
+/** Re-generates the device list from the applied model (e.g. after the lane count changed). */
+export async function regenerateRequirements(lotId: number, actorUserId: number | null) {
+  const [applied] = await db.select().from(parkingLotModelsTable).where(eq(parkingLotModelsTable.lotId, lotId)).limit(1);
+  if (!applied?.modelRecordId) throw new DeploymentError(409, "Bãi chưa áp dụng Parking Model.");
+  return applyParkingModel({ lotId, modelRecordId: applied.modelRecordId, actorUserId });
+}

@@ -758,6 +758,9 @@ export default function SuperAdminParkingLots() {
                       <a href={`${import.meta.env.BASE_URL}super-admin/site-configuration?lotId=${lot.id}`} data-testid={`link-site-configuration-${lot.id}`} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3.5 py-2 text-xs font-bold text-foreground transition hover:bg-muted/50">
                         Cấu hình nhanh (chọn danh mục)
                       </a>
+                      <a href={`${import.meta.env.BASE_URL}super-admin/site-deployment?lotId=${lot.id}`} data-testid={`link-site-deployment-${lot.id}`} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3.5 py-2 text-xs font-bold text-foreground transition hover:bg-muted/50">
+                        Triển khai 7 bước (thiết bị, nghiệm thu)
+                      </a>
                       <button type="button" onClick={() => openEdit(lot)} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground transition hover:bg-primary/90">
                         Chỉnh sửa cấu hình <ChevronDown className="h-3.5 w-3.5 -rotate-90" />
                       </button>
