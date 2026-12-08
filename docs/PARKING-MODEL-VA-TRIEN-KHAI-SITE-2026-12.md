@@ -31,7 +31,7 @@ Lần đầu mở Master Data (hoặc tạo bãi), hệ thống tự thêm các 
 Menu 04 · Site & Parking Lot Management › **Site & Parking Lot Deployment** (`/super-admin/site-deployment`). Mỗi bãi có link “Triển khai 7 bước” trong Parking Lot Management.
 
 1. **Tạo Site**: chọn hoặc tạo Site (đối tác, tỉnh, địa chỉ, người quản lý).
-2. **Tạo Parking Lot**: nhập thông tin bãi, chọn Parking Model đã phát hành (ví dụ Smart Parking ANPR). Bãi được gắn vào Site, nhận Parking Mode, số làn, mô hình triển khai theo model. Bãi đã có có thể đổi / áp dụng lại model.
+2. **Tạo Parking Lot**: chọn Đối tác, Site của đối tác đó, Parking Model đã phát hành (ví dụ Smart Parking ANPR), rồi bấm tạo. Không khai báo thiết bị: bãi nhận Parking Mode, số làn, mô hình triển khai và danh sách thiết bị theo model. Bãi đã có có thể đổi / áp dụng lại model.
 3. **Sinh cấu trúc bãi**: tự tạo các làn Entry / Exit (cổng vận hành, mã làn); làn ra có sẵn barie vận hành thủ công.
 4. **Sinh yêu cầu thiết bị**: từ phần C nhân theo số làn, ví dụ Smart Parking ANPR 1/1 sinh 10 dòng (7 bắt buộc). Nút “Sinh lại theo model” cập nhật khi model có version mới, giữ thiết bị đã gán.
 5. **Gán thiết bị thực tế**: chọn Camera, Barrier, Controller, Edge từ Device Inventory của bãi (Edge / Controller lấy từ Device Gateway), hoặc “Thêm mới” để đăng ký và gán ngay. Thiết bị gán vào làn được cập nhật mã làn, chiều; barie làn ra gắn vào cổng.
@@ -53,3 +53,40 @@ Bãi tạo từ form Create Parking Lot hoặc từ Partner portal cũng tự á
 - Kịch bản API: tạo Site, tạo bãi theo SMART-ANPR, gán sai loại bị chặn, gán camera / Edge, sinh lại giữ thiết bị, đổi sang MODE_2 (13 dòng, giữ 4), lập hồ sơ nghiệm thu, Partner bị chặn.
 - Trình duyệt: chạy trọn 7 bước trên màn hình mới, mở form Parking Model 4 tab, danh mục Lane Mode, Parking Lot Type, Vehicle Type; không có lỗi trang.
 - Bộ hồi quy thẻ và portal: 237/237. `test:security:http`: 12 lỗi giống hệt nhánh deploy hiện tại (có từ trước, không liên quan).
+
+## 6. Rà soát menu 04 (08/12/2026)
+
+### Quy trình
+
+Đối tác → Site (thuộc đối tác) → Parking Lot (chọn Parking Model) → làn và danh sách thiết bị sinh tự động → gán thiết bị thật → cấu hình → nghiệm thu. Số lượng thiết bị **không nhập ở bãi**: cấu hình một lần ở Parking Model, tab C · Device Requirements (05 · Parking Configuration › Parking Model), mỗi dòng là loại thiết bị, quy tắc số lượng (mỗi làn, mỗi làn vào, mỗi bãi…) và số lượng.
+
+### Form tạo bãi (dùng chung cho Create Parking Lot, nút “Thêm bãi” và bước 2 Triển khai)
+
+1. **Đối tác và Site**: chọn đối tác, danh sách Site chỉ hiện Site của đối tác đó; nút “+” tạo nhanh Site cho đối tác.
+2. **Parking Model**: chọn model đã phát hành; khung xem trước hiện loại bãi, Lane Mode, số làn, mô hình triển khai, phương thức ra vào và số thiết bị theo model (ví dụ SMART-ANPR: 10 thiết bị, 7 bắt buộc). Chỉ model có Lane Mode linh hoạt mới hỏi số làn.
+3. **Thông tin bãi**: tên, địa chỉ, tỉnh, sức chứa ô tô / xe máy, giờ mở cửa được điền sẵn từ Site và model, sửa nếu cần.
+
+Đã bỏ khỏi form: chọn Mô hình triển khai, Chế độ vận hành làn, ước tính và khai báo thiết bị ban đầu.
+
+### Form sửa bãi
+
+- Đối tác chỉ đọc (Site thuộc đối tác nên không đổi đối tác ở đây).
+- Khung “Parking Model, làn & thanh toán” hiện model, Site, Parking Mode, làn, mô hình triển khai, số thiết bị bắt buộc đã gán, kèm link sang Triển khai bước 2 để đổi model. Chỉ còn chọn chế độ thanh toán.
+- Khi đổi Parking Mode hoặc số làn ở màn cấu hình bãi, danh sách thiết bị được sinh lại theo làn mới, giữ thiết bị đã gán.
+
+### Ràng buộc dữ liệu (API trả 409 khi vi phạm)
+
+- Site và bãi trong Parking Lot Assignment, Site Commissioning phải cùng đối tác; ô chọn bãi chỉ hiện bãi của đối tác sở hữu Site và bị khóa tới khi chọn Site.
+- Mỗi bãi chỉ có một Site đang hiệu lực.
+- Không đổi đối tác của Site khi Site còn bãi của đối tác khác; không lưu trữ Site còn bãi đang gắn.
+- Nếu bãi đổi đối tác (qua API), liên kết với Site của đối tác cũ được gỡ.
+
+### Hiển thị đồng bộ
+
+- Parking Lot Management: mỗi bãi có chip Site, Parking Model, thiết bị đã gán.
+- Parking Lot Detail / 360: thêm Site, Parking Model, thiết bị đã gán và link “Triển khai 7 bước”.
+- Sức chứa của model lấy từ phần A (tổng và theo loại xe); SMART-ANPR chỉnh lại xe máy 80 để tổng 200 = 120 ô tô + 80 xe máy.
+
+### Đã kiểm thử
+
+Typecheck toàn repo; `test:security` 38/38; bộ hồi quy 237/237; `test:security:http` 12 lỗi giống nhánh deploy (có từ trước). API: sai đối tác bị chặn, gán trùng bị chặn, lưu trữ Site bị chặn, đổi Mode 1 sang Mode 3 sinh lại 19 dòng giữ 5 thiết bị đã gán. Trình duyệt: tạo bãi bằng form mới, sửa bãi, bước 1 sang bước 2 điền sẵn đối tác và Site, Parking Lot Assignment lọc bãi theo Site, Lot 360; không lỗi trang.

@@ -126,7 +126,7 @@ export const SAMPLE_PARKING_MODELS: SeedRecord[] = [{
     exceptionFlow: "Không đọc được biển: nhân viên nhập tay. Biển không khớp phiên: chặn và gọi nhân viên. Mất kết nối: Edge xử lý và đồng bộ sau.",
     feeModel: "Theo giờ", paymentFlow: "Trả khi ra", offlineMode: "Local Core xếp hàng rồi đồng bộ",
     capacity: 200,
-    capacityByVehicle: [{ vehicleTypeId: ref("vehicle-type", "VT007"), slots: 120 }, { vehicleTypeId: ref("vehicle-type", "VT003"), slots: 400 }],
+    capacityByVehicle: [{ vehicleTypeId: ref("vehicle-type", "VT007"), slots: 120 }, { vehicleTypeId: ref("vehicle-type", "VT003"), slots: 80 }],
     entryLanes: 1, exitLanes: 1, laneDirection: "Làn vào và làn ra riêng",
     accessControlMode: "Tự động hoàn toàn",
     accessMethodIds: [ref("access-method", "AM-ANPR"), ref("access-method", "AM-QR")],

@@ -39,6 +39,11 @@ import { parkingLotCsvRows, parseParkingLotImport, PARKING_LOT_CSV_HEADERS } fro
 import { serializeCsv } from "@/lib/safe-csv";
 import { LotReadiness } from "@/components/lot-readiness";
 import { PROVINCES } from "@/lib/provinces";
+import { useLoad } from "@/pages/cards/shared";
+import { CreateLotDialog, deploymentLabel } from "./lot-create";
+
+/** Site and Parking Model of every lot (Site & Parking Lot Deployment). */
+type LotDeploymentInfo = { id: number; siteId: number | null; siteName: string | null; modelCode: string | null; modelName: string | null; modelVersion: number | null; requirements: { lines: number; required: number; assigned: number } };
 
 const SITE_TYPES = [
   { value: "residential", label: "Chung cư" },
@@ -227,8 +232,10 @@ export default function SuperAdminParkingLots() {
     loading: boolean;
     error: string;
   }>({ key: "", affectedAccounts: [], loading: false, error: "" });
-  const [initialDevices, setInitialDevices] = useState<DeviceDraft[]>([]);
-  const [deviceError, setDeviceError] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createModelCode, setCreateModelCode] = useState<string | null>(null);
+  const deploymentInfo = useLoad<LotDeploymentInfo[]>("/platform-admin/site-deployment/lots");
+  const infoOf = (lotId: number) => deploymentInfo.data?.find((row) => row.id === lotId) ?? null;
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -322,39 +329,23 @@ export default function SuperAdminParkingLots() {
     setPage(1);
   }, [search, cityFilter, statusFilter, siteFilter, sortKey, sortDirection]);
 
-  function openCreate() {
-    setEditingLot(null);
-    setSaveError("");
-    reset({ ...EMPTY_FORM, partnerId: partners[0] ? String(partners[0].id) : "" });
-    setInitialDevices([emptyDevice()]);
-    setDeviceError("");
-    setEditorOpen(true);
+  /** Create Parking Lot: Partner → Site → Parking Model; lanes and devices come from the model. */
+  function openCreate(modelCode: string | null = null) {
+    setCreateModelCode(modelCode);
+    setCreateOpen(true);
   }
 
+  // Waits for the partner list: the page mounts again once its data arrives, which would drop an earlier open.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("create") !== "1" || partnersLoading || !parkingModelsLoaded) return;
-    openCreate();
-    const modelCode = parkingModelFromParam(params.get("model") ?? params.get("template"));
-    const model = parkingModels.find((item) => item.value === modelCode);
-    if (model) {
-      reset({
-        ...EMPTY_FORM,
-        partnerId: partners[0] ? String(partners[0].id) : "",
-        parkingMode: model.value,
-        deploymentMode: model.deploymentMode as FormValues["deploymentMode"],
-        paymentMode: "cash_qr",
-        entryLaneCount: String(model.entryLaneCount ?? 1),
-        exitLaneCount: String(model.exitLaneCount ?? 1),
-      });
-      setSuccessMessage(`Đã áp dụng mô hình ${model.label}. Hãy khai báo thiết bị thật cho từng làn.`);
-    }
+    if (params.get("create") !== "1" || partnersLoading) return;
+    openCreate(parkingModelFromParam(params.get("model") ?? params.get("template")) ?? params.get("model"));
     params.delete("create");
     params.delete("template");
     params.delete("model");
     const suffix = params.toString();
     window.history.replaceState({}, "", `${window.location.pathname}${suffix ? `?${suffix}` : ""}`);
-  }, [partnersLoading, partners.length, parkingModelsLoaded]);
+  }, [partnersLoading]);
 
   function openEdit(lot: ParkingLot) {
     setEditingLot(lot);
@@ -400,7 +391,6 @@ export default function SuperAdminParkingLots() {
 
   const submit = handleSubmit(async (values) => {
     setSaveError("");
-    setDeviceError("");
     if (isReducingLanes) {
       if (laneImpact.key !== laneImpactKey || laneImpact.loading || laneImpact.error) {
         setSaveError(laneImpact.error || "Đang kiểm tra các tài khoản được gán làn. Vui lòng đợi rồi thử lại.");
@@ -408,25 +398,6 @@ export default function SuperAdminParkingLots() {
       }
       if (laneImpact.affectedAccounts.length) {
         setSaveError("Hãy chuyển các tài khoản khỏi làn sắp bị xóa trong Quản lý tài khoản trước khi giảm số làn.");
-        return;
-      }
-    }
-    if (!editingLot) {
-      const serials = initialDevices.map((device) => device.serialNumber.trim().toLowerCase());
-      const validLanes = new Set([
-        ...Array.from({ length: Number(values.entryLaneCount) }, (_, index) => `ENTRY-${String(index + 1).padStart(2, "0")}`),
-        ...Array.from({ length: Number(values.exitLaneCount) }, (_, index) => `EXIT-${String(index + 1).padStart(2, "0")}`),
-      ]);
-      if (!initialDevices.length || initialDevices.some((device) =>
-        !device.name.trim() || !device.vendor.trim() || !device.model.trim() || !device.serialNumber.trim() ||
-        !device.protocol.trim() || !validLanes.has(device.laneCode) ||
-        (device.portText && (!/^\d+$/.test(device.portText) || Number(device.portText) < 1 || Number(device.portText) > 65535))
-      )) {
-        setDeviceError("Hãy khai báo đầy đủ thiết bị, làn và cổng kết nối hợp lệ.");
-        return;
-      }
-      if (new Set(serials).size !== serials.length) {
-        setDeviceError("Serial thiết bị không được trùng nhau.");
         return;
       }
     }
@@ -449,11 +420,6 @@ export default function SuperAdminParkingLots() {
       googleMapsUrl: values.googleMapsUrl.trim() || null,
       ...(values.latitude.trim() ? { latitude: Number(values.latitude) } : {}),
       ...(values.longitude.trim() ? { longitude: Number(values.longitude) } : {}),
-      ...(!editingLot ? { initialDevices: initialDevices.map(({ portText, ...device }) => ({
-        ...device,
-        ...(portText ? { port: Number(portText) } : {}),
-        ...(device.ipAddress ? {} : { ipAddress: undefined }),
-      })) } : {}),
     };
 
     try {
@@ -574,7 +540,7 @@ export default function SuperAdminParkingLots() {
           <button
             type="button"
             data-testid="button-create-parking-lot"
-            onClick={openCreate}
+            onClick={() => openCreate()}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#315e47] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#244a37] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#315e47]/40"
           >
             <Plus className="h-4 w-4" /> Tạo cấu hình
@@ -690,7 +656,7 @@ export default function SuperAdminParkingLots() {
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eff3ed] text-[#688273]"><SlidersHorizontal className="h-5 w-5" /></div>
             <h3 className="font-display text-lg font-bold text-[#334439]">{lots.length ? "Không tìm thấy bãi xe phù hợp" : "Chưa có bãi xe nào"}</h3>
             <p className="mt-1 max-w-sm text-sm leading-6 text-[#78837a]">{lots.length ? "Thử thay đổi từ khóa hoặc bộ lọc để xem kết quả khác." : "Tạo cấu hình đầu tiên để bắt đầu quản lý địa điểm trong ParkOS."}</p>
-            {lots.length === 0 ? <button type="button" data-testid="button-create-first-parking-lot" onClick={openCreate} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#315e47] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#244a37]"><Plus className="h-4 w-4" />Tạo cấu hình bãi xe</button> : <button type="button" data-testid="button-clear-parking-lot-filters" onClick={() => { setSearch(""); setCityFilter("all"); setStatusFilter("all"); setSiteFilter("all"); }} className="mt-4 rounded-lg border border-[#d8ddd5] px-3.5 py-2 text-sm font-semibold text-[#42624d] hover:bg-[#f3f5f0]">Xóa bộ lọc</button>}
+            {lots.length === 0 ? <button type="button" data-testid="button-create-first-parking-lot" onClick={() => openCreate()} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#315e47] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#244a37]"><Plus className="h-4 w-4" />Tạo cấu hình bãi xe</button> : <button type="button" data-testid="button-clear-parking-lot-filters" onClick={() => { setSearch(""); setCityFilter("all"); setStatusFilter("all"); setSiteFilter("all"); }} className="mt-4 rounded-lg border border-[#d8ddd5] px-3.5 py-2 text-sm font-semibold text-[#42624d] hover:bg-[#f3f5f0]">Xóa bộ lọc</button>}
           </div>
         ) : (
           <>
@@ -714,6 +680,14 @@ export default function SuperAdminParkingLots() {
                         <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{siteLabel(lot.siteType)}</span>
                         <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{modeLabel(parkingModels, lot.parkingMode)}</span>
                         <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">{lot.entryLaneCount} làn vào · {lot.exitLaneCount} làn ra</span>
+                        {(() => {
+                          const info = infoOf(lot.id);
+                          return <>
+                            <span data-testid={`text-lot-site-${lot.id}`} className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${info?.siteName ? "bg-[#e8f0f6] text-[#3c5b73]" : "bg-[#fbf1e4] text-[#8a642c]"}`}>Site: {info?.siteName ?? "chưa gắn"}</span>
+                            <span data-testid={`text-lot-model-${lot.id}`} className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${info?.modelCode ? "bg-[#e8f2e8] text-[#376044]" : "bg-[#fbf1e4] text-[#8a642c]"}`}>Model: {info?.modelCode ? `${info.modelCode} v${info.modelVersion}` : "chưa áp dụng"}</span>
+                            {info && info.requirements.required > 0 && <span className="rounded-md bg-[#f0f3ee] px-1.5 py-0.5 text-[10px] font-medium text-[#52675a]">Thiết bị {info.requirements.assigned}/{info.requirements.required}</span>}
+                          </>;
+                        })()}
                       </div>
                       <div data-testid={`organization-links-parking-lot-${lot.id}`} className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
                         {relationships.isLoading ? <span className="text-muted-foreground">Đang tải tổ chức liên kết…</span>
@@ -771,6 +745,8 @@ export default function SuperAdminParkingLots() {
                         { label: "Mã bãi", value: (lot as ParkingLot & { siteCode?: string | null }).siteCode ?? "Chưa cấp · chờ duyệt" },
                         { label: "Trạng thái", value: statusLabel(lot.status) },
                         { label: "Loại hình bãi", value: siteLabel(lot.siteType) },
+                        { label: "Site", value: infoOf(lot.id)?.siteName ?? "Chưa gắn Site" },
+                        { label: "Parking Model", value: infoOf(lot.id)?.modelName ? `${infoOf(lot.id)!.modelName} (${infoOf(lot.id)!.modelCode} v${infoOf(lot.id)!.modelVersion})` : "Chưa áp dụng" },
                         { label: "Parking Mode", value: modeLabel(parkingModels, lot.parkingMode) },
                         { label: "Thanh toán", value: lot.paymentMode === "cash" ? "Tiền mặt" : lot.paymentMode === "qr" ? "QR code" : "Tiền mặt & QR code" },
                         { label: "Làn xe", value: `${lot.entryLaneCount} làn vào · ${lot.exitLaneCount} làn ra` },
@@ -811,6 +787,13 @@ export default function SuperAdminParkingLots() {
         )}
       </section>
 
+      <CreateLotDialog open={createOpen} initialModelCode={createModelCode} onClose={() => setCreateOpen(false)} onCreated={(lot) => {
+        setCreateOpen(false);
+        setSuccessMessage(`Đã tạo bãi “${lot.name}” theo Parking Model, gồm làn và danh sách thiết bị. Mở “Triển khai 7 bước” của bãi để gán thiết bị thật.`);
+        setExpandedLotId(lot.id);
+        deploymentInfo.reload();
+        void queryClient.invalidateQueries({ queryKey: getListParkingLotsQueryKey() });
+      }} />
       {editorOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17241c]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEditor(); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="parking-lot-editor-title" data-testid="dialog-parking-lot-editor" className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-[#d8ddd5] bg-[#f9faf5] shadow-2xl sm:max-h-[92dvh] sm:rounded-2xl">
@@ -842,12 +825,10 @@ export default function SuperAdminParkingLots() {
                         </div>
                         <div>
                           <label className={labelClass} htmlFor="lot-partner">Đối tác <span className="text-[#a74e3e]">*</span></label>
-                          <select id="lot-partner" data-testid="select-lot-partner" {...register("partnerId")} disabled={partnersLoading || partners.length === 0} className={inputClass}>
-                            <option value="">{partnersLoading ? "Đang tải đối tác…" : "Chọn đối tác"}</option>
-                            {partners.map((partner) => <option key={partner.id} value={String(partner.id)}>{partner.companyName}{partner.status !== "active" ? " (chưa kích hoạt)" : ""}</option>)}
-                          </select>
+                          <input type="hidden" {...register("partnerId")} />
+                          <div id="lot-partner" data-testid="select-lot-partner" className={`${inputClass} bg-[#eff1eb] text-[#617166]`}>{partners.find((partner) => String(partner.id) === watch("partnerId"))?.companyName ?? "—"}</div>
                           <FieldError message={errors.partnerId?.message} />
-                          <p className="mt-1 text-xs text-muted-foreground">Bãi mới ở trạng thái chờ duyệt; hệ thống tự tạo cổng cho từng làn vào/ra. Bãi chỉ được duyệt khi đối tác đã kích hoạt.</p>
+                          <p className="mt-1 text-xs text-muted-foreground">Đối tác sở hữu và Site của bãi không đổi ở đây (Site thuộc đối tác).{editingLot && infoOf(editingLot.id)?.siteName ? ` Site: ${infoOf(editingLot.id)!.siteName}.` : ""}</p>
                           {partnersError && <p data-testid="status-partners-error" className="mt-1 text-xs text-rose-700">Không tải được danh sách đối tác.</p>}
                           {!partnersLoading && partners.length === 0 && !partnersError && <p className="mt-1 text-xs text-[#8a6540]">Cần có đối tác trước khi tạo bãi xe.</p>}
                         </div>
@@ -928,14 +909,23 @@ export default function SuperAdminParkingLots() {
                     <section>
                       <div className="mb-3 flex items-center gap-2 border-b border-[#e4e8e0] pb-2">
                         <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#eaf1e9] text-[#4f755b]"><SlidersHorizontal className="h-3.5 w-3.5" /></span>
-                        <h3 className="text-sm font-bold text-[#334439]">Mô hình triển khai & phân làn</h3>
+                        <h3 className="text-sm font-bold text-[#334439]">Parking Model, làn & thanh toán</h3>
                       </div>
-                      <label className={labelClass} htmlFor="lot-deployment-mode">Mô hình triển khai</label>
-                      <select id="lot-deployment-mode" data-testid="select-deployment-mode" {...register("deploymentMode")} className={inputClass}>
-                        {DEPLOYMENT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>
-                      <p className="mt-1.5 text-[11px] leading-5 text-[#7c887f]">{DEPLOYMENT_OPTIONS.find((option) => option.value === watch("deploymentMode"))?.detail}</p>
-                      {watch("deploymentMode") === "HIGH_AVAILABILITY" && <p className="mt-2 rounded-lg bg-[#f8f4e8] px-3 py-2 text-[11px] leading-5 text-[#756b4d]">Đây là mục tiêu triển khai; failover chưa được kích hoạt cho tới khi cấu hình và kiểm thử quyền sở hữu Node.</p>}
+                      <div data-testid="panel-lot-model" className="space-y-1.5 rounded-xl border border-[#d8e4d6] bg-[#f3f7f1] px-3.5 py-3 text-sm">
+                        {(() => {
+                          const info = editingLot ? infoOf(editingLot.id) : null;
+                          return <>
+                            <div className="flex justify-between gap-3"><span className="text-[#728176]">Parking Model</span><span className="text-right font-semibold text-[#344d3a]">{info?.modelName ? `${info.modelName} (${info.modelCode} v${info.modelVersion})` : "Chưa áp dụng"}</span></div>
+                            <div className="flex justify-between gap-3"><span className="text-[#728176]">Site</span><span className="text-right font-semibold text-[#344d3a]">{info?.siteName ?? "Chưa gắn"}</span></div>
+                            <div className="flex justify-between gap-3"><span className="text-[#728176]">Parking Mode</span><span data-testid="preview-parking-mode" className="text-right font-semibold text-[#344d3a]">{selectedModeLabel}</span></div>
+                            <div className="flex justify-between gap-3"><span className="text-[#728176]">Làn</span><span data-testid="preview-lane-counts" className="text-right font-semibold text-[#344d3a]">{entryLanes} vào · {exitLanes} ra</span></div>
+                            <div className="flex justify-between gap-3"><span className="text-[#728176]">Mô hình triển khai</span><span className="text-right font-semibold text-[#344d3a]">{deploymentLabel(watch("deploymentMode"))}</span></div>
+                            {info && <div className="flex justify-between gap-3"><span className="text-[#728176]">Thiết bị bắt buộc đã gán</span><span className="text-right font-semibold text-[#344d3a]">{info.requirements.assigned}/{info.requirements.required}</span></div>}
+                            <p className="pt-1 text-[11px] leading-5 text-[#536c58]">Làn, mô hình triển khai và thiết bị đi theo Parking Model. Muốn đổi, áp dụng model khác ở{" "}
+                              {editingLot && <a className="font-bold underline" href={`${import.meta.env.BASE_URL}super-admin/site-deployment?lotId=${editingLot.id}&step=2`}>Triển khai · bước 2</a>}.</p>
+                          </>;
+                        })()}
+                      </div>
                       <label className={`${labelClass} mt-4`} htmlFor="lot-payment-mode">Chế độ thanh toán</label>
                       <select id="lot-payment-mode" data-testid="select-payment-mode" {...register("paymentMode")} className={inputClass}>
                         <option value="cash">Tiền mặt</option>
@@ -943,121 +933,11 @@ export default function SuperAdminParkingLots() {
                         <option value="cash_qr">Tiền mặt &amp; QR code</option>
                       </select>
                       <p className="mt-1.5 text-[11px] leading-5 text-[#7c887f]">Lựa chọn này giới hạn phương thức thu tiền được phép dùng tại bãi xe.</p>
-                      <label className={`${labelClass} mt-4`} htmlFor="lot-parking-mode">Chế độ vận hành làn</label>
-                      <select id="lot-parking-mode" data-testid="select-parking-mode" value={mode} onChange={(event) => chooseMode(event.target.value as FormValues["parkingMode"])} className={inputClass}>
-                        {parkingModels.map((option) => <option key={option.value} value={option.value}>{parkingModelOptionLabel(option)}</option>)}
-                      </select>
-                      <div className="mt-3 grid grid-cols-2 gap-3">
-                        <div>
-                          <label className={labelClass} htmlFor="lot-entry-lanes">Làn vào <span className="text-[#a74e3e]">*</span></label>
-                          <input id="lot-entry-lanes" data-testid="input-entry-lanes" type="number" min="1" max="16" step="1" readOnly={mode !== "CUSTOM"} {...register("entryLaneCount")} className={`${inputClass} read-only:bg-[#eff1eb] read-only:text-[#617166]`} />
-                          <FieldError message={errors.entryLaneCount?.message} />
-                        </div>
-                        <div>
-                          <label className={labelClass} htmlFor="lot-exit-lanes">Làn ra <span className="text-[#a74e3e]">*</span></label>
-                          <input id="lot-exit-lanes" data-testid="input-exit-lanes" type="number" min="1" max="16" step="1" readOnly={mode !== "CUSTOM"} {...register("exitLaneCount")} className={`${inputClass} read-only:bg-[#eff1eb] read-only:text-[#617166]`} />
-                          <FieldError message={errors.exitLaneCount?.message} />
-                        </div>
-                      </div>
-                      <p className="mt-2 text-[11px] leading-5 text-[#7c887f]">{mode === "CUSTOM" ? "Chế độ tùy chỉnh cho phép thiết lập số làn vào và ra độc lập." : "Chọn mẫu sẽ đặt số làn vào và ra bằng nhau theo cấu hình."}{" "}
-                        {parkingModels.find((option) => option.value === mode)?.summary}</p>
-                      {editingLot && isReducingLanes && laneImpact.key === laneImpactKey && (
-                        <div
-                          role={laneImpact.error ? "alert" : "status"}
-                          className={`mt-3 rounded-xl border px-3.5 py-3 text-xs leading-5 ${
-                            laneImpact.error || laneImpact.affectedAccounts.length
-                              ? "border-amber-300 bg-amber-50 text-amber-950"
-                              : "border-[#cfdccf] bg-[#f3f7f1] text-[#405647]"
-                          }`}
-                        >
-                          {laneImpact.loading ? (
-                            <p>Đang kiểm tra tài khoản được gán các làn này…</p>
-                          ) : laneImpact.error ? (
-                            <p>{laneImpact.error} Không thể xác nhận việc giảm làn khi chưa kiểm tra xong.</p>
-                          ) : laneImpact.affectedAccounts.length ? (
-                            <>
-                              <p className="font-bold">Không thể giảm làn khi còn tài khoản được gán làn sắp xóa:</p>
-                              <ul className="mt-1.5 list-disc space-y-1 pl-4">
-                                {laneImpact.affectedAccounts.map((account) => (
-                                  <li key={account.id}>
-                                    {account.name} ({account.email}) — {account.lanes.map((lane) => {
-                                      const [, direction, number] = lane.split(":");
-                                      return `${direction === "entry" ? "làn vào" : "làn ra"} ${number}`;
-                                    }).join(", ")}
-                                  </li>
-                                ))}
-                              </ul>
-                              <p className="mt-1.5">Mở Quản lý tài khoản, chỉnh lại làn được phép cho các tài khoản trên, rồi quay lại lưu cấu hình.</p>
-                            </>
-                          ) : (
-                            <p>Không có tài khoản nào được gán các làn sẽ bị xóa. Máy chủ vẫn sẽ kiểm tra lại trước khi lưu.</p>
-                          )}
-                        </div>
-                      )}
                     </section>
-
-                    <section data-testid="panel-configuration-preview" className="overflow-hidden rounded-2xl border border-[#cfdccf] bg-[#edf4eb]">
-                      <div className="flex items-center justify-between border-b border-[#d8e4d6] px-4 py-3">
-                        <div>
-                          <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#65806c]">Tóm tắt cấu hình</p>
-                          <h3 className="mt-0.5 font-display text-base font-bold text-[#2c4b36]">Xem trước khởi tạo</h3>
-                        </div>
-                        <span className="rounded-lg bg-[#dceadd] px-2.5 py-1 font-mono text-[11px] font-bold text-[#45634d]">{totalLanes} làn</span>
-                      </div>
-                      <div className="space-y-3 p-4">
-                        <div className="flex justify-between gap-3 text-sm"><span className="text-[#728176]">Loại hình</span><span data-testid="preview-site-type" className="text-right font-semibold text-[#344d3a]">{selectedSiteLabel}</span></div>
-                        <div className="flex justify-between gap-3 text-sm"><span className="text-[#728176]">Chế độ</span><span data-testid="preview-parking-mode" className="text-right font-semibold text-[#344d3a]">{selectedModeLabel}</span></div>
-                        <div className="flex justify-between gap-3 text-sm"><span className="text-[#728176]">Phân làn</span><span data-testid="preview-lane-counts" className="text-right font-semibold text-[#344d3a]">{entryLanes} vào · {exitLanes} ra</span></div>
-                        <div className="my-1 border-t border-[#d7e2d5]" />
-                        <div className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#718276]">Ước tính thiết bị · {totalLanes} làn</div>
-                        <div className="grid grid-cols-3 gap-2">
-                          {[{ label: "Camera ANPR", count: totalLanes }, { label: "Barrier", count: totalLanes }, { label: "Cảm biến", count: totalLanes }].map((item) => (
-                            <div key={item.label} className="rounded-xl border border-[#d8e4d6] bg-[#f8faf5] px-2 py-2.5 text-center">
-                              <div className="font-display text-xl font-bold text-[#385841]">{item.count}</div>
-                              <div className="mt-0.5 text-[10px] leading-4 text-[#738078]">{item.label}</div>
-                            </div>
-                          ))}
-                        </div>
-                        <p data-testid="text-device-estimate-disclaimer" className="rounded-lg bg-[#e2ecdf] px-3 py-2 text-[11px] leading-[1.55] text-[#536c58]">
-                          Đây chỉ là ước tính khởi động (1 thiết bị mỗi loại trên mỗi làn). Phần cứng thực tế có thể khác. Bản xem trước không tạo thiết bị hay làn vật lý.
-                        </p>
-                      </div>
-                    </section>
-
-                    {!editingLot && <section data-testid="panel-initial-devices" className="rounded-2xl border border-[#dce1d8] bg-background p-3">
-                      <div className="mb-3 flex items-start justify-between gap-2">
-                        <div><h3 className="text-sm font-bold">Thiết bị thật theo làn</h3><p className="mt-1 text-xs text-muted-foreground">Khai báo hãng, model, serial và giao thức theo tài liệu thiết bị.</p></div>
-                        <button type="button" onClick={() => setInitialDevices((rows) => [...rows, emptyDevice()])} className="shrink-0 rounded-lg border border-border px-2.5 py-2 text-xs font-semibold"><Plus className="mr-1 inline h-3.5 w-3.5" />Thêm</button>
-                      </div>
-                      <div className="space-y-3">
-                        {initialDevices.map((device, index) => <div key={index} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-2" data-testid={`initial-device-${index}`}>
-                          <input aria-label={`Tên thiết bị ${index + 1}`} value={device.name} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, name: event.target.value } : row))} placeholder="Tên thiết bị" className={inputClass} />
-                          <select aria-label={`Loại thiết bị ${index + 1}`} value={device.type} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, type: event.target.value as InitialLotDeviceInput["type"] } : row))} className={inputClass}>
-                            <option value="lpr_camera">Camera ANPR/LPR</option><option value="barrier">Barrier</option><option value="sensor">Cảm biến</option><option value="qr_scanner">Đầu đọc QR</option><option value="ticket_machine">Máy phát vé</option>
-                          </select>
-                          <input aria-label={`Hãng thiết bị ${index + 1}`} value={device.vendor} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, vendor: event.target.value } : row))} placeholder="Hãng" className={inputClass} />
-                          <input aria-label={`Model thiết bị ${index + 1}`} value={device.model} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, model: event.target.value } : row))} placeholder="Model" className={inputClass} />
-                          <input aria-label={`Serial thiết bị ${index + 1}`} value={device.serialNumber} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, serialNumber: event.target.value } : row))} placeholder="Serial number" className={inputClass} />
-                          <select aria-label={`Làn thiết bị ${index + 1}`} value={device.laneCode} onChange={(event) => { const lane = availableLanes.find((item) => item.code === event.target.value); setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, laneCode: event.target.value, laneDirection: lane?.direction ?? "entry" } : row)); }} className={inputClass}>
-                            {availableLanes.map((lane) => <option key={lane.code} value={lane.code}>{lane.direction === "entry" ? "Làn vào" : "Làn ra"} · {lane.code}</option>)}
-                          </select>
-                          <select aria-label={`Kiểu kết nối ${index + 1}`} value={device.connectionType} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, connectionType: event.target.value as InitialLotDeviceInput["connectionType"] } : row))} className={inputClass}>
-                            <option value="LAN">LAN / Ethernet</option><option value="SERIAL">Serial / RS-232 / RS-485</option><option value="USB">USB</option><option value="GPIO">GPIO / I/O</option><option value="VIRTUAL">Virtual</option>
-                          </select>
-                          <input aria-label={`Giao thức thiết bị ${index + 1}`} value={device.protocol} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, protocol: event.target.value } : row))} placeholder="Giao thức: ONVIF, HTTP, Modbus…" className={inputClass} />
-                          <input aria-label={`Địa chỉ mạng ${index + 1}`} value={device.ipAddress ?? ""} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, ipAddress: event.target.value } : row))} placeholder="IP / host (nếu có)" className={inputClass} />
-                          <input aria-label={`Port thiết bị ${index + 1}`} value={device.portText} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, portText: event.target.value } : row))} placeholder="Port (nếu có)" inputMode="numeric" className={inputClass} />
-                          <input aria-label={`Firmware thiết bị ${index + 1}`} value={device.firmwareVersion ?? ""} onChange={(event) => setInitialDevices((rows) => rows.map((row, i) => i === index ? { ...row, firmwareVersion: event.target.value } : row))} placeholder="Firmware (tùy chọn)" className={inputClass} />
-                          {initialDevices.length > 1 && <button type="button" onClick={() => setInitialDevices((rows) => rows.filter((_, i) => i !== index))} className="text-left text-xs font-semibold text-rose-700 sm:col-span-2">Xóa thiết bị</button>}
-                        </div>)}
-                      </div>
-                      <p className="mt-3 rounded-lg bg-[#e2ecdf] px-3 py-2 text-[11px] leading-5 text-[#536c58]">Thiết bị được tạo ở trạng thái chưa xác nhận kết nối. Không nhập mật khẩu hoặc token ở đây; chưa có kiểm tra kết nối thật trong bước tạo bãi.</p>
-                      {deviceError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-700">{deviceError}</p>}
-                    </section>}
 
                     {editingLot && (
                       <div data-testid="notice-configuration-safety" className="rounded-xl border border-[#d8d3bd] bg-[#f8f4e8] px-3.5 py-3 text-xs leading-5 text-[#756b4d]">
-                        Thay đổi mẫu hoặc số làn chỉ cập nhật cấu hình mặc định. Không xóa làn, thiết bị, phiên đỗ hay lịch sử giao dịch hiện có.
+                        Lưu thay đổi không xóa làn, thiết bị, phiên đỗ hay lịch sử giao dịch hiện có.
                       </div>
                     )}
                   </div>

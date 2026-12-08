@@ -48,7 +48,7 @@ router.get("/lots", async (req, res) => {
   if (!superAdminOnly(req, res)) return;
   try {
     const lots = await db.select({
-      id: parkingLotsTable.id, name: parkingLotsTable.name, status: parkingLotsTable.status, partnerName: partnersTable.companyName,
+      id: parkingLotsTable.id, name: parkingLotsTable.name, status: parkingLotsTable.status, partnerId: parkingLotsTable.partnerId, partnerName: partnersTable.companyName,
       parkingMode: parkingLotsTable.parkingMode, entryLaneCount: parkingLotsTable.entryLaneCount, exitLaneCount: parkingLotsTable.exitLaneCount,
       modelCode: parkingLotModelsTable.modelCode, modelName: parkingLotModelsTable.modelName, modelVersion: parkingLotModelsTable.modelVersion,
     }).from(parkingLotsTable).innerJoin(partnersTable, eq(partnersTable.id, parkingLotsTable.partnerId))
@@ -66,9 +66,10 @@ router.get("/lots", async (req, res) => {
     const siteName = new Map(siteRecords.map((row) => [row.id, row.name]));
     const siteOfLot = new Map(sites.map((row) => {
       const attributes = (row.attributes ?? {}) as Record<string, unknown>;
-      return [Number(attributes.lotId), siteName.get(Number(attributes.siteId)) ?? null] as const;
+      const siteId = Number(attributes.siteId);
+      return [Number(attributes.lotId), { siteId: siteName.has(siteId) ? siteId : null, siteName: siteName.get(siteId) ?? null }] as const;
     }));
-    res.json(lots.map((lot) => ({ ...lot, siteName: siteOfLot.get(lot.id) ?? null, requirements: byLot.get(lot.id) ?? { lines: 0, required: 0, assigned: 0 } })));
+    res.json(lots.map((lot) => ({ ...lot, ...(siteOfLot.get(lot.id) ?? { siteId: null, siteName: null }), requirements: byLot.get(lot.id) ?? { lines: 0, required: 0, assigned: 0 } })));
   } catch (error) { fail(req, res, error, "deployment lots failed"); }
 });
 

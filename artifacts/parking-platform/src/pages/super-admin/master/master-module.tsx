@@ -60,7 +60,7 @@ export function StatusPill({ status }: { status: string }) {
 type Lookups = {
   records: Record<string, MasterRecord[]>;
   partners: Array<{ id: number; name: string }>;
-  lots: Array<{ id: number; name: string }>;
+  lots: Array<{ id: number; name: string; partnerId: number | null }>;
 };
 
 function referencedModules(spec: ModuleSpec) {
@@ -93,7 +93,7 @@ export function useLookups(specs: ModuleSpec[]) {
   const lookups: Lookups = useMemo(() => ({
     records,
     partners: (partnersLoad.data ?? []).map((partner) => ({ id: partner.id, name: partner.companyName })),
-    lots: sites.map((site) => ({ id: site.siteId, name: site.name })),
+    lots: sites.map((site) => ({ id: site.siteId, name: site.name, partnerId: site.partnerId })),
   }), [records, partnersLoad.data, sites]);
   return { lookups, reloadLookups: useCallback(() => setTick((value) => value + 1), []) };
 }
@@ -126,7 +126,14 @@ const plainValue = (field: FieldSpec, value: unknown, lookups: Lookups) => {
 
 // ───────────── Form ─────────────
 
-function FieldInput({ field, value, onChange, lookups }: { field: FieldSpec; value: any; onChange: (value: any) => void; lookups: Lookups }) {
+/** The partner a lot field is limited to: the partner of the Site chosen in `field.partnerFrom`. */
+function partnerScope(field: FieldSpec, attributes: Record<string, any> | undefined, lookups: Lookups) {
+  if (!field.partnerFrom || !attributes) return null;
+  const site = (lookups.records.site ?? []).find((row) => row.id === Number(attributes[field.partnerFrom!]));
+  return site ? Number(site.attributes.partnerId) || null : null;
+}
+
+function FieldInput({ field, value, onChange, lookups, attributes }: { field: FieldSpec; value: any; onChange: (value: any) => void; lookups: Lookups; attributes?: Record<string, any> }) {
   const testId = `input-master-${field.key}`;
   switch (field.type) {
     case "textarea": return <TextArea value={value ?? ""} onChange={(event) => onChange(event.target.value)} data-testid={testId} />;
@@ -147,9 +154,13 @@ function FieldInput({ field, value, onChange, lookups }: { field: FieldSpec; val
     case "partner":
       return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)} placeholder="— Chọn đối tác —"
         options={lookups.partners.map((partner) => ({ value: partner.id, label: partner.name }))} />;
-    case "lot":
-      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)} placeholder="— Chọn bãi xe —"
-        options={lookups.lots.map((lot) => ({ value: lot.id, label: lot.name }))} />;
+    case "lot": {
+      const partnerId = partnerScope(field, attributes, lookups);
+      const lots = partnerId ? lookups.lots.filter((lot) => lot.partnerId === partnerId || lot.id === Number(value)) : lookups.lots;
+      return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)}
+        placeholder={field.partnerFrom && !partnerId ? "— Chọn Site trước —" : "— Chọn bãi xe —"} disabled={Boolean(field.partnerFrom && !partnerId && !value)}
+        options={lots.map((lot) => ({ value: lot.id, label: lot.name }))} />;
+    }
     case "ref": {
       const rows = (lookups.records[field.module ?? ""] ?? []).filter((row) => !row.archivedAt);
       return <SelectInput testId={testId} value={value ?? ""} onChange={(next) => onChange(next ? Number(next) : undefined)}
@@ -256,10 +267,10 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
       {spec.tabs && tab === "review" && <ReviewSummary spec={spec} attributes={attributes} />}
       <div className="grid gap-3 sm:grid-cols-2">
         {visible.map((field) => field.type === "boolean"
-          ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} /></div>
+          ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} /></div>
           : <Field key={field.key} label={field.label} required={field.required} hint={field.hint}
             className={field.type === "textarea" || field.type === "rows" || field.type === "refs" || field.type === "multiselect" ? "sm:col-span-2" : ""}>
-            <FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} />
+            <FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} />
           </Field>)}
       </div>
       <Feedback error={action.error} />

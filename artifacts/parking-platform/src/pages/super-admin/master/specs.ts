@@ -20,6 +20,8 @@ export type FieldSpec = {
   tab?: string;
   /** Shown as a column in the list. */
   list?: boolean;
+  /** For lot: only lots of the partner of the Site chosen in this field (Site, Parking Lot and Partner stay consistent). */
+  partnerFrom?: string;
   /** For rows: the fields of one row. */
   columns?: FieldSpec[];
 };
@@ -70,14 +72,17 @@ export const SITE: ModuleSpec = {
     { key: "longitude", label: "Kinh độ", type: "number" },
     { key: "description", label: "Ghi chú", type: "textarea" },
   ],
-  backrefs: [{ module: "site-lot-assignment", field: "siteId", title: "Bãi xe thuộc Site" }],
+  backrefs: [
+    { module: "site-lot-assignment", field: "siteId", title: "Bãi xe thuộc Site" },
+    { module: "site-commissioning", field: "siteId", title: "Hồ sơ nghiệm thu" },
+  ],
 };
 
 export const SITE_LOT_ASSIGNMENT: ModuleSpec = {
   module: "site-lot-assignment", noun: "phân bổ bãi", codeLabel: "Mã phân bổ", nameLabel: "Diễn giải",
   fields: [
     { key: "siteId", label: "Site", type: "ref", module: "site", required: true, list: true },
-    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true, partnerFrom: "siteId", hint: "Chỉ bãi của đối tác sở hữu Site; mỗi bãi thuộc một Site." },
     { key: "effectiveFrom", label: "Hiệu lực từ", type: "date", list: true },
     { key: "note", label: "Ghi chú", type: "textarea" },
   ],
@@ -569,7 +574,7 @@ export const SITE_COMMISSIONING: ModuleSpec = {
   module: "site-commissioning", noun: "hồ sơ nghiệm thu", codeLabel: "Mã nghiệm thu", nameLabel: "Diễn giải", case: true,
   fields: [
     { key: "siteId", label: "Site", type: "ref", module: "site", required: true, list: true },
-    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true },
+    { key: "lotId", label: "Bãi xe", type: "lot", required: true, list: true, partnerFrom: "siteId" },
     { key: "plannedDate", label: "Ngày nghiệm thu dự kiến", type: "date", list: true },
     { key: "ownerName", label: "Người phụ trách triển khai", type: "text", required: true, list: true },
     { key: "devicesInstalled", label: "Đã lắp đủ thiết bị", type: "boolean" },

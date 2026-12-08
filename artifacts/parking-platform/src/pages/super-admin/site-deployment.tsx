@@ -4,7 +4,9 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Circle, ExternalLink, Plus, Refres
 import {
   Button, Feedback, Field, Hint, LoadState, Modal, Page, Panel, SelectInput, StatusBadge, TextInput, api, inputClass, useAction, useLoad,
 } from "@/pages/cards/shared";
-import { PROVINCES } from "@/lib/provinces";
+import {
+  CreateSiteModal, ModelPreview, NewLotForm, deploymentLabel, sitesOfPartner, usePartners, usePublishedModels, useSiteRecords, type ModelSummary,
+} from "./lot-create";
 
 /**
  * Site and Parking Lot deployment in 7 steps (Super Admin): 1 Site → 2 Parking Lot with a published Parking Model →
@@ -14,13 +16,6 @@ import { PROVINCES } from "@/lib/provinces";
 const BASE = "/platform-admin/site-deployment";
 const PAGE = "/super-admin/site-deployment";
 
-type ModelSummary = {
-  recordId: number; code: string; name: string; version: number; description: string | null; summary: string | null;
-  parkingLotType: string | null; parkingLotTypeCode: string | null; laneMode: string | null; laneLayout: string | null;
-  vehicleTypes: string[]; accessMethods: string[]; entryLanes: number; exitLanes: number; flexibleLanes: boolean; parkingMode: string;
-  deploymentMode: string | null; feeModel: string | null; accessControlMode: string | null; barrierRequirement: string | null;
-  deviceRequirements: Array<{ deviceType: string; category: string | null; mandatory: boolean; quantityRule: string | null; quantity: number; scope: string | null; profile: string | null }>;
-};
 type LotRow = {
   id: number; name: string; status: string; partnerName: string; parkingMode: string; entryLaneCount: number; exitLaneCount: number;
   modelCode: string | null; modelName: string | null; modelVersion: number | null; siteName: string | null;
@@ -54,7 +49,6 @@ type Deployment = {
   totals: { lines: number; required: number; assignedRequired: number; configuredRequired: number; onlineRequired: number };
   steps: Array<{ key: string; done: boolean }>;
 };
-type SiteRecord = { id: number; code: string; name: string; status: string; archivedAt: string | null; attributes: Record<string, unknown> };
 type Readiness = { ready: boolean; checks: Array<{ key: string; label: string; ok: boolean; detail: string; blocking: boolean }> };
 
 const STEPS = [
@@ -69,10 +63,6 @@ const STEPS = [
 
 const DEVICE_TYPE_LABELS: Record<string, string> = { lpr_camera: "Camera ANPR / IP", barrier: "Barie", ticket_machine: "Máy phát vé", qr_scanner: "Đầu đọc QR / thẻ", sensor: "Cảm biến / controller" };
 const SCOPE_LABELS: Record<string, string> = { site: "Site", lot: "Toàn bãi", lane: "Làn" };
-const PLT_SITE_TYPES: Record<string, string> = {
-  PLT001: "residential", PLT002: "shopping_mall", PLT004: "hospital", PLT005: "university", PLT006: "factory", PLT007: "urban_parking",
-  PLT008: "airport", PLT009: "hotel", PLT011: "bus_terminal",
-};
 const CONNECTION_TYPES = ["LAN", "SERIAL", "USB", "GPIO", "VIRTUAL"];
 
 function useDeploymentParams() {
@@ -95,7 +85,7 @@ export default function SiteDeploymentPage() {
   const { lotId, step: stepParam, go } = useDeploymentParams();
   const lots = useLoad<LotRow[]>(`${BASE}/lots`);
   const deployment = useLoad<Deployment>(lotId ? `${BASE}/lots/${lotId}` : null);
-  const models = useLoad<ModelSummary[]>(`${BASE}/models`);
+  const models = usePublishedModels();
   const data = deployment.data;
   const done = (key: string) => Boolean(data?.steps.find((item) => item.key === key)?.done);
   const firstOpen = data ? Math.max(1, STEPS.findIndex((item) => !done(item.key)) + 1 || 7) : 1;
@@ -114,7 +104,7 @@ export default function SiteDeploymentPage() {
     <LoadState loading={deployment.loading && !data} error={deployment.error} onRetry={deployment.reload} />
     {(!lotId || data) && <>
       {step === 1 && <SiteStep deployment={data} onLinked={reloadAll} onNext={() => go({ step: 2 })} />}
-      {step === 2 && <LotStep deployment={data} models={models.data ?? []} modelsLoading={models.loading}
+      {step === 2 && <LotStep deployment={data} models={models.data ?? []}
         onCreated={(id) => { lots.reload(); go({ lotId: id, step: 3 }); }} onApplied={() => { reloadAll(); go({ step: 3 }); }} />}
       {lotId && data && step === 3 && <StructureStep deployment={data} />}
       {lotId && data && step === 4 && <RequirementsStep deployment={data} onChanged={reloadAll} />}
@@ -164,30 +154,48 @@ function Facts({ rows }: { rows: Array<[string, ReactNode]> }) {
 
 // ───────────── Step 1 · Site ─────────────
 
+/** Partner and Site picked for a new lot, kept across steps 1 and 2 in this browser tab. */
+function useSiteChoice(): [{ partnerId: number | null; siteId: number | null }, (next: { partnerId: number | null; siteId: number | null }) => void] {
+  const read = () => {
+    try { return JSON.parse(sessionStorage.getItem("site-deployment.choice") ?? "") as { partnerId: number | null; siteId: number | null }; } catch { return { partnerId: null, siteId: null }; }
+  };
+  const [value, setValue] = useState(read);
+  return [value, (next) => { sessionStorage.setItem("site-deployment.choice", JSON.stringify(next)); setValue(next); }];
+}
+
 function SiteStep({ deployment, onLinked, onNext }: { deployment: Deployment | null; onLinked: () => void; onNext: () => void }) {
-  const sites = useLoad<SiteRecord[]>("/platform-admin/master-data/modules/site");
-  const partners = useLoad<Array<{ id: number; companyName: string }>>("/partners");
-  const [siteId, setSiteId] = useSiteChoice();
+  const sites = useSiteRecords();
+  const partners = usePartners();
+  const [choice, setChoice] = useSiteChoice();
   const [creating, setCreating] = useState(false);
   const action = useAction(onLinked);
-  const partnerName = (id: unknown) => partners.data?.find((partner) => partner.id === Number(id))?.companyName ?? "—";
-  const usable = (sites.data ?? []).filter((site) => !site.archivedAt && (!deployment || Number(site.attributes.partnerId) === deployment.lot.partnerId));
+  const partnerId = deployment ? deployment.lot.partnerId : choice.partnerId;
+  const partnerSites = sitesOfPartner(sites.data, partnerId);
   const current = deployment?.site ?? null;
-  const chosen = usable.find((site) => site.id === Number(siteId)) ?? null;
+  const siteId = choice.siteId && partnerSites.some((site) => site.id === choice.siteId) ? choice.siteId : current?.id ?? null;
+  const chosen = partnerSites.find((site) => site.id === siteId) ?? null;
 
-  return <StepPanel number={1} description="Site là địa điểm thực tế (đối tác, địa chỉ, người quản lý). Một Site có thể có nhiều bãi xe."
-    actions={<Button type="button" size="sm" variant="outline" onClick={() => setCreating(true)} data-testid="button-create-site"><Plus className="mr-1 h-4 w-4" />Tạo Site mới</Button>}>
+  return <StepPanel number={1} description="Chọn đối tác, rồi chọn Site (địa điểm) của đối tác đó hoặc tạo Site mới. Một Site có thể có nhiều bãi xe.">
     <div className="space-y-3">
       {current && <Hint>Bãi <b>{deployment!.lot.name}</b> thuộc Site <b>{current.name}</b> ({current.code}).</Hint>}
-      <Field label="Site" hint={deployment ? "Chỉ hiện Site cùng đối tác với bãi." : "Site được chọn sẽ gắn vào bãi tạo ở bước 2."}>
-        <SelectInput testId="select-site" value={siteId || current?.id || ""} placeholder="— Chọn Site —" onChange={setSiteId}
-          options={usable.map((site) => ({ value: site.id, label: `${site.code} · ${site.name} · ${partnerName(site.attributes.partnerId)}` }))} />
-      </Field>
-      {(chosen ?? current) && <Facts rows={[
-        ["Đối tác", partnerName((chosen ?? current)!.attributes.partnerId)],
-        ["Tỉnh / thành", String((chosen ?? current)!.attributes.province ?? "—")],
-        ["Địa chỉ", String((chosen ?? current)!.attributes.address ?? "—")],
-        ["Người quản lý", String((chosen ?? current)!.attributes.managerName ?? "—")],
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Đối tác (Partner)" required hint={deployment ? "Đối tác sở hữu bãi, không đổi ở đây." : undefined}>
+          <SelectInput testId="select-partner" value={partnerId ?? ""} placeholder="— Chọn đối tác —" disabled={Boolean(deployment)}
+            onChange={(value) => setChoice({ partnerId: value ? Number(value) : null, siteId: null })}
+            options={(partners.data ?? []).map((partner) => ({ value: partner.id, label: partner.companyName }))} />
+        </Field>
+        <Field label="Site" required hint={partnerId && !partnerSites.length ? "Đối tác này chưa có Site. Bấm Tạo Site mới." : undefined}>
+          <div className="flex gap-2">
+            <SelectInput testId="select-site" value={siteId ?? ""} disabled={!partnerId} placeholder={partnerId ? "— Chọn Site —" : "Chọn đối tác trước"}
+              onChange={(value) => setChoice({ partnerId, siteId: value ? Number(value) : null })}
+              options={partnerSites.map((site) => ({ value: site.id, label: `${site.code} · ${site.name}` }))} />
+            <Button type="button" size="sm" variant="outline" className="h-9 shrink-0" disabled={!partnerId} onClick={() => setCreating(true)} data-testid="button-create-site"><Plus className="mr-1 h-4 w-4" />Tạo Site mới</Button>
+          </div>
+        </Field>
+      </div>
+      {chosen && <Facts rows={[
+        ["Tỉnh / thành", String(chosen.attributes.province ?? "—")], ["Địa chỉ", String(chosen.attributes.address ?? "—")],
+        ["Người quản lý", String(chosen.attributes.managerName ?? "—")], ["Điện thoại", String(chosen.attributes.managerPhone ?? "—")],
       ]} />}
       <Feedback error={action.error} notice={action.notice} />
       <div className="flex gap-2">
@@ -196,174 +204,55 @@ function SiteStep({ deployment, onLinked, onNext }: { deployment: Deployment | n
         {!deployment && <Button type="button" disabled={!chosen} onClick={onNext} data-testid="button-site-continue">Dùng Site này, sang bước 2</Button>}
       </div>
     </div>
-    <CreateSiteModal open={creating} onClose={() => setCreating(false)} partners={partners.data ?? []} fixedPartnerId={deployment?.lot.partnerId ?? null}
-      onCreated={(id) => { setCreating(false); sites.reload(); setSiteId(String(id)); }} />
+    <CreateSiteModal open={creating} onClose={() => setCreating(false)} partners={partners.data ?? []} fixedPartnerId={partnerId}
+      onCreated={(id) => { setCreating(false); sites.reload(); setChoice({ partnerId, siteId: id }); }} />
   </StepPanel>;
-}
-
-/** The Site picked for a new lot, kept across steps 1 and 2 of the same browser tab. */
-function useSiteChoice(): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => sessionStorage.getItem("site-deployment.siteId") ?? "");
-  return [value, (next: string) => { sessionStorage.setItem("site-deployment.siteId", next); setValue(next); }];
-}
-
-function CreateSiteModal({ open, onClose, partners, fixedPartnerId, onCreated }: {
-  open: boolean; onClose: () => void; partners: Array<{ id: number; companyName: string }>; fixedPartnerId: number | null; onCreated: (id: number) => void;
-}) {
-  const empty = { code: "", name: "", partnerId: fixedPartnerId ? String(fixedPartnerId) : "", province: "", address: "", managerName: "", managerPhone: "" };
-  const [form, setForm] = useState(empty);
-  useEffect(() => { if (open) setForm(empty); }, [open]);
-  const action = useAction();
-  const set = (key: keyof typeof form) => (value: string) => setForm((previous) => ({ ...previous, [key]: value }));
-  const valid = form.code.trim() && form.name.trim() && form.partnerId && form.province && form.address.trim() && form.managerName.trim();
-  const save = () => action.run(async () => {
-    const record = await api<{ id: number }>("/platform-admin/master-data/modules/site", { body: {
-      code: form.code, name: form.name, attributes: {
-        partnerId: Number(form.partnerId), province: form.province, address: form.address.trim(), managerName: form.managerName.trim(),
-        ...(form.managerPhone.trim() ? { managerPhone: form.managerPhone.trim() } : {}),
-      },
-    } });
-    onCreated(record.id);
-  });
-  return <Modal open={open} onClose={onClose} title="Tạo Site" description="Bước 1: đối tác, địa chỉ, người quản lý." size="lg"
-    footer={<><Button type="button" variant="outline" onClick={onClose}>Hủy</Button><Button type="button" disabled={!valid || action.busy} onClick={save} data-testid="button-save-site">Tạo Site</Button></>}>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Mã Site" required><TextInput data-testid="input-site-code" value={form.code} onChange={(event) => set("code")(event.target.value)} placeholder="VD: SITE-HN-001" /></Field>
-      <Field label="Tên địa điểm" required><TextInput data-testid="input-site-name" value={form.name} onChange={(event) => set("name")(event.target.value)} /></Field>
-      <Field label="Đối tác (Partner)" required>
-        <SelectInput testId="select-site-partner" value={form.partnerId} placeholder="— Chọn đối tác —" onChange={set("partnerId")} disabled={Boolean(fixedPartnerId)}
-          options={partners.map((partner) => ({ value: partner.id, label: partner.companyName }))} />
-      </Field>
-      <Field label="Tỉnh / thành" required>
-        <SelectInput testId="select-site-province" value={form.province} placeholder="— Chọn —" onChange={set("province")} options={PROVINCES.map((name) => ({ value: name, label: name }))} />
-      </Field>
-      <Field label="Địa chỉ" required className="sm:col-span-2"><TextInput data-testid="input-site-address" value={form.address} onChange={(event) => set("address")(event.target.value)} /></Field>
-      <Field label="Người quản lý" required><TextInput data-testid="input-site-manager" value={form.managerName} onChange={(event) => set("managerName")(event.target.value)} /></Field>
-      <Field label="Điện thoại người quản lý"><TextInput value={form.managerPhone} onChange={(event) => set("managerPhone")(event.target.value)} /></Field>
-    </div>
-    <div className="mt-3"><Feedback error={action.error} /></div>
-  </Modal>;
 }
 
 // ───────────── Step 2 · Parking Lot + Parking Model ─────────────
 
-function ModelCard({ model, selected, onPick }: { model: ModelSummary; selected: boolean; onPick: () => void }) {
-  return <button type="button" onClick={onPick} data-testid={`model-${model.code}`}
-    className={`w-full rounded-xl border p-3 text-left transition-colors ${selected ? "border-primary bg-primary/5" : "hover:bg-muted/40"}`}>
-    <span className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{model.name}</span><span className="text-[11px] text-muted-foreground">{model.code} · v{model.version}</span></span>
-    {model.description && <span className="mt-1 block text-xs text-muted-foreground">{model.description}</span>}
-    <span className="mt-2 flex flex-wrap gap-1 text-[11px]">
-      {model.parkingLotType && <Tag>{model.parkingLotType}</Tag>}
-      {model.laneMode && <Tag>{model.laneMode}</Tag>}
-      <Tag>{model.flexibleLanes ? "Số làn linh hoạt" : `${model.entryLanes} vào / ${model.exitLanes} ra`}</Tag>
-      {model.accessMethods.slice(0, 3).map((method) => <Tag key={method}>{method}</Tag>)}
-      <Tag>{model.deviceRequirements.length} loại thiết bị</Tag>
-    </span>
-  </button>;
-}
-
-const Tag = ({ children }: { children: ReactNode }) => <span className="rounded-md bg-muted px-1.5 py-0.5 font-medium">{children}</span>;
-
-function ModelDetail({ model }: { model: ModelSummary }) {
-  return <div className="space-y-3 rounded-xl border bg-muted/20 p-3" data-testid="model-detail">
-    <div>
-      <p className="text-xs font-bold uppercase text-muted-foreground">A · Parking Operation</p>
-      <Facts rows={[["Parking Lot Type", model.parkingLotType], ["Lane Mode", model.laneMode], ["Fee Model", model.feeModel],
-        ["Vehicle Types", model.vehicleTypes.length ? model.vehicleTypes.join(", ") : "—"]]} />
-    </div>
-    <div>
-      <p className="text-xs font-bold uppercase text-muted-foreground">B · Lane & Access</p>
-      <Facts rows={[["Entry / Exit Lane", model.flexibleLanes ? "Chọn khi tạo bãi" : `${model.entryLanes} / ${model.exitLanes}`], ["Lane Direction", model.laneLayout],
-        ["Access Control Mode", model.accessControlMode], ["ANPR / RFID / Ticket", model.accessMethods.join(", ") || "—"], ["Barrier", model.barrierRequirement],
-        ["Parking Mode của bãi", model.parkingMode]]} />
-    </div>
-    <div>
-      <p className="text-xs font-bold uppercase text-muted-foreground">C · Device Requirements</p>
-      <ul className="mt-1 space-y-1 text-xs">
-        {model.deviceRequirements.map((row, index) => <li key={index} className="flex flex-wrap justify-between gap-2 border-b border-dashed pb-1">
-          <span><b>{row.deviceType}</b> {row.mandatory ? <span className="text-emerald-700">bắt buộc</span> : <span className="text-muted-foreground">tùy chọn</span>}</span>
-          <span className="text-muted-foreground">{row.quantity} · {row.quantityRule ?? "—"}{row.profile ? ` · ${row.profile}` : ""}</span>
-        </li>)}
-        {!model.deviceRequirements.length && <li className="text-muted-foreground">Model chưa khai báo thiết bị ở phần C.</li>}
-      </ul>
-    </div>
-  </div>;
-}
-
-function LotStep({ deployment, models, modelsLoading, onCreated, onApplied }: {
-  deployment: Deployment | null; models: ModelSummary[]; modelsLoading: boolean; onCreated: (lotId: number) => void; onApplied: () => void;
+function LotStep({ deployment, models, onCreated, onApplied }: {
+  deployment: Deployment | null; models: ModelSummary[]; onCreated: (lotId: number) => void; onApplied: () => void;
 }) {
-  const [siteId] = useSiteChoice();
-  const sites = useLoad<SiteRecord[]>(deployment ? null : "/platform-admin/master-data/modules/site");
-  const site = deployment ? null : (sites.data ?? []).find((record) => record.id === Number(siteId)) ?? null;
+  const [choice] = useSiteChoice();
   const [modelId, setModelId] = useState<number | null>(deployment?.model?.recordId ?? null);
   const model = models.find((item) => item.recordId === modelId) ?? null;
   const [lanes, setLanes] = useState({ entry: "", exit: "" });
   useEffect(() => { if (model) setLanes({ entry: String(deployment?.lot.entryLaneCount ?? model.entryLanes), exit: String(deployment?.lot.exitLaneCount ?? model.exitLanes) }); }, [model?.recordId]);
-  const [form, setForm] = useState({ name: "", address: "", capacity: "200", motorbikeCapacity: "120", carCapacity: "80", openingHour: "06:00", closingHour: "22:00" });
-  useEffect(() => { if (site) setForm((previous) => ({ ...previous, address: previous.address || String(site.attributes.address ?? "") })); }, [site?.id]);
   const action = useAction();
-  const lanePayload = model?.flexibleLanes ? { entryLanes: Number(lanes.entry) || undefined, exitLanes: Number(lanes.exit) || undefined } : {};
 
+  if (!deployment) {
+    return <StepPanel number={2} description="Chọn Parking Model đã phát hành và nhập thông tin bãi. Làn và thiết bị lấy theo model, không cần khai báo thiết bị.">
+      {!choice.siteId && <div className="mb-3"><Hint tone="warn">Chưa chọn Site ở bước 1; có thể chọn ngay trong form dưới đây.</Hint></div>}
+      <NewLotForm initialPartnerId={choice.partnerId} initialSiteId={choice.siteId} onCreated={(lot) => onCreated(lot.id)} />
+    </StepPanel>;
+  }
+
+  const entry = model?.flexibleLanes ? Math.min(16, Math.max(1, Number(lanes.entry) || 1)) : model?.entryLanes ?? 1;
+  const exit = model?.flexibleLanes ? Math.min(16, Math.max(1, Number(lanes.exit) || 1)) : model?.exitLanes ?? 1;
   const apply = () => action.run(async () => {
-    await api(`${BASE}/lots/${deployment!.lot.id}/model`, { body: { modelRecordId: modelId, ...lanePayload } });
+    await api(`${BASE}/lots/${deployment.lot.id}/model`, { body: { modelRecordId: modelId, ...(model?.flexibleLanes ? { entryLanes: entry, exitLanes: exit } : {}) } });
     onApplied();
   });
-  const create = () => action.run(async () => {
-    if (!site || !model) return;
-    const entry = model.flexibleLanes ? Number(lanes.entry) || 1 : model.entryLanes;
-    const exit = model.flexibleLanes ? Number(lanes.exit) || 1 : model.exitLanes;
-    const lot = await api<{ id: number; deployment?: { error?: string } }>("/parking-lots", { body: {
-      name: form.name.trim(), address: form.address.trim(), city: String(site.attributes.province ?? ""), partnerId: Number(site.attributes.partnerId),
-      capacity: Number(form.capacity), motorbikeCapacity: Number(form.motorbikeCapacity), carCapacity: Number(form.carCapacity),
-      siteType: PLT_SITE_TYPES[model.parkingLotTypeCode ?? ""] ?? "other", parkingMode: model.parkingMode, entryLaneCount: entry, exitLaneCount: exit,
-      ...(model.deploymentMode ? { deploymentMode: model.deploymentMode } : {}), openingHour: form.openingHour, closingHour: form.closingHour,
-      parkingModelRecordId: model.recordId, siteId: site.id,
-    } });
-    if (lot.deployment?.error) throw new Error(`Đã tạo bãi #${lot.id} nhưng: ${lot.deployment.error}`);
-    onCreated(lot.id);
-  });
-  const set = (key: keyof typeof form) => (value: string) => setForm((previous) => ({ ...previous, [key]: value }));
-  const canCreate = site && model && form.name.trim() && form.address.trim() && Number(form.capacity) > 0;
-
-  return <StepPanel number={2} description={deployment ? "Đổi hoặc áp dụng lại Parking Model: cập nhật Parking Mode, số làn và danh sách thiết bị; thiết bị đã gán được giữ lại." : "Nhập thông tin bãi và chọn Parking Model đã phát hành, ví dụ Smart Parking ANPR."}>
+  return <StepPanel number={2} description="Bãi đã có. Đổi hoặc áp dụng lại Parking Model sẽ cập nhật Parking Mode, số làn và danh sách thiết bị; thiết bị đã gán được giữ lại.">
     <div className="grid gap-4 lg:grid-cols-2">
+      <Facts rows={[
+        ["Bãi xe", deployment.lot.name], ["Đối tác", deployment.lot.partnerName], ["Site", deployment.site?.name ?? "Chưa gắn"],
+        ["Trạng thái", <StatusBadge status={deployment.lot.status} />], ["Parking Mode", deployment.lot.parkingMode], ["Triển khai", deploymentLabel(deployment.lot.deploymentMode)],
+        ["Parking Model", deployment.model ? `${deployment.model.name} (${deployment.model.code} v${deployment.model.version})` : "Chưa áp dụng"],
+      ]} />
       <div className="space-y-3">
-        {deployment ? <Facts rows={[
-          ["Bãi xe", deployment.lot.name], ["Đối tác", deployment.lot.partnerName], ["Trạng thái", <StatusBadge status={deployment.lot.status} />],
-          ["Parking Mode", deployment.lot.parkingMode], ["Mô hình triển khai", deployment.lot.deploymentMode],
-          ["Parking Model đang áp dụng", deployment.model ? `${deployment.model.name} (${deployment.model.code} v${deployment.model.version})` : "Chưa áp dụng"],
-        ]} /> : <>
-          {!site && <Hint tone="warn">Chọn hoặc tạo Site ở bước 1 trước.</Hint>}
-          {site && <Hint>Site: <b>{site.name}</b> · {String(site.attributes.province ?? "")}</Hint>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Tên bãi xe" required className="sm:col-span-2"><TextInput data-testid="input-lot-name" value={form.name} onChange={(event) => set("name")(event.target.value)} /></Field>
-            <Field label="Địa chỉ bãi" required className="sm:col-span-2"><TextInput data-testid="input-lot-address" value={form.address} onChange={(event) => set("address")(event.target.value)} /></Field>
-            <Field label="Sức chứa (chỗ)" required><TextInput type="number" min={1} value={form.capacity} onChange={(event) => set("capacity")(event.target.value)} /></Field>
-            <Field label="Chỗ xe máy / ô tô">
-              <div className="flex gap-2"><TextInput type="number" min={0} value={form.motorbikeCapacity} onChange={(event) => set("motorbikeCapacity")(event.target.value)} />
-                <TextInput type="number" min={0} value={form.carCapacity} onChange={(event) => set("carCapacity")(event.target.value)} /></div>
-            </Field>
-            <Field label="Giờ mở cửa"><TextInput type="time" value={form.openingHour} onChange={(event) => set("openingHour")(event.target.value)} /></Field>
-            <Field label="Giờ đóng cửa"><TextInput type="time" value={form.closingHour} onChange={(event) => set("closingHour")(event.target.value)} /></Field>
-          </div>
-        </>}
+        <Field label="Parking Model">
+          <SelectInput testId="select-apply-model" value={modelId ?? ""} placeholder="— Chọn Parking Model —" onChange={(value) => setModelId(value ? Number(value) : null)}
+            options={models.map((item) => ({ value: item.recordId, label: `${item.name} · ${item.code} v${item.version}` }))} />
+        </Field>
         {model?.flexibleLanes && <div className="grid grid-cols-2 gap-3">
-          <Field label="Số làn vào" hint="Lane Mode linh hoạt: chọn 1–16."><TextInput data-testid="input-entry-lanes" type="number" min={1} max={16} value={lanes.entry} onChange={(event) => setLanes((previous) => ({ ...previous, entry: event.target.value }))} /></Field>
+          <Field label="Số làn vào" hint="Lane Mode linh hoạt: 1–16."><TextInput data-testid="input-entry-lanes" type="number" min={1} max={16} value={lanes.entry} onChange={(event) => setLanes((previous) => ({ ...previous, entry: event.target.value }))} /></Field>
           <Field label="Số làn ra"><TextInput data-testid="input-exit-lanes" type="number" min={1} max={16} value={lanes.exit} onChange={(event) => setLanes((previous) => ({ ...previous, exit: event.target.value }))} /></Field>
         </div>}
+        {model && <ModelPreview model={model} entry={entry} exit={exit} />}
         <Feedback error={action.error} notice={action.notice} />
-        {deployment
-          ? <Button type="button" disabled={!model || action.busy} onClick={apply} data-testid="button-apply-model">{deployment.model ? "Áp dụng Parking Model" : "Áp dụng và sinh làn, thiết bị"}</Button>
-          : <Button type="button" disabled={!canCreate || action.busy} onClick={create} data-testid="button-create-lot">Tạo bãi theo Parking Model</Button>}
-      </div>
-      <div className="space-y-2">
-        <p className="text-xs font-semibold text-muted-foreground">Parking Model đã phát hành <Link href="/super-admin/module?page=parking-model-list" className="ml-1 text-emerald-700 hover:underline">Quản lý <ExternalLink className="inline h-3 w-3" /></Link></p>
-        {modelsLoading && <p className="text-sm text-muted-foreground">Đang tải…</p>}
-        <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-          {models.map((item) => <ModelCard key={item.recordId} model={item} selected={item.recordId === modelId} onPick={() => setModelId(item.recordId)} />)}
-        </div>
-        {model && <ModelDetail model={model} />}
+        <Button type="button" disabled={!model || action.busy} onClick={apply} data-testid="button-apply-model">{deployment.model ? "Áp dụng Parking Model" : "Áp dụng và sinh làn, thiết bị"}</Button>
       </div>
     </div>
   </StepPanel>;
