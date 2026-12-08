@@ -1,18 +1,10 @@
 /**
  * Catalog of selectable site-configuration options. Every configurable item of a parking site is a
  * choice from one of these lists, so the portal can render the whole configuration as dropdowns and
- * the server can validate each choice.
+ * the server can validate each choice. Parking models come from lib/parking-models.ts (master data backed).
  */
 const time = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 const vnd = (value: number) => `${value.toLocaleString("vi-VN")} đ`;
-
-export const PARKING_MODELS = [
-  { value: "MODE_1", label: "Mode 1 · Bãi nhỏ", description: "1 làn vào · 1 làn ra. Bãi độc lập, một chốt.", entryLaneCount: 1, exitLaneCount: 1 },
-  { value: "MODE_2", label: "Mode 2 · Bãi vừa", description: "2 làn vào · 2 làn ra. Tách làn ô tô và xe máy.", entryLaneCount: 2, exitLaneCount: 2 },
-  { value: "MODE_3", label: "Mode 3 · Bãi lớn", description: "3 làn vào · 3 làn ra. Trung tâm thương mại, bệnh viện.", entryLaneCount: 3, exitLaneCount: 3 },
-  { value: "MODE_4", label: "Mode 4 · Bãi rất lớn", description: "4 làn vào · 4 làn ra. Sân bay, bến xe, khu phức hợp.", entryLaneCount: 4, exitLaneCount: 4 },
-  { value: "CUSTOM", label: "Tùy chỉnh", description: "Tự chọn số làn vào và số làn ra (1–16).", entryLaneCount: null, exitLaneCount: null },
-] as const;
 
 export const SITE_CONFIGURATION_CATALOG = {
   siteTypes: [
@@ -22,7 +14,6 @@ export const SITE_CONFIGURATION_CATALOG = {
     { value: "hospital", label: "Bệnh viện" }, { value: "airport", label: "Sân bay" }, { value: "bus_terminal", label: "Bến xe" },
     { value: "hotel", label: "Khách sạn" }, { value: "other", label: "Khác" },
   ],
-  parkingModels: PARKING_MODELS,
   laneCounts: Array.from({ length: 16 }, (_, index) => ({ value: index + 1, label: `${index + 1} làn` })),
   deploymentModes: [
     { value: "SINGLE_LOCAL", label: "Một máy tại bãi", description: "Một Local Core phục vụ toàn bãi." },

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useParkingModels } from "@/lib/parking-models";
 import { useListParkingLots } from "@workspace/api-client-react";
 import type { ParkingLot } from "@workspace/api-client-react";
 import { ExternalLink, MapPin, RefreshCw, Search } from "lucide-react";
@@ -15,14 +16,6 @@ const SITE_TYPE_LABELS: Record<string, string> = {
   urban_parking: "Bãi xe đô thị",
   independent_parking_lot: "Bãi xe độc lập",
   other: "Khác",
-};
-
-const MODE_LABELS: Record<string, string> = {
-  MODE_1: "MODE 01",
-  MODE_2: "MODE 02",
-  MODE_3: "MODE 03",
-  MODE_4: "MODE 04",
-  CUSTOM: "Tùy chỉnh",
 };
 
 function validCoordinates(lot: ParkingLot) {
@@ -55,6 +48,7 @@ function lotAddress(lot: ParkingLot) {
 }
 
 export default function SuperAdminPortfolioMap() {
+  const { models: parkingModels } = useParkingModels();
   const query = useListParkingLots();
   const lots = query.data ?? [];
   const [search, setSearch] = useState("");
@@ -178,7 +172,7 @@ export default function SuperAdminPortfolioMap() {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">{lotAddress(lot) || "Chưa có địa chỉ"} · {lot.partnerName || "Chưa gán đối tác"}</p>
-                  <p className="mt-2 text-xs text-muted-foreground">{SITE_TYPE_LABELS[lot.siteType] ?? lot.siteType} · {MODE_LABELS[lot.parkingMode] ?? lot.parkingMode} · {lot.capacity.toLocaleString("vi-VN")} chỗ</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{SITE_TYPE_LABELS[lot.siteType] ?? lot.siteType} · {parkingModels.find((model) => model.value === lot.parkingMode)?.label ?? lot.parkingMode} · {lot.capacity.toLocaleString("vi-VN")} chỗ</p>
                 </button>
               ))}
             </div>

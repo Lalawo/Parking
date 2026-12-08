@@ -8,7 +8,8 @@ import { getDatabaseErrorCode } from "../lib/database-errors";
 import { getMomoCredentials, publicMomoCallbackUrl } from "../lib/momo";
 import { resolveOperatingStatus } from "../lib/operating-hours";
 import { ensureLotLanes, lotSiteCode } from "../lib/lot-lanes";
-import { SITE_CONFIGURATION_CATALOG, PARKING_MODELS, CONFIG_VEHICLES, CONFIG_VEHICLE_LABEL, type ConfigVehicle } from "../lib/site-configuration-catalog";
+import { SITE_CONFIGURATION_CATALOG, CONFIG_VEHICLES, CONFIG_VEHICLE_LABEL, type ConfigVehicle } from "../lib/site-configuration-catalog";
+import { lanesFitModel, loadParkingModels } from "../lib/parking-models";
 import { z } from "zod";
 
 const router = Router();
@@ -372,8 +373,6 @@ router.post("/:id/cleanup", async (req, res) => {
   }
 });
 
-const MODE_LANES = { MODE_1: 1, MODE_2: 2, MODE_3: 3, MODE_4: 4 } as const;
-
 function validLaneConfiguration(config: {
   parkingMode: string;
   entryLaneCount: number;
@@ -381,9 +380,7 @@ function validLaneConfiguration(config: {
 }) {
   const { parkingMode, entryLaneCount, exitLaneCount } = config;
   if (!Number.isInteger(entryLaneCount) || !Number.isInteger(exitLaneCount)) return false;
-  if (entryLaneCount < 1 || entryLaneCount > 16 || exitLaneCount < 1 || exitLaneCount > 16) return false;
-  const preset = MODE_LANES[parkingMode as keyof typeof MODE_LANES];
-  return preset ? entryLaneCount === preset && exitLaneCount === preset : parkingMode === "CUSTOM";
+  return lanesFitModel(parkingMode, entryLaneCount, exitLaneCount);
 }
 
 function startOfVietnamDay() {
@@ -397,6 +394,17 @@ async function partnerExists(partnerId: number) {
     .where(eq(partnersTable.id, partnerId)).limit(1);
   return Boolean(partner);
 }
+
+/** Parking models (MODE) a lot can use, as published in Super Admin master data (5.1 Parking Model Management). */
+router.get("/parking-models", async (req, res): Promise<void> => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await loadParkingModels());
+  } catch (err) {
+    req.log.error({ err }, "parking models load failed");
+    res.status(500).json({ error: "Không tải được danh sách mô hình gửi xe." });
+  }
+});
 
 router.get("/", async (req, res) => {
   try {
@@ -832,7 +840,7 @@ async function readSiteConfiguration(id: number) {
       entryGates: liveGates.filter((gate) => /:entry:\d+$/.test(gate.laneKey!)).length,
       exitGates: liveGates.filter((gate) => /:exit:\d+$/.test(gate.laneKey!)).length,
     },
-    catalog: SITE_CONFIGURATION_CATALOG,
+    catalog: { ...SITE_CONFIGURATION_CATALOG, parkingModels: await loadParkingModels() },
   };
 }
 
@@ -859,6 +867,7 @@ router.put("/:id/configuration", async (req, res): Promise<void> => {
     if (!lot) { res.status(404).json({ error: "Không tìm thấy bãi trong phạm vi được cấp." }); return; }
     const data = parsed.data;
     const catalog = SITE_CONFIGURATION_CATALOG;
+    const parkingModels = await loadParkingModels();
     const fieldErrors: Record<string, string> = {};
     const oneOf = (field: "siteType" | "deploymentMode" | "paymentMode", options: ReadonlyArray<{ value: string }>) => {
       if (data[field] !== undefined && !options.some((option) => option.value === data[field])) fieldErrors[field] = "Hãy chọn một mục trong danh sách.";
@@ -867,11 +876,11 @@ router.put("/:id/configuration", async (req, res): Promise<void> => {
 
     // Parking model drives the lane counts; only "Tùy chỉnh" lets the lanes be chosen freely.
     const parkingMode = data.parkingMode ?? lot.parkingMode;
-    const model = PARKING_MODELS.find((item) => item.value === parkingMode);
+    const model = parkingModels.find((item) => item.value === parkingMode);
     let entryLaneCount = data.entryLaneCount ?? lot.entryLaneCount;
     let exitLaneCount = data.exitLaneCount ?? lot.exitLaneCount;
     if (!model) fieldErrors.parkingMode = "Hãy chọn một mô hình gửi xe trong danh sách.";
-    else if (model.entryLaneCount !== null) { entryLaneCount = model.entryLaneCount; exitLaneCount = model.exitLaneCount; }
+    else if (model.entryLaneCount !== null) { entryLaneCount = model.entryLaneCount; exitLaneCount = model.exitLaneCount ?? model.entryLaneCount; }
     if (entryLaneCount < 1 || entryLaneCount > 16) fieldErrors.entryLaneCount = "Số làn vào từ 1 đến 16.";
     if (exitLaneCount < 1 || exitLaneCount > 16) fieldErrors.exitLaneCount = "Số làn ra từ 1 đến 16.";
 

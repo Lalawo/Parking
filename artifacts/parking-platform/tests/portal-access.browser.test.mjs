@@ -5509,7 +5509,7 @@ async function checkSuperAdminFirstSaveKeepsExpectedScopesAndOtherRoles() {
   const expectedModules = [
     { key: "portal.super_admin.01-dashboard", label: "Dashboard", paths: ["/super-admin/dashboard", "/super-admin/operations-center"], apiPrefixes: ["/dashboard", "/system-logs"], protectedApiPrefixes: [] },
     { key: "portal.super_admin.02-organizations-tenants", label: "Organizations & Tenants", paths: ["/super-admin/partners", "/super-admin/subscriptions", "/super-admin/organization-site-roles"], apiPrefixes: ["/partners", "/subscriptions", "/organization-site-roles"], protectedApiPrefixes: [] },
-    { key: "portal.super_admin.03-parking-network", label: "Parking Network", paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/lot-templates", "/super-admin/portfolio-map"], apiPrefixes: ["/parking-lots", "/partners", "/zones"], protectedApiPrefixes: ["/platform-admin"] },
+    { key: "portal.super_admin.03-parking-network", label: "Parking Network", paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/portfolio-map"], apiPrefixes: ["/parking-lots", "/partners", "/zones"], protectedApiPrefixes: ["/platform-admin"] },
     { key: "portal.super_admin.04-global-business-catalog", label: "Global Business Catalog", paths: ["/super-admin/vehicles", "/super-admin/pricing"], apiPrefixes: ["/vehicles", "/pricing"], protectedApiPrefixes: [] },
     { key: "portal.super_admin.05-card-pass-quan-tri-toan-mang-luoi", label: "Card & Pass — Quản trị toàn mạng lưới", paths: ["/super-admin/card-pass/dashboard", "/super-admin/tickets", "/super-admin/card-pass/catalog", "/super-admin/card-pass/policies", "/super-admin/card-pass/requests", "/super-admin/card-pass/access-history", "/super-admin/card-pass/partners-sites", "/super-admin/card-pass/fees"], apiPrefixes: ["/dashboard", "/tickets", "/partners", "/parking-lots", "/transactions"], protectedApiPrefixes: [] },
     { key: "portal.super_admin.06-payment-financial-governance", label: "Payment & Financial Governance", paths: ["/super-admin/transactions", "/super-admin/payment-providers", "/super-admin/financial", "/super-admin/financial/adjustments"], apiPrefixes: ["/transactions"], protectedApiPrefixes: ["/platform-admin"] },
@@ -6095,7 +6095,7 @@ async function checkSuperAdminModuleAccessScopes() {
     {
       key: "portal.super_admin.03-parking-network",
       sectionLabel: "03 · Parking Network",
-      paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/lot-templates", "/super-admin/portfolio-map"],
+      paths: ["/super-admin/parking-lots", "/super-admin/operating-hours", "/super-admin/approvals", "/super-admin/zones", "/super-admin/portfolio-map"],
       apiPrefixes: ["/parking-lots", "/partners", "/zones"],
       protectedApiPrefixes: ["/platform-admin"],
     },

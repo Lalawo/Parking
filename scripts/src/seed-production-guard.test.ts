@@ -10,7 +10,6 @@ const seedEntryPoints = [
   ["parking sample seed", resolve(scriptsDirectory, "src/seed-parking.ts")],
   ["scripts enterprise sample seed", resolve(scriptsDirectory, "src/seed-enterprise.ts")],
   ["simulated-network sample seed", resolve(scriptsDirectory, "src/seed-simulated-network.ts")],
-  ["API-server enterprise sample seed", resolve(scriptsDirectory, "../artifacts/api-server/src/seed-enterprise.ts")],
 ] as const;
 const organizationBackfillEntryPoint = resolve(scriptsDirectory, "src/backfill-organizations.ts");
 

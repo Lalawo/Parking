@@ -1,4 +1,5 @@
 import type { CreateParkingLotRequest, ParkingLot } from "@workspace/api-client-react";
+import { PARKING_MODEL_CODES } from "@/lib/parking-models";
 
 export const PARKING_LOT_CSV_HEADERS = [
   "id", "name", "address", "city", "partnerId", "partnerName", "capacity", "carCapacity",
@@ -11,7 +12,7 @@ const siteTypes = new Set([
   "residential", "shopping_mall", "university", "factory", "hospital", "airport",
   "bus_terminal", "hotel", "urban_parking", "independent_parking_lot", "other",
 ]);
-const parkingModes = new Set(["MODE_1", "MODE_2", "MODE_3", "MODE_4", "CUSTOM"]);
+const parkingModes = new Set<string>(PARKING_MODEL_CODES);
 const deploymentModes = new Set(["SINGLE_LOCAL", "SITE_CORE_EDGE", "HIGH_AVAILABILITY", "MULTI_SITE"]);
 const paymentModes = new Set(["cash", "qr", "cash_qr"]);
 

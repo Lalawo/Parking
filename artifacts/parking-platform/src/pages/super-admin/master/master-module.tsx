@@ -7,6 +7,7 @@ import {
   useAction, useLoad, useQueryParam, useSites, type Column,
 } from "@/pages/cards/shared";
 import { PROVINCES } from "@/lib/provinces";
+import { PARKING_MODEL_CODES } from "@/lib/parking-models";
 import { SUPER_ADMIN_MODULE_PATH } from "@/store/portal-routes";
 import { MODULE_VIEWS, specOf, type FieldSpec, type ModuleSpec, type ModuleView } from "./specs";
 
@@ -452,7 +453,12 @@ function DetailView({ spec }: { spec: ModuleSpec }) {
       <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4">
         <div className="min-w-0 flex-1"><p className="font-mono text-xs text-muted-foreground">{record.code}</p><p className="text-lg font-black">{record.name}</p></div>
         <StatusPill status={record.status} /><span className="text-xs text-muted-foreground">v{record.version} · cập nhật {fmtDate(record.updatedAt)}</span>
+        {spec.module === "parking-model" && (PARKING_MODEL_CODES as readonly string[]).includes(record.code) && <Link href={`/super-admin/parking-lots?create=1&model=${record.code}`}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90" data-testid="link-create-lot-from-model">
+          <Plus className="h-3.5 w-3.5" />Tạo bãi theo mô hình này</Link>}
       </div>
+      {spec.module === "parking-model" && (PARKING_MODEL_CODES as readonly string[]).includes(record.code) && <p className="text-xs text-muted-foreground" data-testid="text-parking-model-usage">
+        Mô hình chuẩn của hệ thống. Bản đã phát hành là bản dùng khi tạo bãi và trong Cấu hình bãi (tên, mô tả, mô hình triển khai). Số làn của MODE_1 đến MODE_4 cố định theo mã.</p>}
       <div className="grid gap-4 lg:grid-cols-2">
         {groups.filter((group) => group.fields.length).map((group) => <Panel key={group.title} title={group.title}>
           <dl className="space-y-1.5 text-sm">

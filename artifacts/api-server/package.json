@@ -18,7 +18,7 @@
     "test:local-core:diagnostic-reasons": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --test src/lib/local-core-diagnostic-reasons.integration.test.mjs",
     "test:local-core-retention": "node --experimental-strip-types --test src/lib/local-core-heartbeat-retention.test.mjs",
     "test:device-compatibility": "node --experimental-strip-types --test src/routes/device-compatibility.test.mjs",
-    "test:security": "node --experimental-strip-types --test src/lib/role-policy.test.mjs src/routes/device-compatibility.test.mjs src/lib/lane-equipment.test.mjs src/lib/master-data.test.mjs",
+    "test:security": "node --experimental-strip-types --test src/lib/role-policy.test.mjs src/routes/device-compatibility.test.mjs src/lib/lane-equipment.test.mjs src/lib/master-data.test.mjs src/lib/parking-model-rules.test.mjs",
     "test:security:config": "node --test src/lib/test-db-config.test.mjs",
     "test:security:http": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/api-access.integration.test.mjs src/lib/simulated-transactions-cleanup.integration.test.mjs",
     "test:route-validation:http": "pnpm run build && node src/lib/prepare-api-access-test-db.mjs && node --experimental-strip-types --test src/lib/route-validation-errors.integration.test.mjs",
