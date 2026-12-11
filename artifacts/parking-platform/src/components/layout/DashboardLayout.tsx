@@ -269,6 +269,16 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     });
     if (activeFolderKey) setOpenFolders((previous) => previous.has(activeFolderKey) ? previous : new Set(previous).add(activeFolderKey));
   }, [role, location, groups, activeGroupLabel, activeFolderKey]);
+  // Groups that appear after the first render (e.g. Card & Pass once its portal switch is confirmed) start
+  // collapsed like the rest, so only the current page's group is open.
+  const seenGroupLabels = useRef(new Set(groups.map((group) => group.label)));
+  useEffect(() => {
+    const added = groups.map((group) => group.label).filter((label) => !seenGroupLabels.current.has(label));
+    if (!added.length) return;
+    added.forEach((label) => seenGroupLabels.current.add(label));
+    const toCollapse = added.filter((label) => label !== activeGroupLabel);
+    if (toCollapse.length) setCollapsed((previous) => new Set([...previous, ...toCollapse]));
+  }, [groups, activeGroupLabel]);
 
   useEffect(() => {
     if (!sidebarOpen) return;

@@ -5867,7 +5867,7 @@ components:
         vehicleType: { type: string, enum: [car, motorbike, truck] }
         monthlyFee: { type: number, minimum: 0 }
         termMonths: { type: integer, minimum: 1, maximum: 24 }
-        maxVehicles: { type: integer, minimum: 1, maximum: 100 }
+        maxVehicles: { type: integer, minimum: 1, maximum: 100000 }
         maxVehiclesPerEmployee: { type: integer, minimum: 1, maximum: 100 }
         maxVehiclesPerApartment: { type: integer, minimum: 1, maximum: 100 }
         allowedLotIds: { type: array, maxItems: 500, items: { type: integer, minimum: 1 } }
@@ -5883,7 +5883,7 @@ components:
         vehicleType: { type: string, enum: [car, motorbike, truck] }
         monthlyFee: { type: number, minimum: 0 }
         termMonths: { type: integer, minimum: 1, maximum: 24 }
-        maxVehicles: { type: integer, minimum: 1, maximum: 100 }
+        maxVehicles: { type: integer, minimum: 1, maximum: 100000 }
         maxVehiclesPerEmployee: { type: integer, minimum: 1, maximum: 100 }
         maxVehiclesPerApartment: { type: integer, minimum: 1, maximum: 100 }
         allowedLotIds: { type: array, maxItems: 500, items: { type: integer, minimum: 1 } }

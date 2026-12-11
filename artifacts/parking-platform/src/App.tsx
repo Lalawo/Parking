@@ -67,6 +67,7 @@ const SuperAdminIotGateways = lazyPage(() => import("@/pages/super-admin/iot-gat
 const SuperAdminZones = lazyPage(() => import("@/pages/super-admin/zones"));
 const SuperAdminCamerasLive = lazyPage(() => import("@/pages/super-admin/cameras-live"));
 const SuperAdminTickets = lazyPage(() => import("@/pages/super-admin/tickets"));
+const SuperAdminTransientTickets = lazyPage(() => import("@/pages/super-admin/transient-tickets"));
 const SuperAdminCardPassCatalog = lazyPage(() => import("@/pages/super-admin/card-pass-catalog"));
 const SuperAdminCardPassPolicies = lazyPage(() => import("@/pages/super-admin/card-pass-policies"));
 const SuperAdminCardPassOverview = lazyPage(() => import("@/pages/super-admin/card-pass-overview"));
@@ -241,6 +242,7 @@ const PORTAL_PAGES = {
   "/super-admin/zones": SuperAdminZones,
   "/super-admin/cameras-live": SuperAdminCamerasLive,
   "/super-admin/tickets": SuperAdminTickets,
+  "/super-admin/tickets/transient": SuperAdminTransientTickets,
   "/super-admin/card-pass/catalog": SuperAdminCardPassCatalog,
   "/super-admin/card-pass/policies": SuperAdminCardPassPolicies,
   "/super-admin/card-pass/dashboard": SuperAdminCardPassOverview,

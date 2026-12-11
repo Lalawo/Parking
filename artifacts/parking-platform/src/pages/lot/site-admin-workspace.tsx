@@ -133,7 +133,7 @@ async function loadSiteData(path: string, token: string | null, signal: AbortSig
   if (path === "/lot/card-pass/catalog") {
     const policies = await getApi<ApiRecord[]>("/api/tickets/card-pass/policies", token, signal);
     return apiRows(policies, ["Mã chính sách", "Tên · mô tả", "Phí / giới hạn", "Trạng thái"], "/api/tickets/card-pass/policies (chính sách được cấp cho bãi)", (item) => ({
-      code: text(item.code ?? item.id), values: [`${text(item.name)} · ${text(item.description)}`, `${moneyText(item.monthlyFee)} · tối đa ${text(item.maxVehicles)} xe`, item.enabled === true ? "Đang bật" : "Đang tắt"],
+      code: text(item.code ?? item.id), values: [`${text(item.name)} · ${({ car: "Ô tô", motorbike: "Xe máy", truck: "Xe tải" } as Record<string, string>)[String(item.vehicleType)] ?? text(item.vehicleType)} · ${text(item.termMonths)} tháng/kỳ`, `${moneyText(item.monthlyFee)}/tháng · còn ${text(item.remainingVehicles)}/${text(item.maxVehicles)} suất`, item.enabled === true ? "Đang bật" : "Đang tắt"],
     }));
   }
   if (["/lot/tickets", "/lot/tickets/lost-damaged", "/lot/membership"].includes(path)) {
