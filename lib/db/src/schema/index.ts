@@ -25,6 +25,7 @@ export * from "./devices";
 export * from "./zones";
 export * from "./parking_gates";
 export * from "./exit_authorizations";
+export * from "./barrier_commands";
 export * from "./cameras";
 export * from "./camera_adapter_certifications";
 export * from "./vehicles";

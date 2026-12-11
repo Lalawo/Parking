@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express, { Router, type Request, type Response } from "express";
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
 import { camerasTable, db, devicesTable, lprLogsTable, parkingGatesTable, parkingLotsTable } from "@workspace/db";
@@ -7,6 +10,11 @@ import {
   BARRIER_KINDS, BARRIER_OPEN_METHODS, LANE_SETTING_LIMITS, cameraPushKey, cameraPushKeyMatches, cameraSignal, extractPlateEvent,
   laneSettingsOf, maskCameraUrl, parseCameraAddress, parseLaneSettingsUpdate, type CameraKind, type LaneSettings,
 } from "../lib/lane-equipment";
+import {
+  BARRIER_AGENT_MAX_WAIT_SECONDS, agentCommandView, barrierAgentKeyMatches, barrierAgentOnline, barrierAgentPath, barrierCommandStatus,
+  claimBarrierCommands, completeBarrierCommand, markBarrierAgentSeen, parseControllerAddress, requestBarrierOpen,
+} from "../lib/barrier-control";
+import { barrierCommandsTable } from "@workspace/db";
 
 /**
  * Lane equipment, kept deliberately simple:
@@ -25,6 +33,11 @@ async function lotLaneSettings(lotId: number): Promise<LaneSettings> {
     cameraOfflineMinutes: parkingLotsTable.cameraOfflineMinutes,
   }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
   return laneSettingsOf(lot);
+}
+
+async function lotBarrierAutoOpen(lotId: number): Promise<boolean> {
+  const [lot] = await db.select({ value: parkingLotsTable.barrierAutoOpen }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+  return lot?.value ?? false;
 }
 
 /** Stores "offline" on cameras that went silent, so device lists elsewhere agree with the lane screens. */
@@ -151,8 +164,89 @@ router.post("/plate/:cameraId/:key", express.raw({ type: () => true, limit: "8mb
   res.json({ ok: true, plate: event.plateNumber });
 });
 
+// ── On-site barrier agent (no login: the agent proves itself with the secret part of its link) ──
+function agentLotId(req: Request, res: Response): number | null {
+  const lotId = Number(req.params.lotId);
+  if (!Number.isSafeInteger(lotId) || lotId < 1 || !barrierAgentKeyMatches(lotId, req.params.key)) {
+    res.status(401).json({ error: "Đường dẫn chương trình mở barie không đúng." });
+    return null;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  return lotId;
+}
+
+// The agent program itself (not secret: it only works with a lot's agent link). Copied next to the bundle by build.mjs.
+const AGENT_FILE = [
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "barrier-agent/agent.mjs"),
+  path.resolve(process.cwd(), "barrier-agent/agent.mjs"),
+].find((file) => existsSync(file));
+router.get("/barrier-agent-files/agent.mjs", (_req, res): void => {
+  if (!AGENT_FILE) { res.status(404).json({ error: "Không có chương trình mở barie trong bản cài này." }); return; }
+  res.setHeader("Cache-Control", "no-cache");
+  res.type("text/javascript; charset=utf-8").sendFile(AGENT_FILE);
+});
+
+// Connection check when the agent starts.
+router.get("/barrier-agent/:lotId/:key", async (req, res): Promise<void> => {
+  const lotId = agentLotId(req, res);
+  if (lotId === null) return;
+  const [lot] = await db.select({ id: parkingLotsTable.id, name: parkingLotsTable.name }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+  if (!lot) { res.status(404).json({ error: "Không tìm thấy bãi xe." }); return; }
+  await markBarrierAgentSeen(lotId);
+  res.json({ ok: true, lotId: lot.id, lotName: lot.name });
+});
+
+// Long poll: answers as soon as there is an open command, or after `wait` seconds with none.
+router.get("/barrier-agent/:lotId/:key/commands", async (req, res): Promise<void> => {
+  const lotId = agentLotId(req, res);
+  if (lotId === null) return;
+  const waitSeconds = Math.min(BARRIER_AGENT_MAX_WAIT_SECONDS, Math.max(0, Math.floor(Number(req.query.wait) || 0)));
+  const deadline = Date.now() + waitSeconds * 1000;
+  let closed = false;
+  res.on("close", () => { closed = true; });
+  await markBarrierAgentSeen(lotId);
+  for (;;) {
+    if (closed) return;
+    const commands = await claimBarrierCommands(lotId);
+    if (commands.length || Date.now() >= deadline) {
+      res.json({ commands: await Promise.all(commands.map(agentCommandView)) });
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+});
+
+router.post("/barrier-agent/:lotId/:key/commands/:commandId/result", express.json({ limit: "16kb" }), async (req, res): Promise<void> => {
+  const lotId = agentLotId(req, res);
+  if (lotId === null) return;
+  const commandId = Number(req.params.commandId);
+  if (!Number.isSafeInteger(commandId) || commandId < 1 || typeof req.body?.ok !== "boolean") {
+    res.status(400).json({ error: "Kết quả mở barie không hợp lệ." });
+    return;
+  }
+  const command = await completeBarrierCommand(lotId, commandId, req.body.ok, typeof req.body.error === "string" ? req.body.error : null);
+  if (!command) { res.status(409).json({ error: "Lệnh không còn chờ kết quả." }); return; }
+  await markBarrierAgentSeen(lotId);
+  res.json({ ok: true, status: command.status });
+});
+
 // Everything below needs a signed-in account.
 router.use(requireAuth);
+
+// Status of one barrier open command, for the lane screens.
+router.get("/barrier-commands/:commandId", async (req, res): Promise<void> => {
+  const auth = req.auth!;
+  const commandId = Number(req.params.commandId);
+  if (!Number.isSafeInteger(commandId) || commandId < 1) { res.status(400).json({ error: "Lệnh không hợp lệ." }); return; }
+  const [command] = await db.select().from(barrierCommandsTable).where(eq(barrierCommandsTable.id, commandId)).limit(1);
+  if (!command || (auth.role !== "super_admin" && !auth.allowedLotIds.includes(command.lotId)) ||
+    (auth.role === "staff" && !auth.assignedLanes.includes(command.laneKey))) {
+    res.status(404).json({ error: "Không tìm thấy lệnh mở barie." });
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.json(barrierCommandStatus(command));
+});
 
 // Latest plate seen by the lane's camera, for the entry/exit screens.
 router.get("/lane-plate", async (req, res): Promise<void> => {
@@ -192,6 +286,7 @@ router.get("/lane-plate", async (req, res): Promise<void> => {
     cameraAttached: true,
     camera: { online: signal.online, status: signal.status, lastSeenAt: signal.lastSeenAt, silentMinutes: signal.silentMinutes, offlineAfterMinutes: settings.cameraOfflineMinutes },
     minConfidence: settings.anprMinConfidence,
+    barrierAutoOpen: await lotBarrierAutoOpen(lotId),
     plate: latest ? {
       id: latest.id, plateNumber: latest.plateNumber, confidence: latest.confidence, processedAt: latest.processedAt,
       lowConfidence: latest.confidence < settings.anprMinConfidence,
@@ -232,10 +327,18 @@ router.get("/", async (req, res): Promise<void> => {
       .orderBy(desc(lprLogsTable.processedAt)).limit(500);
     for (const row of rows) if (!lastPlates.has(row.cameraId)) lastPlates.set(row.cameraId, row);
   }
+  const [lotRow] = await db.select({ barrierAutoOpen: parkingLotsTable.barrierAutoOpen, agentSeen: parkingLotsTable.barrierAgentLastSeenAt })
+    .from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
   res.setHeader("Cache-Control", "no-store");
   res.json({
     lotId,
     settings,
+    barrierAutoOpen: lotRow?.barrierAutoOpen ?? false,
+    barrierAgent: {
+      path: barrierAgentPath(lotId),
+      lastSeenAt: lotRow?.agentSeen ?? null,
+      online: barrierAgentOnline(lotRow?.agentSeen),
+    },
     settingLimits: LANE_SETTING_LIMITS,
     barrierKinds: BARRIER_KINDS,
     barrierOpenMethods: BARRIER_OPEN_METHODS,
@@ -276,21 +379,29 @@ router.put("/settings", async (req, res): Promise<void> => {
     res.status(403).json({ error: "Bãi xe ngoài phạm vi được cấp." });
     return;
   }
-  const parsed = parseLaneSettingsUpdate(req.body);
+  const { barrierAutoOpen, ...numbers } = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
+  if (barrierAutoOpen !== undefined && typeof barrierAutoOpen !== "boolean") {
+    res.status(400).json({ error: "Tự mở barie phải là bật hoặc tắt." });
+    return;
+  }
+  const parsed = Object.keys(numbers).length || barrierAutoOpen === undefined ? parseLaneSettingsUpdate(numbers) : { values: {} };
   if ("error" in parsed) {
     res.status(400).json({ error: parsed.error });
     return;
   }
-  const [lot] = await db.update(parkingLotsTable).set(parsed.values).where(eq(parkingLotsTable.id, lotId)).returning({
-    anprMinConfidence: parkingLotsTable.anprMinConfidence,
-    lanePlateHoldSeconds: parkingLotsTable.lanePlateHoldSeconds,
-    cameraOfflineMinutes: parkingLotsTable.cameraOfflineMinutes,
-  });
+  const [lot] = await db.update(parkingLotsTable)
+    .set({ ...parsed.values, ...(barrierAutoOpen === undefined ? {} : { barrierAutoOpen }) })
+    .where(eq(parkingLotsTable.id, lotId)).returning({
+      anprMinConfidence: parkingLotsTable.anprMinConfidence,
+      lanePlateHoldSeconds: parkingLotsTable.lanePlateHoldSeconds,
+      cameraOfflineMinutes: parkingLotsTable.cameraOfflineMinutes,
+      barrierAutoOpen: parkingLotsTable.barrierAutoOpen,
+    });
   if (!lot) {
     res.status(404).json({ error: "Không tìm thấy bãi xe." });
     return;
   }
-  res.json({ settings: laneSettingsOf(lot) });
+  res.json({ settings: laneSettingsOf(lot), barrierAutoOpen: lot.barrierAutoOpen });
 });
 
 // Attach (or replace) a camera: only its address is needed.
@@ -367,9 +478,9 @@ router.put("/:gateId/barrier", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Hãy chọn loại barie và cách mở barie." });
     return;
   }
-  const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
-  if (method.needsAddress && !/^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(address)) {
-    res.status(400).json({ error: "Bộ điều khiển qua mạng cần địa chỉ IP, ví dụ 192.168.1.50." });
+  const address = method.needsAddress ? parseControllerAddress(req.body?.address) : null;
+  if (method.needsAddress && !address) {
+    res.status(400).json({ error: "Bộ điều khiển qua mạng cần địa chỉ IP hoặc link mở, ví dụ 192.168.1.50 hoặc http://192.168.1.50/relay/1/on." });
     return;
   }
   const direction = laneDirection(gate);
@@ -394,6 +505,14 @@ router.put("/:gateId/barrier", async (req, res): Promise<void> => {
     await db.update(parkingGatesTable).set({ deviceId: barrier.id }).where(eq(parkingGatesTable.id, gate.id));
   }
   res.json({ barrier: { id: barrier.id, kind: kind.value, openMethod: method.value, address: barrier.ipAddress } });
+});
+
+// Open the lane barrier once, to check the wiring and the on-site agent.
+router.post("/:gateId/barrier/test-open", async (req, res): Promise<void> => {
+  const gate = await loadManagedGate(req, res);
+  if (!gate) return;
+  const result = await requestBarrierOpen({ lotId: gate.lotId, gateId: gate.id, reason: "test", requestedBy: req.auth!.userId });
+  res.status(result.status === "queued" ? 202 : 409).json(result);
 });
 
 export default router;

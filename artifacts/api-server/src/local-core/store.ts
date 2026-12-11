@@ -174,7 +174,7 @@ export function createLocalCoreStore(filename = process.env.LOCAL_CORE_DB_PATH ?
     const row = db.prepare("SELECT event_id,local_session_id,status,last_error,acknowledged_at,created_at,payload FROM local_outbox WHERE event_id=?").get(eventId) as { event_id: string; local_session_id: string; status: string; last_error: string | null; acknowledged_at: string | null; created_at: string; payload: string } | undefined;
     if (!row) return null;
     const event = JSON.parse(row.payload) as LocalEvent;
-    return { eventId: row.event_id, localSessionId: row.local_session_id, lotId: event.lotId, syncState: row.status === "acknowledged" ? "cloud_confirmed" : row.status === "failed" || row.status === "conflict" ? "sync_error" : "pending_sync", recordedAt: row.created_at, error: row.last_error, acknowledgedAt: row.acknowledged_at };
+    return { eventId: row.event_id, localSessionId: row.local_session_id, lotId: event.lotId, laneKey: (event as { laneKey?: string }).laneKey ?? null, syncState: row.status === "acknowledged" ? "cloud_confirmed" : row.status === "failed" || row.status === "conflict" ? "sync_error" : "pending_sync", recordedAt: row.created_at, error: row.last_error, acknowledgedAt: row.acknowledged_at };
   }
   function status(cloud: "online" | "offline" | "not_configured") {
     const counts = db.prepare("SELECT status,count(*) AS total FROM local_outbox GROUP BY status").all() as Array<{ status: string; total: number }>;

@@ -1,4 +1,5 @@
 import { blacklistBlockReason, entryBlockReason, samePlate } from "../lib/entry-guards";
+import { requestBarrierOpen, type BarrierOpenResult } from "../lib/barrier-control";
 import { Router, type Request, type Response } from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, notLike, or, sql } from "drizzle-orm";
@@ -2512,6 +2513,10 @@ router.get("/events/:eventId", (req, res): void => {
     res.status(403).json({ error: "Installation scope violation." });
     return;
   }
+  if (req.auth?.role === "staff" && (!req.auth.allowedLotIds.includes(event.lotId) || !event.laneKey || !req.auth.assignedLanes.includes(event.laneKey))) {
+    res.status(403).json({ error: "Sự kiện thuộc làn ngoài phạm vi được giao." });
+    return;
+  }
   res.json(event);
 });
 
@@ -2539,8 +2544,14 @@ router.post("/events/entry", async (req, res): Promise<void> => {
       if (!cloudBase) localCoreStore.closeSessions(localCoreStore.activeSessionIdsForPlate(lotId, plate));
     }
     const result = localCoreStore.recordEntry({ eventId, lotId, laneKey, plateNumber: plate, vehicleType, zone, operatorId, occurredAt });
+    // The entry is recorded: open the lane barrier (once per entry event, never again on a retry).
+    const openBarrier = (): Promise<BarrierOpenResult | null> => retry ? Promise.resolve(null)
+      : requestBarrierOpen({ lotId, laneKey, reason: "entry_recorded", referenceId: eventId, requestedBy: req.auth?.userId ?? null }).catch((err) => {
+        req.log.warn({ err }, "barrier open request failed");
+        return null;
+      });
     if (cloudBase) {
-      res.status(201).json(result);
+      res.status(201).json({ ...result, barrier: await openBarrier() });
       void syncPending();
       return;
     }
@@ -2552,7 +2563,7 @@ router.post("/events/entry", async (req, res): Promise<void> => {
       res.status(409).json({ error: ack?.reason ?? synced?.error ?? "Không tạo được lượt gửi xe trên hệ thống. Vui lòng thử lại.", eventId });
       return;
     }
-    res.status(201).json({ ...result, syncState: synced?.syncState ?? result.syncState, error: synced?.error ?? null });
+    res.status(201).json({ ...result, syncState: synced?.syncState ?? result.syncState, error: synced?.error ?? null, barrier: await openBarrier() });
   } catch (error) {
     res.status(409).json({ error: error instanceof Error ? error.message : "Không thể ghi xe vào." });
   }

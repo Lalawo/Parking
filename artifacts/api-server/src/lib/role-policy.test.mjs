@@ -118,6 +118,8 @@ test("site roles cannot cross site scope or enter super-admin APIs", () => {
   assert.equal(roleCanAccessPath("lot_admin", "/local-core/installations"), true);
   assert.equal(roleCanAccessPath("lot_admin", "/local-core/installations/1"), true);
   assert.equal(roleCanAccessPath("staff", "/local-core/installations"), false);
+  assert.equal(roleCanAccessPath("staff", "/local-core/events/123e4567-e89b-12d3-a456-426614174000"), true);
+  assert.equal(roleCanAccessPath("staff", "/local-core/events/not-an-event"), false);
   assert.equal(roleCanAccessPath("staff", "/local-core/installations/1/events/eyJjdXJzb3IifQ"), false);
   assert.equal(roleCanAccessPath("support_noc", "/local-core/installations/1/events/eyJjdXJzb3IifQ"), true);
   assert.equal(roleCanAccessPath("technical_admin", "/local-core/version-policy"), false);

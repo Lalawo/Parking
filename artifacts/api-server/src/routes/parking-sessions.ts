@@ -18,6 +18,7 @@ import { createDriverPaymentToken, hashDriverPaymentToken } from "../lib/driver-
 import type { CashConfirmationDenialReasonCode } from "../lib/cash-confirmation-denial-reasons";
 import { calculateDiscount, calculateParkingFee, selectTransientRule, createPricingSnapshot, hasPromotionCapacity, isPromotionApplicable } from "../lib/pricing-calculator";
 import { checkMonthlyPass } from "../lib/monthly-pass-access";
+import { requestBarrierOpen } from "../lib/barrier-control";
 import { entitlementFeeCoverage, entitlementFeeCoverageByEntry } from "../lib/cards/access-engine";
 
 const router = Router();
@@ -924,7 +925,14 @@ router.post("/:id/exit-authorization/:authorizationId/barrier-open", async (req,
     return updated;
   });
   if (!result) { res.status(409).json({ error: "Cần duyệt quyền ra trước khi xác nhận barie mở." }); return; }
-  res.json(result);
+  // Exit approved and confirmed by the operator: send the open command to the lane barrier.
+  const barrier = await requestBarrierOpen({ lotId: result.lotId, gateId: result.gateId, reason: "exit_approved", referenceId: String(result.id), requestedBy: req.auth.userId })
+    .catch((err) => { req.log.warn({ err }, "barrier open request failed"); return null; });
+  if (barrier?.status === "queued") {
+    await db.update(exitAuthorizationEventsTable).set({ details: { gatewayCommandSent: true, gatewayAck: false, barrierCommandId: barrier.commandId } })
+      .where(eq(exitAuthorizationEventsTable.eventKey, `${result.id}:barrier-open`)).catch(() => undefined);
+  }
+  res.json({ ...result, barrier });
 });
 
 router.post("/:id/exit-authorization/:authorizationId/simulate-open", async (req, res): Promise<void> => {

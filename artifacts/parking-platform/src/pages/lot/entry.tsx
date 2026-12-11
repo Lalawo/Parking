@@ -14,6 +14,7 @@ import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 import { LaneWorkflowDemo } from "@/components/staff/LaneWorkflowDemo";
 import { LaneOperationPanel } from "@/components/lane-operation-panel";
 import { MonthlyPassGateCard, verifyGateCard, type GateCard } from "@/components/card-pass/MonthlyPassGateCard";
+import { BarrierStatus, type BarrierOpenResult } from "@/components/barrier-status";
 import { useAuthStore } from "@/store/auth-store";
 import { configuredLaneLabel, getAssignedLaneGates, type ConfiguredLaneGate } from "@/store/portal-access";
 
@@ -48,6 +49,9 @@ export default function LotEntry() {
   const [gateCard, setGateCard] = useState<GateCard | null>(null);
   const [gateResetKey, setGateResetKey] = useState(0);
   const [cardNotice, setCardNotice] = useState("");
+  const [barrier, setBarrier] = useState<BarrierOpenResult | null>(null);
+  // A valid card swiped while the plate is already on screen records the entry at once (and opens the barrier).
+  const [autoConfirm, setAutoConfirm] = useState(false);
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
@@ -129,6 +133,7 @@ export default function LotEntry() {
       setSyncState(body.syncState);
       setSyncEventId(eventId);
       setOperationError("");
+      setBarrier((body.barrier as BarrierOpenResult | null | undefined) ?? null);
       setPhase("confirmed");
       const card = gateCard;
       const source = card ? `Thẻ ${card.verdict.card?.cardCode ?? card.credential}` : entrySource;
@@ -155,7 +160,13 @@ export default function LotEntry() {
     }
   }, [user, token, lotId, plate, vtype, entrySource, laneGates, gateCard]);
 
-  const resetAll = () => { setPhase("idle"); setPlate(""); setScanPct(0); setManualInput(""); setManualOpen(false); setGateCard(null); setCardNotice(""); setGateResetKey((key) => key + 1); };
+  const resetAll = () => { setPhase("idle"); setPlate(""); setScanPct(0); setManualInput(""); setManualOpen(false); setGateCard(null); setCardNotice(""); setBarrier(null); setAutoConfirm(false); setGateResetKey((key) => key + 1); };
+
+  useEffect(() => {
+    if (!autoConfirm) return;
+    setAutoConfirm(false);
+    if (gateCard && phase === "detected" && activeLaneKey && plate.trim().length >= 5) void confirmEntry(activeLaneKey);
+  }, [autoConfirm, gateCard, phase, activeLaneKey, plate, confirmEntry]);
   const submitManual = () => {
     if (manualInput.trim().length < 7) return;
     setManualOpen(false);
@@ -219,6 +230,7 @@ export default function LotEntry() {
             setGateCard(card);
             // A card that may pass and carries no plate still opens the form, so the operator can type the plate.
             if (card && phaseRef.current === "idle") { setEntrySource("Thẻ"); setPhase("detected"); }
+            else if (card && phaseRef.current === "detected") setAutoConfirm(true);
           }}
           onUsePlate={(passPlate, passVehicleType) => {
             setOperationError("");
@@ -296,6 +308,7 @@ export default function LotEntry() {
                 <div className="text-emerald-400 font-bold text-lg mb-1">ĐÃ LƯU XE VÀO TẠI BÃI</div>
                 <div className="text-white/70 text-xs mb-1">{syncState === "cloud_confirmed" ? "Cloud đã xác nhận" : syncState === "sync_error" ? "Lỗi đồng bộ — dữ liệu vẫn lưu tại bãi" : "Đang chờ Cloud xác nhận"}</div>
                 {cardNotice && <div className="mb-1 text-xs text-sky-300" data-testid="entry-card-notice">{cardNotice}</div>}
+                <BarrierStatus result={barrier} className="mb-2 max-w-md" />
                 <div className="text-white/60 text-sm font-mono">Phiếu: <span className="text-yellow-400 font-bold">{ticket}</span> · {activeLane ? configuredLaneLabel(activeLane) : "Làn chưa xác định"} · {entryTime ? format(entryTime,"HH:mm:ss") : ""}</div>
                 <Button onClick={resetAll} className="mt-5 bg-primary hover:bg-primary/90 font-bold"><RefreshCw className="w-4 h-4 mr-2" />Tiếp Theo</Button>
               </motion.div>

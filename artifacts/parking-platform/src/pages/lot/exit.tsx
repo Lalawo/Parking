@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { BarrierStatus, type BarrierOpenResult } from "@/components/barrier-status";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { motion, AnimatePresence } from "framer-motion";
 import { format, differenceInMinutes } from "date-fns";
@@ -613,10 +614,12 @@ export default function LotExit() {
       setPaymentError(error instanceof Error ? error.message : "Không tạo được yêu cầu quyền ra.");
     } finally { setExitBusy(false); }
   };
+  const [exitBarrier, setExitBarrier] = useState<BarrierOpenResult | null>(null);
+  useEffect(() => { if (!exitAuthorization) setExitBarrier(null); }, [exitAuthorization]);
   const runManualExitStep = async (step: "approve" | "barrier-open" | "vehicle-passed" | "device-error" | "review-device") => {
     if (!token || !cloudSessionId || !exitAuthorization || exitBusy) return;
-    const reason = (await askText(step === "approve" ? "Lý do duyệt quyền ra (ngoại lệ thanh toán cần nêu rõ):" : step === "barrier-open" ? "Mô tả cách xác minh barie đã mở:" : step === "vehicle-passed" ? "Xác nhận xe đã qua (sensor hoặc xác minh thủ công):" : step === "device-error" ? "Mô tả sự cố thiết bị:" : "Kết quả kiểm tra thiết bị trước khi đưa lại vào hàng chờ:",
-      step === "barrier-open" ? "Nhân viên quan sát trực tiếp barie đã mở." : step === "vehicle-passed" ? "Nhân viên xác nhận xe đã qua làn ra an toàn." : ""));
+    const reason = (await askText(step === "approve" ? "Lý do duyệt quyền ra (ngoại lệ thanh toán cần nêu rõ):" : step === "barrier-open" ? "Ghi chú khi mở barie cho xe ra:" : step === "vehicle-passed" ? "Xác nhận xe đã qua (sensor hoặc xác minh thủ công):" : step === "device-error" ? "Mô tả sự cố thiết bị:" : "Kết quả kiểm tra thiết bị trước khi đưa lại vào hàng chờ:",
+      step === "barrier-open" ? "Nhân viên cho xe ra tại làn." : step === "vehicle-passed" ? "Nhân viên xác nhận xe đã qua làn ra an toàn." : ""));
     if (!reason?.trim()) return;
     setExitBusy(true);
     try {
@@ -626,6 +629,7 @@ export default function LotExit() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Không cập nhật được trạng thái quyền ra.");
+      if (step === "barrier-open") setExitBarrier((body.barrier as BarrierOpenResult | null | undefined) ?? null);
       if (step === "vehicle-passed" && gateCard && lotId) {
         // The card read at the exit lane is recorded with this exit, so it shows in the card access history.
         const card = gateCard;
@@ -818,7 +822,7 @@ export default function LotExit() {
                   {paymentOrder?.status === "succeeded" && cloudSessionId && (
                     <section className="mt-3 rounded-lg border border-white/15 p-3 text-left text-xs text-white">
                       <div className="font-bold">Bước 4 · Cho xe ra</div>
-                      <p className="mt-1 text-white/60">Device Gateway chưa kết nối. ParkOS không gửi lệnh barie và không tự coi barie đã mở.</p>
+                      <p className="mt-1 text-white/60">Bấm “Mở barie cho xe ra”: làn có chương trình mở barie tại bãi thì barie tự mở; làn mở bằng tay thì nhân viên mở barie tại chốt.</p>
                       {!exitAuthorization && <div className="mt-2 flex gap-2">
                         <select value={selectedGateId ?? ""} onChange={(event) => setSelectedGateId(Number(event.target.value) || null)} className="min-w-0 flex-1 rounded bg-slate-800 px-2 py-2">
                           <option value="">Chọn cổng/làn đã cấu hình</option>
@@ -828,10 +832,10 @@ export default function LotExit() {
                       </div>}
                       {exitAuthorization && <div className="mt-2 space-y-2">
                         <div className="font-semibold">{({ pending_manual_review: "Chờ quản lý bãi duyệt (chưa xác minh đủ thanh toán)", manual_approved: "Đã duyệt · mở barie cho xe ra", barrier_open_confirmed: "Barie đã mở · chờ xe qua", vehicle_passed: "Xe đã qua", completed: "Hoàn tất lượt xe", denied: "Bị từ chối", device_error: "Lỗi thiết bị · chờ quản lý kiểm tra" } as Record<string, string>)[exitAuthorization.status] ?? exitAuthorization.status} · Cổng #{exitAuthorization.gateId}</div>
-                        <div className="text-amber-200">Device Gateway chưa kết nối. Chỉ ghi nhận các bước xác nhận thủ công; không gửi lệnh hay giả lập ACK phần cứng.</div>
+                        <BarrierStatus result={exitBarrier} />
                         {exitAuthorization.status === "pending_manual_review" && ["lot_admin", "super_admin"].includes(user?.role ?? "") && <Button size="sm" onClick={() => runManualExitStep("approve")} disabled={exitBusy}>Quản lý duyệt</Button>}
                         {exitAuthorization.status === "manual_approved" && <div className="flex gap-2">
-                          <Button size="sm" onClick={() => runManualExitStep("barrier-open")} disabled={exitBusy}>Xác nhận barie mở</Button>
+                          <Button size="sm" onClick={() => runManualExitStep("barrier-open")} disabled={exitBusy}>Mở barie cho xe ra</Button>
                           <Button size="sm" variant="destructive" onClick={() => runManualExitStep("device-error")} disabled={exitBusy}>Ghi lỗi thiết bị</Button>
                         </div>}
                         {exitAuthorization.status === "barrier_open_confirmed" && <Button size="sm" onClick={() => runManualExitStep("vehicle-passed")} disabled={exitBusy}>Xác nhận xe đã qua</Button>}
