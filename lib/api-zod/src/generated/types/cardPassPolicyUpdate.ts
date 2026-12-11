@@ -28,7 +28,7 @@ export interface CardPassPolicyUpdate {
   termMonths?: number;
   /**
    * @minimum 1
-   * @maximum 100
+   * @maximum 100000
    */
   maxVehicles?: number;
   /**
