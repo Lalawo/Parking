@@ -68,6 +68,10 @@ export function MonthlyPassResult({ check, dark = false }: { check: MonthlyPassC
   </div>;
 }
 
+/** Lost or destroyed cards and blacklisted vehicles can never be let through by hand (the server refuses it too). */
+const overridable = (verdict: CardVerdict) =>
+  !["LOST", "DESTROYED"].includes(verdict.card?.status ?? "") && verdict.reasonCode !== "VEHICLE_BLACKLISTED";
+
 /** Verdict of the card access engine for a card read at the lane (cards of the card module: visitor, single use, resident…). */
 export type CardVerdict = {
   eventId: string | null;
@@ -78,7 +82,7 @@ export type CardVerdict = {
   reasonLabel: string;
   message: string;
   coversParkingFee?: boolean;
-  card: null | { cardCode: string; statusLabel: string; productName: string | null; cardTypeName: string | null };
+  card: null | { cardCode: string; status?: string; statusLabel: string; productName: string | null; cardTypeName: string | null };
   entitlement: null | { entitlementCode: string; typeLabel: string; validFrom: string; validTo: string | null; coversParkingFee: boolean; plates: string[]; maxUses: number | null; usedCount: number };
   legacyPass: null | { ticketNumber: string; plateNumber: string };
   holder: null | { name: string; phone: string | null };
@@ -153,12 +157,14 @@ export function MonthlyPassGateCard({ lotId, plate, onUsePlate, direction = "ent
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [byCard, setByCard] = useState(false);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [overridden, setOverridden] = useState("");
   const lastPlate = useRef("");
   const onCardChangeRef = useRef(onCardChange);
   onCardChangeRef.current = onCardChange;
 
   useEffect(() => {
-    setCheck(null); setVerdict(null); setCredential(""); setError(""); setByCard(false); lastPlate.current = "";
+    setCheck(null); setVerdict(null); setCredential(""); setError(""); setByCard(false); setOverrideReason(""); setOverridden(""); lastPlate.current = "";
     onCardChangeRef.current?.(null);
   }, [resetKey]);
 
@@ -182,24 +188,55 @@ export function MonthlyPassGateCard({ lotId, plate, onUsePlate, direction = "ent
   const checkCard = async () => {
     const value = credential.trim();
     if (!token || !lotId || value.length < 2) return;
-    setBusy(true); setError(""); setByCard(true); setVerdict(null);
+    setBusy(true); setError(""); setByCard(true); setVerdict(null); setOverrideReason(""); setOverridden("");
     onCardChangeRef.current?.(null);
     try {
+      const request = {
+        lotId, laneKey, direction: direction === "entry" ? "ENTRY" as const : "EXIT" as const, credential: value,
+        plateNumber: plate.trim().toUpperCase().length >= 5 ? plate.trim().toUpperCase() : undefined, vehicleType,
+      };
       const result = await fetchMonthlyPassCheck(token, lotId, { credential: value });
       if (result.found) {
         setCheck(result);
+        // A monthly pass card that is also in the card module is recorded with the visit, so it shows in the access history.
+        if (result.allowed) {
+          const card = await verifyGateCard(token, { ...request, record: false }).catch(() => null);
+          if (card?.decision === "GRANTED") onCardChangeRef.current?.({ credential: value, verdict: card });
+        }
         return;
       }
       // Not a monthly pass: ask the card access engine (visitor, single use, resident, employee… cards).
       setCheck(null);
-      const card = await verifyGateCard(token, {
-        lotId, laneKey, direction: direction === "entry" ? "ENTRY" : "EXIT", credential: value,
-        plateNumber: plate.trim().toUpperCase().length >= 5 ? plate.trim().toUpperCase() : undefined, vehicleType, record: false,
-      });
-      setVerdict(card);
-      if (card.decision === "GRANTED") onCardChangeRef.current?.({ credential: value, verdict: card });
+      const card = await verifyGateCard(token, { ...request, record: false });
+      if (card.decision === "GRANTED") {
+        setVerdict(card);
+        onCardChangeRef.current?.({ credential: value, verdict: card });
+        return;
+      }
+      // A refused or doubtful read is logged at once: it shows under "Lượt bị từ chối" and can be let through with a reason.
+      const logged = await verifyGateCard(token, { ...request, record: true, eventId: crypto.randomUUID() }).catch(() => null);
+      setVerdict(logged ?? card);
     } catch (cause) {
       setCheck(null); setVerdict(null); setError(cause instanceof Error ? cause.message : "Không kiểm tra được thẻ.");
+    } finally { setBusy(false); }
+  };
+
+  /** Lets a refused card through with a reason: the logged read becomes a manual override (audited), and the visit goes on. */
+  const override = async () => {
+    if (!token || !verdict?.eventId) return;
+    const reason = overrideReason.trim();
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`${API}/api/cards/access/events/${verdict.eventId}/resolve`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: "MANUAL_OVERRIDE", reason }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Không cho qua được.");
+      setOverridden(reason);
+      onCardChangeRef.current?.({ credential: credential.trim(), verdict: { ...verdict, decision: "MANUAL_OVERRIDE", decisionLabel: "Cho qua thủ công", recorded: true } });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không cho qua được.");
     } finally { setBusy(false); }
   };
 
@@ -236,6 +273,18 @@ export function MonthlyPassGateCard({ lotId, plate, onUsePlate, direction = "ent
         </button>
       )}
       {verdict && <CardVerdictResult verdict={verdict} />}
+      {verdict && verdict.decision !== "GRANTED" && !overridable(verdict) && (
+        <p className="text-xs font-semibold text-red-700" data-testid="gate-card-no-override">Thẻ đã báo mất/đã hủy hoặc xe trong danh sách cấm: không được cho qua thủ công. Giữ thẻ lại và báo quản lý bãi.</p>
+      )}
+      {verdict && verdict.decision !== "GRANTED" && overridable(verdict) && verdict.recorded && verdict.eventId && !overridden && (
+        <div className="flex flex-wrap items-center gap-2" data-testid="gate-card-override">
+          <input value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} aria-label="Lý do cho qua thủ công"
+            placeholder="Lý do cho qua (ví dụ: khách xuất trình giấy tờ, quản lý đồng ý)" className="min-w-56 flex-1 rounded-lg border bg-background px-3 py-2 text-xs" />
+          <button type="button" data-testid="button-gate-override" disabled={busy || overrideReason.trim().length < 3} onClick={() => void override()}
+            className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50">Cho qua thủ công</button>
+        </div>
+      )}
+      {overridden && <p className="text-xs font-semibold text-amber-700" data-testid="gate-card-overridden">Đã cho qua thủ công: {overridden}. Lượt này được ghi ở “Cho qua thủ công”.</p>}
       {onUsePlate && cardPlates.filter((item) => item !== currentPlate).map((item) => (
         <button key={item} type="button" data-testid="use-card-plate" onClick={() => { lastPlate.current = item; onUsePlate(item, vehicleType ?? ""); }}
           className="mr-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground">

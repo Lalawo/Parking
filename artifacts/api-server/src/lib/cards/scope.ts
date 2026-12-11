@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import type { Request } from "express";
 import { cardAssignmentsTable, cardWarehousesTable, cardsTable, db, parkingLotsTable } from "@workspace/db";
 import { fail, type Executor } from "./common";
@@ -115,11 +115,22 @@ export async function loadCardInScope(ex: Executor, actor: CardActor, cardId: nu
   return card;
 }
 
+/**
+ * The assignment that says who holds a card: its primary assignment, or the assignment created when the card was
+ * issued (a visitor card is issued with a temporary assignment and has no primary one). Lifecycle actions (lock,
+ * report lost, replace, return) work on this assignment.
+ */
+export const holderAssignmentCondition = (): SQL => and(
+  or(eq(cardAssignmentsTable.assignmentType, "PRIMARY"), isNotNull(cardAssignmentsTable.issuanceId)),
+  inArray(cardAssignmentsTable.status, ["ACTIVE", "PENDING"]),
+)!;
+/** Primary first, then the most recent issued one. */
+export const holderAssignmentOrder = [sql`case when ${cardAssignmentsTable.assignmentType} = 'PRIMARY' then 0 else 1 end`, sql`${cardAssignmentsTable.id} desc`];
+
 export async function activeAssignmentOf(ex: Executor, cardId: number) {
-  const [assignment] = await ex.select().from(cardAssignmentsTable).where(and(
-    eq(cardAssignmentsTable.cardId, cardId), eq(cardAssignmentsTable.assignmentType, "PRIMARY"),
-    inArray(cardAssignmentsTable.status, ["ACTIVE", "PENDING"]),
-  )).limit(1);
+  const [assignment] = await ex.select().from(cardAssignmentsTable)
+    .where(and(eq(cardAssignmentsTable.cardId, cardId), holderAssignmentCondition()))
+    .orderBy(...holderAssignmentOrder).limit(1);
   return assignment ?? null;
 }
 
