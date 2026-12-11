@@ -279,6 +279,29 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
     action.setError(""); action.setNotice("");
   }, [open, record, preset?.key, preset?.value, spec]);
   const visible = spec.fields.filter((field) => (!spec.tabs || field.tab === tab) && field.key !== preset?.key);
+  const setField = (key: string, next: any) => setAttributes((current) => {
+    const updated = { ...current, [key]: next };
+    return spec.derive ? { ...updated, ...spec.derive(updated, key) } : updated;
+  });
+  const autofill = AUTOFILL[spec.module];
+  const [filling, setFilling] = useState(false);
+  const runAutofill = async () => {
+    if (!autofill) return;
+    setFilling(true); action.setError(""); action.setNotice("");
+    try {
+      const { values, notice } = await autofill.run(attributes, lookups);
+      setAttributes((current) => {
+        let updated = { ...current, ...values };
+        for (const key of Object.keys(values)) if (spec.derive) updated = { ...updated, ...spec.derive(updated, key) };
+        return updated;
+      });
+      action.setNotice(notice);
+    } catch (error) {
+      action.setError(error instanceof Error ? error.message : "Không lấy được số liệu giao dịch.");
+    } finally { setFilling(false); }
+  };
+  const autofillMissing = autofill?.needs.filter((key) => attributes[key] === undefined || attributes[key] === null || attributes[key] === "")
+    .map((key) => spec.fields.find((field) => field.key === key)?.label ?? key) ?? [];
   const save = async () => {
     const missing = missingRequired(spec, attributes);
     if (!code.trim() || !name.trim()) missing.unshift(!code.trim() ? (spec.codeLabel ?? "Mã") : (spec.nameLabel ?? "Tên"));
@@ -318,18 +341,61 @@ export function RecordForm({ spec, record, preset, lookups, open, onClose, onSav
       </div>}
       {spec.tabs && tab === "review" && <ReviewSummary spec={spec} attributes={attributes} />}
       {spec.generator && tab === "review" && open && <AttributesPreview attributes={attributes} />}
+      {autofill && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/60 p-3 text-sm">
+        <Button type="button" variant="outline" size="sm" onClick={() => void runAutofill()} disabled={filling || autofillMissing.length > 0} data-testid="button-master-autofill">
+          {filling ? "Đang tính…" : autofill.label}
+        </Button>
+        <span className="text-xs text-muted-foreground">{autofillMissing.length ? `Chọn ${autofillMissing.join(", ")} trước.` : autofill.hint}</span>
+      </div>}
       <div className="grid gap-3 sm:grid-cols-2">
         {visible.map((field) => field.type === "boolean"
-          ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} /></div>
+          ? <div key={field.key} className="sm:pt-5"><FieldInput field={field} value={attributes[field.key]} onChange={(next) => setField(field.key, next)} lookups={lookups} attributes={attributes} /></div>
           : <Field key={field.key} label={field.label} required={field.required} hint={field.hint}
             className={field.type === "textarea" || field.type === "rows" || field.type === "refs" || field.type === "multiselect" || field.type === "map" ? "sm:col-span-2" : ""}>
-            <FieldInput field={field} value={attributes[field.key]} onChange={(next) => setAttributes((current) => ({ ...current, [field.key]: next }))} lookups={lookups} attributes={attributes} />
+            {field.computed
+              ? <TextInput readOnly value={typeof attributes[field.key] === "number" ? fmtMoney(attributes[field.key]) : "—"} data-testid={`input-master-${field.key}`} className="bg-muted/40" />
+              : <FieldInput field={field} value={attributes[field.key]} onChange={(next) => setField(field.key, next)} lookups={lookups} attributes={attributes} />}
           </Field>)}
       </div>
-      <Feedback error={action.error} />
+      <Feedback error={action.error} notice={action.notice} />
     </div>
   </Modal>;
 }
+
+/** Vietnam-time day bounds of a period for the transaction summary. */
+const periodQuery = (from: string, to: string) => `from=${encodeURIComponent(`${from}T00:00:00+07:00`)}&to=${encodeURIComponent(`${to}T23:59:59.999+07:00`)}`;
+type TxTotals = { totals: { count: number; succeededCount: number; succeededAmount: number; pendingCount: number; refundedAmount: number } };
+const METHOD_CODES: Record<string, string> = { "Tiền mặt": "cash", "QR": "qr", "Thẻ ngân hàng": "card", "Ví điện tử": "wallet" };
+const checkPeriod = (attributes: Record<string, any>) => {
+  if (String(attributes.periodFrom) > String(attributes.periodTo)) throw new Error("Từ ngày phải trước hoặc bằng Đến ngày.");
+};
+const pendingNote = (totals: TxTotals["totals"]) => totals.pendingCount ? ` Còn ${totals.pendingCount} giao dịch đang chờ xác nhận chưa được cộng.` : "";
+/** Case modules whose amounts can be read from the platform's own transactions. */
+const AUTOFILL: Record<string, { label: string; hint: string; needs: string[]; run: (attributes: Record<string, any>, lookups: Lookups) => Promise<{ values: Record<string, any>; notice: string }> }> = {
+  reconciliation: {
+    label: "Lấy số liệu từ giao dịch", hint: "Cộng giao dịch thành công của bãi, kênh và kỳ đã chọn vào \"Số tiền theo hệ thống\".",
+    needs: ["lotId", "method", "periodFrom", "periodTo"],
+    run: async (attributes) => {
+      checkPeriod(attributes);
+      if (attributes.method === "Chuyển khoản") return { values: { systemAmount: 0, transactionCount: 0 }, notice: "Hệ thống không ghi nhận giao dịch phí gửi xe qua chuyển khoản; số theo hệ thống là 0." };
+      const method = METHOD_CODES[attributes.method];
+      const summary = await api<TxTotals>(`/transactions/summary?lotId=${attributes.lotId}${method ? `&paymentMethod=${method}` : ""}&${periodQuery(attributes.periodFrom, attributes.periodTo)}`);
+      const { totals } = summary;
+      return { values: { systemAmount: totals.succeededAmount, transactionCount: totals.succeededCount },
+        notice: `Đã cộng ${totals.succeededCount} giao dịch thành công: ${fmtMoney(totals.succeededAmount)}.${pendingNote(totals)}` };
+    },
+  },
+  "partner-settlement": {
+    label: "Lấy số liệu từ giao dịch", hint: "Cộng giao dịch thành công của mọi bãi thuộc đối tác trong kỳ vào \"Doanh thu gộp\".",
+    needs: ["partnerId", "periodFrom", "periodTo"],
+    run: async (attributes) => {
+      checkPeriod(attributes);
+      const { totals } = await api<TxTotals>(`/transactions/summary?partnerId=${attributes.partnerId}&${periodQuery(attributes.periodFrom, attributes.periodTo)}`);
+      return { values: { grossRevenue: totals.succeededAmount },
+        notice: `Doanh thu gộp từ ${totals.succeededCount} giao dịch thành công: ${fmtMoney(totals.succeededAmount)} (đã trừ giao dịch hoàn phí).${pendingNote(totals)}` };
+    },
+  },
+};
 
 type ModelDraft = { code: string; name: string; attributes: Record<string, any>; preview: ModelPreviewData };
 

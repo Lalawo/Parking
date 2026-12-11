@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import {
   db,
   paymentWebhookEventsTable,
@@ -549,6 +549,13 @@ router.get("/search", async (req, res): Promise<void> => {
       or exists (select 1 from payment_qr_codes q where q.payment_order_id = ${transactionsTable.paymentOrderId}
         and q.provider_reference ilike ${`%${query.reference}%`}))`);
     if (query.status) predicates.push(eq(transactionsTable.status, query.status));
+    // Not in the generated query schema yet; read and checked here so the list can be narrowed to one method.
+    const paymentMethod = typeof req.query.paymentMethod === "string" && req.query.paymentMethod ? req.query.paymentMethod : undefined;
+    if (paymentMethod && !["cash", "qr", "card", "wallet"].includes(paymentMethod)) {
+      res.status(400).json({ error: "Phương thức thanh toán không hợp lệ." });
+      return;
+    }
+    if (paymentMethod) predicates.push(eq(transactionsTable.paymentMethod, paymentMethod as "cash"));
     if (query.anomaly === "review") predicates.push(needsReviewPredicate);
     const where = predicates.length ? and(...predicates) : undefined;
     const [countRow] = await db.select({ total: count() }).from(transactionsTable).where(where);
@@ -650,7 +657,7 @@ router.get("/search", async (req, res): Promise<void> => {
       resource: "transactions", resourceId: null, outcome: JSON.stringify({
         filters: { transactionId: query.transactionId, sessionId: query.sessionId, reference: query.reference, orderReference: query.orderReference,
           providerReference: query.providerReference, lotId: query.lotId, partnerId: query.partnerId,
-          status: query.status, from: query.from, to: query.to, anomaly: query.anomaly },
+          status: query.status, paymentMethod, from: query.from, to: query.to, anomaly: query.anomaly },
         resultCount: response.total, page: response.page,
         reconciliationTotals: { succeeded: response.succeededAmount, refunded: response.refundedAmount,
           qrSucceeded: response.qrSucceededAmount, qrWithReference: response.qrWithReferenceAmount },
@@ -705,6 +712,53 @@ function verifiedSignature(rawBody: Buffer | undefined, signature: string | unde
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
+/**
+ * Scope and optional filters shared by the transaction list and the summary. Super Admin sees every lot; other roles
+ * only the lots of their access scope (a Partner Admin also only its own partner). `error` is set when a filter is invalid.
+ */
+function transactionScope(req: Request): { predicates: SQL[]; error?: string } {
+  const auth = req.auth;
+  const predicates: SQL[] = [];
+  if (!auth) return { predicates, error: "Tài khoản chưa được xác thực." };
+  if (auth.role !== "super_admin") {
+    predicates.push(inArray(transactionsTable.lotId, auth.allowedLotIds.length ? auth.allowedLotIds : [-1]));
+    if (auth.role === "partner_admin") predicates.push(eq(transactionsTable.partnerId, auth.partnerId ?? -1));
+  }
+  const positive = (value: unknown) => {
+    if (value === undefined || value === "") return undefined;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number > 0 ? number : NaN;
+  };
+  const lotId = positive(req.query.lotId);
+  const partnerId = positive(req.query.partnerId);
+  if (Number.isNaN(lotId) || Number.isNaN(partnerId)) return { predicates, error: "Mã bãi hoặc mã đối tác không hợp lệ." };
+  if (lotId) predicates.push(eq(transactionsTable.lotId, lotId));
+  if (partnerId) predicates.push(eq(transactionsTable.partnerId, partnerId));
+  if (typeof req.query.lotIds === "string" && req.query.lotIds.trim()) {
+    const ids = req.query.lotIds.split(",").map(Number);
+    if (ids.length > 500 || ids.some((id) => !Number.isSafeInteger(id) || id < 1)) return { predicates, error: "Danh sách bãi không hợp lệ." };
+    predicates.push(inArray(transactionsTable.lotId, ids));
+  }
+  const status = req.query.status;
+  if (status !== undefined && status !== "") {
+    if (!["pending", "succeeded", "failed", "refunded"].includes(String(status))) return { predicates, error: "Trạng thái giao dịch không hợp lệ." };
+    predicates.push(eq(transactionsTable.status, String(status) as "pending"));
+  }
+  const method = req.query.paymentMethod;
+  if (method !== undefined && method !== "") {
+    if (!["cash", "qr", "card", "wallet"].includes(String(method))) return { predicates, error: "Phương thức thanh toán không hợp lệ." };
+    predicates.push(eq(transactionsTable.paymentMethod, String(method) as "cash"));
+  }
+  for (const [key, build] of [["from", (date: Date) => gte(transactionsTable.createdAt, date)], ["to", (date: Date) => lt(transactionsTable.createdAt, new Date(date.getTime() + 1))]] as const) {
+    const value = req.query[key];
+    if (value === undefined || value === "") continue;
+    const date = new Date(String(value));
+    if (Number.isNaN(date.getTime())) return { predicates, error: "Thời gian phải theo định dạng ISO-8601 hợp lệ." };
+    predicates.push(build(date));
+  }
+  return { predicates };
+}
+
 router.get("/", async (req, res): Promise<void> => {
   try {
     const query = ListTransactionsQueryParams.safeParse(req.query);
@@ -712,29 +766,82 @@ router.get("/", async (req, res): Promise<void> => {
       res.status(400).json({ error: query.error.message });
       return;
     }
-    let txList = await db.select().from(transactionsTable).orderBy(desc(transactionsTable.createdAt)).limit(200);
-    if (req.auth?.role === "partner_admin") txList = txList.filter((t) => t.partnerId === req.auth?.partnerId);
-    if (req.auth?.role === "lot_admin" || req.auth?.role === "staff") txList = txList.filter((t) => t.lotId === req.auth?.parkingLotId);
-    const lots = await db.select().from(parkingLotsTable);
-    const lotMap = Object.fromEntries(lots.map(l => [l.id, l.name]));
-    const sessions = await db.select().from(parkingSessionsTable);
-    const sessionMap = Object.fromEntries(sessions.map(s => [s.id, s.plateNumber]));
+    const scope = transactionScope(req);
+    if (scope.error) { res.status(400).json({ error: scope.error }); return; }
+    // Filters and scope apply before the limit, so a partner or a lot always gets its own latest transactions.
+    const requestedLimit = Number(req.query.limit ?? 200);
+    const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 5000) : 200;
+    const rows = await db.select({
+      transaction: transactionsTable,
+      plateNumber: parkingSessionsTable.plateNumber,
+      lotName: parkingLotsTable.name,
+    }).from(transactionsTable)
+      .leftJoin(parkingSessionsTable, eq(transactionsTable.sessionId, parkingSessionsTable.id))
+      .leftJoin(parkingLotsTable, eq(transactionsTable.lotId, parkingLotsTable.id))
+      .where(scope.predicates.length ? and(...scope.predicates) : undefined)
+      .orderBy(desc(transactionsTable.createdAt), desc(transactionsTable.id))
+      .limit(limit);
 
-    if (query.data?.lotId) txList = txList.filter(t => t.lotId === query.data!.lotId!);
-    if (query.data?.partnerId) txList = txList.filter(t => t.partnerId === query.data!.partnerId!);
-    if (query.data.status) {
-      txList = txList.filter(t => t.status === query.data.status);
-    }
-
-    res.json(ListTransactionsResponse.parse(txList.map(t => ({
+    res.json(ListTransactionsResponse.parse(rows.map(({ transaction: t, plateNumber, lotName }) => ({
       ...t,
       amount: parseFloat(t.amount),
-      plateNumber: sessionMap[t.sessionId] ?? "Unknown",
-      lotName: lotMap[t.lotId] ?? "Unknown",
+      plateNumber: plateNumber ?? "Unknown",
+      lotName: lotName ?? "Unknown",
     }))));
   } catch (err) {
     req.log.error({ err }, "listTransactions error");
     res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+/**
+ * Totals over every transaction in scope (not only the latest page), grouped by lot, partner, payment method,
+ * status and day (Vietnam time). Revenue counts succeeded transactions only.
+ */
+router.get("/summary", async (req, res): Promise<void> => {
+  try {
+    const scope = transactionScope(req);
+    if (scope.error) { res.status(400).json({ error: scope.error }); return; }
+    const where = scope.predicates.length ? and(...scope.predicates) : undefined;
+    const measures = {
+      count: sql<number>`count(*)::int`,
+      succeededCount: sql<number>`count(*) filter (where ${transactionsTable.status} = 'succeeded')::int`,
+      succeededAmount: sql<string>`coalesce(sum(${transactionsTable.amount}) filter (where ${transactionsTable.status} = 'succeeded'), 0)`,
+      pendingCount: sql<number>`count(*) filter (where ${transactionsTable.status} = 'pending')::int`,
+      pendingAmount: sql<string>`coalesce(sum(${transactionsTable.amount}) filter (where ${transactionsTable.status} = 'pending'), 0)`,
+      failedCount: sql<number>`count(*) filter (where ${transactionsTable.status} = 'failed')::int`,
+      refundedCount: sql<number>`count(*) filter (where ${transactionsTable.status} = 'refunded')::int`,
+      refundedAmount: sql<string>`coalesce(sum(${transactionsTable.amount}) filter (where ${transactionsTable.status} = 'refunded'), 0)`,
+    };
+    const shape = (row: Record<string, unknown>) => ({
+      count: Number(row.count ?? 0), succeededCount: Number(row.succeededCount ?? 0), succeededAmount: Number(row.succeededAmount ?? 0),
+      pendingCount: Number(row.pendingCount ?? 0), pendingAmount: Number(row.pendingAmount ?? 0), failedCount: Number(row.failedCount ?? 0),
+      refundedCount: Number(row.refundedCount ?? 0), refundedAmount: Number(row.refundedAmount ?? 0),
+    });
+    const day = sql<string>`to_char(${transactionsTable.createdAt} AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD')`;
+    const [[totals], byLot, byPartner, byMethod, byDay] = await Promise.all([
+      db.select(measures).from(transactionsTable).where(where),
+      db.select({ lotId: transactionsTable.lotId, lotName: parkingLotsTable.name, ...measures }).from(transactionsTable)
+        .leftJoin(parkingLotsTable, eq(transactionsTable.lotId, parkingLotsTable.id)).where(where)
+        .groupBy(transactionsTable.lotId, parkingLotsTable.name),
+      db.select({ partnerId: transactionsTable.partnerId, partnerName: partnersTable.companyName, ...measures }).from(transactionsTable)
+        .leftJoin(partnersTable, eq(transactionsTable.partnerId, partnersTable.id)).where(where)
+        .groupBy(transactionsTable.partnerId, partnersTable.companyName),
+      db.select({ paymentMethod: transactionsTable.paymentMethod, ...measures }).from(transactionsTable).where(where)
+        .groupBy(transactionsTable.paymentMethod),
+      db.select({ day, ...measures }).from(transactionsTable).where(where).groupBy(day).orderBy(day),
+    ]);
+    const byRevenue = (a: { succeededAmount: number }, b: { succeededAmount: number }) => b.succeededAmount - a.succeededAmount;
+    res.json({
+      totals: shape(totals ?? {}),
+      byLot: byLot.map((row) => ({ lotId: row.lotId, lotName: row.lotName ?? `Bãi #${row.lotId}`, ...shape(row) })).sort(byRevenue),
+      byPartner: byPartner.map((row) => ({ partnerId: row.partnerId, partnerName: row.partnerName ?? `Đối tác #${row.partnerId}`, ...shape(row) })).sort(byRevenue),
+      byMethod: byMethod.map((row) => ({ paymentMethod: row.paymentMethod, ...shape(row) })).sort(byRevenue),
+      byDay: byDay.map((row) => ({ day: row.day, ...shape(row) })),
+    });
+  } catch (err) {
+    req.log.error({ err }, "transactionSummary error");
+    res.status(500).json({ error: "Không tổng hợp được giao dịch." });
   }
 });
 

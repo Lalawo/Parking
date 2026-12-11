@@ -26,6 +26,8 @@ export type FieldSpec = {
   columns?: FieldSpec[];
   /** For refs in the list: shown as "11/11 <compact>" with the names on hover. */
   compact?: string;
+  /** Read-only in the form: the module's `derive` fills it. */
+  computed?: boolean;
 };
 
 export type ModuleSpec = {
@@ -48,6 +50,8 @@ export type ModuleSpec = {
   filters?: string[];
   /** New records start from the Parking Model generator (Parking Lot Type + Lane Type, optionally an Operation Model). */
   generator?: boolean;
+  /** Recomputes dependent fields after `changed` was edited in the form; returns only the fields it sets. */
+  derive?: (attributes: Record<string, any>, changed: string) => Record<string, any>;
 };
 
 /** A menu entry's view of a module. `preset` fixes one attribute (e.g. the pricing type of "Hourly Pricing"). */
@@ -601,6 +605,8 @@ export const DEVICE_TRANSFER: ModuleSpec = {
   ],
 };
 
+const isAmount = (value: unknown) => typeof value === "number" && Number.isFinite(value);
+
 export const RECONCILIATION: ModuleSpec = {
   module: "reconciliation", noun: "kỳ đối soát", codeLabel: "Mã đối soát", nameLabel: "Diễn giải", case: true,
   fields: [
@@ -608,11 +614,15 @@ export const RECONCILIATION: ModuleSpec = {
     { key: "method", label: "Kênh thanh toán", type: "select", options: ["Tiền mặt", "QR", "Thẻ ngân hàng", "Ví điện tử", "Chuyển khoản", "Tất cả"], required: true, list: true },
     { key: "periodFrom", label: "Từ ngày", type: "date", required: true, list: true },
     { key: "periodTo", label: "Đến ngày", type: "date", required: true },
-    { key: "systemAmount", label: "Số tiền theo hệ thống", type: "money", required: true, list: true },
-    { key: "actualAmount", label: "Số tiền thực nhận", type: "money", required: true, list: true },
-    { key: "difference", label: "Chênh lệch", type: "money", hint: "Thực nhận trừ hệ thống.", list: true },
+    { key: "systemAmount", label: "Số tiền theo hệ thống", type: "money", required: true, list: true, hint: "Bấm \"Lấy số liệu từ giao dịch\" để cộng các giao dịch thành công của bãi, kênh và kỳ đã chọn." },
+    { key: "transactionCount", label: "Số giao dịch theo hệ thống", type: "number" },
+    { key: "actualAmount", label: "Số tiền thực nhận", type: "money", required: true, list: true, hint: "Theo sao kê ngân hàng / cổng thanh toán hoặc tiền mặt nộp về." },
+    { key: "difference", label: "Chênh lệch", type: "money", hint: "Tự tính: thực nhận trừ hệ thống.", list: true, computed: true },
     { key: "note", label: "Giải trình chênh lệch", type: "textarea" },
   ],
+  derive: (attributes) => ({
+    difference: isAmount(attributes.actualAmount) && isAmount(attributes.systemAmount) ? attributes.actualAmount - attributes.systemAmount : undefined,
+  }),
 };
 
 export const PARTNER_SETTLEMENT: ModuleSpec = {
@@ -621,14 +631,25 @@ export const PARTNER_SETTLEMENT: ModuleSpec = {
     { key: "partnerId", label: "Đối tác", type: "partner", required: true, list: true },
     { key: "periodFrom", label: "Từ ngày", type: "date", required: true, list: true },
     { key: "periodTo", label: "Đến ngày", type: "date", required: true },
-    { key: "grossRevenue", label: "Doanh thu gộp", type: "money", required: true, list: true },
-    { key: "commissionRate", label: "Tỷ lệ hoa hồng", type: "percent" },
-    { key: "platformFee", label: "Phí nền tảng", type: "money", list: true },
-    { key: "payable", label: "Số phải trả đối tác", type: "money", required: true, list: true },
+    { key: "grossRevenue", label: "Doanh thu gộp", type: "money", required: true, list: true, hint: "Bấm \"Lấy số liệu từ giao dịch\" để cộng giao dịch thành công của đối tác trong kỳ." },
+    { key: "commissionRate", label: "Tỷ lệ hoa hồng", type: "percent", hint: "Phần trăm, ví dụ 10 là 10%." },
+    { key: "platformFee", label: "Phí nền tảng", type: "money", list: true, hint: "Tự tính từ doanh thu gộp × tỷ lệ hoa hồng; có thể sửa." },
+    { key: "payable", label: "Số phải trả đối tác", type: "money", required: true, list: true, hint: "Tự tính: doanh thu gộp trừ phí nền tảng; có thể sửa." },
     { key: "dueDate", label: "Hạn thanh toán", type: "date" },
     { key: "paymentRef", label: "Mã chứng từ chi", type: "text" },
     { key: "note", label: "Ghi chú", type: "textarea" },
   ],
+  derive: (attributes, changed) => {
+    const next: Record<string, any> = {};
+    if ((changed === "grossRevenue" || changed === "commissionRate") && isAmount(attributes.grossRevenue) && isAmount(attributes.commissionRate)) {
+      next.platformFee = Math.round(attributes.grossRevenue * attributes.commissionRate / 100);
+    }
+    const fee = next.platformFee ?? attributes.platformFee;
+    if (["grossRevenue", "commissionRate", "platformFee"].includes(changed) && isAmount(attributes.grossRevenue)) {
+      next.payable = attributes.grossRevenue - (isAmount(fee) ? fee : 0);
+    }
+    return next;
+  },
 };
 
 export const SITE_COMMISSIONING: ModuleSpec = {
