@@ -137,6 +137,9 @@ async function directory() {
   ]);
   const organizations = organizationsAll.filter((row) => businessOrgIds.has(row.id));
 
+  // Passes issued before they were linked to a customer: match them by phone, read-only.
+  const byPhone = new Map(customers.filter((row) => digitsOnly(row.phone).length >= 8).map((row) => [digitsOnly(row.phone), row.id]));
+  for (const pass of passes) if (!pass.customerId) pass.customerId = byPhone.get(digitsOnly(pass.ownerPhone)) ?? null;
   const relations: Relation[] = [];
   for (const vehicle of linkedVehicles) {
     relations.push({ ownerType: "individual", ownerId: vehicle.customerId!, vehicleId: vehicle.id, plateNumber: vehicle.plateNumber, vehicleType: vehicle.vehicleType,

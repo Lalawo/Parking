@@ -366,7 +366,8 @@ router.get("/summary", async (req, res): Promise<void> => {
         operatorName: shift.operatorName,
         status: shift.status,
         openedAt: shift.openedAt.toISOString(),
-        closedAt: shift.closedAt?.toISOString() ?? null,
+        // A raw SQL column comes back from the driver as text, not a Date: convert before formatting.
+        closedAt: shift.closedAt ? new Date(shift.closedAt).toISOString() : null,
         openingCash: Number(shift.openingCash),
         expectedCash: shift.expectedCash === null ? null : Number(shift.expectedCash),
         countedCash: shift.countedCash === null ? null : Number(shift.countedCash),

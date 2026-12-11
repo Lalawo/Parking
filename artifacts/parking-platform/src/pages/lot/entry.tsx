@@ -202,10 +202,11 @@ export default function LotEntry() {
         {configuredLaneLabel(lane)}
       </Button>)}
     </div>
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    {/* The lane screen has no side column any more, so the camera and processing panel use the full width. */}
+    <div className="grid grid-cols-1 gap-5">
 
       {/* ══ Camera + LPR ══ */}
-      <div className="lg:col-span-2 space-y-5">
+      <div className="space-y-5">
         <div>
           <h1 className="text-2xl font-display font-black text-foreground">Cổng Vào · Nhận Diện Biển Số (LPR)</h1>
           <p className="text-muted-foreground text-sm mt-0.5">Cổng vào · {activeLane ? configuredLaneLabel(activeLane) : ""} · {format(new Date(),"HH:mm dd/MM/yyyy")}</p>
@@ -251,7 +252,7 @@ export default function LotEntry() {
           {["tl","tr","bl","br"].map(c => (
             <div key={c} className={`absolute w-7 h-7 border-primary/70 ${c[0]==="t"?"top-3":"bottom-3"} ${c[1]==="l"?"left-3":"right-3"} ${c[0]==="t"?"border-t":"border-b"}-2 ${c[1]==="l"?"border-l":"border-r"}-2`} />
           ))}
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-black/60 px-4 py-1.5 rounded-full border border-white/10 text-[10px] font-mono text-white/50">
+          <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 flex max-w-[calc(100%-5rem)] flex-wrap items-center justify-center gap-x-4 gap-y-0.5 whitespace-nowrap bg-black/60 px-4 py-1.5 rounded-full border border-white/10 text-[10px] font-mono text-white/50">
             <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-slate-400" />CAMERA FEED</span>
             <span>{activeLane ? configuredLaneLabel(activeLane).toLocaleUpperCase("vi-VN") : ""} · XỬ LÝ</span>
             <span>{phase === "scanning" ? "ĐANG XỬ LÝ" : "SẴN SÀNG"}</span>
