@@ -265,8 +265,10 @@ export default function LotExit() {
       return;
     }
     setPaymentError(null);
-    const found = activeVehicles.find((vehicle) => vehicle.plateNumber.trim().toUpperCase() === normalizedPlate);
-    setPlate(normalizedPlate);
+    // Same vehicle whatever separators the camera or the operator used ("30E-123.45" ≡ "30E12345").
+    const compact = (value: string) => value.toUpperCase().replace(/[^0-9A-Z]/g, "");
+    const found = activeVehicles.find((vehicle) => compact(vehicle.plateNumber) === compact(normalizedPlate));
+    setPlate(found ? found.plateNumber.trim().toUpperCase() : normalizedPlate);
     if (!found) {
       setPhase("notfound");
       return;
@@ -902,7 +904,7 @@ export default function LotExit() {
           </div>
           {manualOpen && <div className="mt-4 flex gap-3">
             <Input data-testid="lane-manual-plate" value={manualInput} onChange={e => setManualInput(e.target.value.toUpperCase())}
-              placeholder="VD: 29A-12345" maxLength={10}
+              placeholder="VD: 29A-12345" maxLength={14}
               className="font-mono text-lg font-bold tracking-widest uppercase text-center flex-1"
               onKeyDown={e => e.key === "Enter" && submitManual()} />
             <Button onClick={submitManual} disabled={manualInput.trim().length < 7} className="bg-blue-500 hover:bg-blue-600 font-bold">

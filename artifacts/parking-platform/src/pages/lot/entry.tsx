@@ -317,7 +317,7 @@ export default function LotEntry() {
           </div>
           {manualOpen && <div className="mt-4 flex gap-3 flex-wrap">
             <Input data-testid="lane-manual-plate" value={manualInput} onChange={e => setManualInput(e.target.value.toUpperCase())}
-              placeholder="VD: 29A-12345" maxLength={10}
+              placeholder="VD: 29A-12345" maxLength={14}
               className="font-mono text-lg font-bold tracking-widest uppercase text-center flex-1 min-w-[160px]"
               onKeyDown={e => e.key === "Enter" && submitManual()} />
             <div className="flex gap-2">

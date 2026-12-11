@@ -68,3 +68,9 @@ test("a lane camera that stays silent past the lot limit counts as offline", () 
   assert.equal(cameraSignal({ status: "offline", lastOnline: minutesAgo(1) }, 10, now).online, true);
   assert.equal(cameraSignal({ status: "maintenance", lastOnline: minutesAgo(1) }, 10, now).status, "maintenance");
 });
+
+test("plates in the AlarmInfoPlate format of common parking LPR cameras are read", () => {
+  const body = Buffer.from(JSON.stringify({ AlarmInfoPlate: { channel: 0, deviceName: "IVS", result: { PlateResult: { license: "51G88888", confidence: 95, colorType: 2 } } } }));
+  assert.deepEqual(extractPlateEvent(body), { plateNumber: "51G88888", confidence: 95 });
+  assert.equal(extractPlateEvent({ carNumber: "30A12345" })?.plateNumber, "30A12345");
+});

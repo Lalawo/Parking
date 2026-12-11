@@ -77,7 +77,8 @@ export async function checkMonthlyPass(
   };
   if (!plate && !credential) return notFound;
   const matches = [] as ReturnType<typeof sql>[];
-  if (plate) matches.push(sql`upper(trim(${ticketsTable.plateNumber})) = ${plate}`);
+  // Same vehicle whatever separators the camera, the operator or the pass record used ("29H-555.66" ≡ "29H55566").
+  if (plate) matches.push(sql`regexp_replace(upper(${ticketsTable.plateNumber}), '[^0-9A-Z]', '', 'g') = ${plate.replace(/[^0-9A-Z]/g, "")}`);
   if (credential) {
     matches.push(sql`upper(trim(coalesce(${ticketsTable.cardNumber}, ''))) = ${credential}`);
     matches.push(sql`upper(trim(coalesce(${ticketsTable.rfid}, ''))) = ${credential}`);

@@ -7,3 +7,21 @@ nhánh code chính có commit mới. Nó chứa sẵn API, portal và công cụ
 - Commit nguồn: xem file `SOURCE_COMMIT`.
 - Cấu hình hosting: Git Source → branch `deploy-prebuilt`, build bằng Dockerfile ở thư mục gốc.
 - Biến môi trường giữ nguyên như trước (`DATABASE_URL`, `SESSION_SECRET`…).
+
+## Sau khi cài lần đầu (Super Admin làm một lần)
+
+1. Đăng nhập bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`, rồi xóa `ADMIN_PASSWORD` khỏi Environment.
+2. **Bật module Thẻ & Vé tháng** cho các portal: 13 · System Administration → Role Management
+   (`/super-admin/roles`) → mục *Card & Pass* → bật Đối tác, Quản lý bãi, Nhân viên. Khi chưa bật,
+   quản lý bãi không tạo được vé tháng, không cấp được thẻ (báo "module is disabled").
+   Quẹt thẻ ở cổng vẫn chạy kể cả khi tắt.
+3. Tạo Đối tác → kích hoạt đối tác → tạo Site (chọn loại bãi) → tạo bãi từ Parking Model →
+   duyệt bãi (Site Approval) để bãi chuyển sang đang vận hành.
+4. Tạo tài khoản Quản lý bãi và Nhân viên làn (chọn tỉnh/thành và làn được giao).
+5. Quản lý bãi vào *Gắn camera & barie vào làn*: gắn camera, chép "Link để camera gửi biển số"
+   vào camera, chọn barie; chỉnh ngưỡng ANPR nếu cần.
+6. Super Admin nhập lô thẻ vào kho tổng và phân bổ về kho bãi (Card Inventory / Distribution)
+   trước khi cấp thẻ hoặc ghi số thẻ vào vé tháng.
+
+Camera phải ra được Internet và gửi được tới địa chỉ HTTPS của hosting. Camera chỉ gửi được HTTP
+hoặc chỉ nằm trong mạng nội bộ thì dùng ANPR Connector tại bãi (`artifacts/api-server/local-anpr-connector`).

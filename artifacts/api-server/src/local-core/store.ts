@@ -74,7 +74,7 @@ export function createLocalCoreStore(filename = process.env.LOCAL_CORE_DB_PATH ?
       if (saved.lotId !== input.lotId || saved.plateNumber !== input.plateNumber || saved.vehicleType !== input.vehicleType || saved.zone !== input.zone || saved.laneKey !== input.laneKey || saved.operatorId !== input.operatorId || saved.occurredAt !== occurredAt) throw new Error("Idempotency key đã được dùng cho dữ liệu khác.");
       return eventResult(input.eventId, saved.localSessionId);
     }
-    if (db.prepare("SELECT 1 FROM local_sessions WHERE lot_id=? AND plate_number=? AND state='active'").get(input.lotId, input.plateNumber)) {
+    if (activeSessionIdsForPlate(input.lotId, input.plateNumber).length) {
       throw new Error("Xe này đã có phiên gửi đang mở tại bãi.");
     }
     const event: LocalEvent = { eventId: input.eventId, eventType: "vehicle_entry", localSessionId, lotId: input.lotId, plateNumber: input.plateNumber, vehicleType: input.vehicleType as LocalEvent["vehicleType"], zone: input.zone, laneKey: input.laneKey, operatorId: input.operatorId, occurredAt };
@@ -100,8 +100,11 @@ export function createLocalCoreStore(filename = process.env.LOCAL_CORE_DB_PATH ?
     return closed;
   }
   function activeSessionIdsForPlate(lotId: number, plateNumber: string) {
-    return (db.prepare("SELECT local_session_id AS id FROM local_sessions WHERE lot_id=? AND plate_number=? AND state='active'")
-      .all(lotId, plateNumber) as Array<{ id: string }>).map(({ id }) => id);
+    // Same vehicle whatever separators were used ("30E-123.45" ≡ "30E12345").
+    const compact = (value: string) => value.toUpperCase().replace(/[^0-9A-Z]/g, "");
+    const wanted = compact(plateNumber);
+    return (db.prepare("SELECT local_session_id AS id, plate_number AS plate FROM local_sessions WHERE lot_id=? AND state='active'")
+      .all(lotId) as Array<{ id: string; plate: string }>).filter(({ plate }) => compact(plate) === wanted).map(({ id }) => id);
   }
   function recordExit(_input: { eventId: string; lotId: number; plateNumber: string; paymentMethod: string; operatorId?: number; occurredAt?: string }) {
     throw new Error("Không thể hoàn tất lượt xe khi chưa có xác nhận thanh toán và quyền ra bãi hợp lệ.");

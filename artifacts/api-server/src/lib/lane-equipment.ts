@@ -99,7 +99,9 @@ export function cameraPushKeyMatches(cameraId: number, key: unknown, secret = pr
   return timingSafeEqual(Buffer.from(expected), Buffer.from(key));
 }
 
-const PLATE_KEYS = new Set(["platenumber", "licenseplate", "license_plate", "plate", "plateno", "plate_no", "plate_number", "platetext", "plate_text", "carplate", "licence_plate", "licenceplate"]);
+// "license" is what many LPR cameras sold for Vietnamese car parks send (AlarmInfoPlate.result.PlateResult.license).
+const PLATE_KEYS = new Set(["platenumber", "licenseplate", "license_plate", "plate", "plateno", "plate_no", "plate_number", "platetext", "plate_text", "carplate", "licence_plate", "licenceplate",
+  "license", "platenum", "plate_num", "carnumber", "car_number", "vehicleplate", "vehicle_plate"]);
 const CONFIDENCE_KEYS = new Set(["confidence", "confidencelevel", "plateconfidence", "score", "reliability"]);
 
 function findValue(value: unknown, keys: Set<string>, depth = 0): unknown {
