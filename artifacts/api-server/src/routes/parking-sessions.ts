@@ -209,18 +209,27 @@ async function activePromotionUses(queryable: any, promotionId: number, now: Dat
 router.get("/", async (req, res): Promise<void> => {
   try {
     const query = ListParkingSessionsQueryParams.safeParse(req.query);
-    let sessions = await db.select().from(parkingSessionsTable).orderBy(desc(parkingSessionsTable.entryTime)).limit(100);
+    // Scope and filters go into the query before the row limit, so a lot or partner never loses its own sessions
+    // behind newer sessions of other lots, and an old active vehicle is still found by status=active.
+    const requestedLimit = Number(req.query["limit"]);
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 1000) : 100;
     const lots = await db.select().from(parkingLotsTable);
     const lotMap = Object.fromEntries(lots.map(l => [l.id, l.name]));
+    const conditions = [];
     if (req.auth?.role === "partner_admin") {
-      const partnerLotIds = new Set(lots.filter((lot) => lot.partnerId === req.auth?.partnerId).map((lot) => lot.id));
-      sessions = sessions.filter((session) => partnerLotIds.has(session.lotId));
+      const partnerLotIds = lots.filter((lot) => lot.partnerId === req.auth?.partnerId).map((lot) => lot.id);
+      if (partnerLotIds.length === 0) { res.json([]); return; }
+      conditions.push(inArray(parkingSessionsTable.lotId, partnerLotIds));
     }
-    if (req.auth?.role === "lot_admin" || req.auth?.role === "staff") sessions = sessions.filter((session) => session.lotId === req.auth?.parkingLotId);
-
-    if (query.data?.lotId) sessions = sessions.filter(s => s.lotId === query.data!.lotId!);
-    if (query.data?.status) sessions = sessions.filter(s => s.status === query.data!.status!);
-    if (query.data?.plate) sessions = sessions.filter(s => s.plateNumber.includes(query.data!.plate!));
+    if (req.auth?.role === "lot_admin" || req.auth?.role === "staff") {
+      if (!req.auth.parkingLotId) { res.json([]); return; }
+      conditions.push(eq(parkingSessionsTable.lotId, req.auth.parkingLotId));
+    }
+    if (query.data?.lotId) conditions.push(eq(parkingSessionsTable.lotId, query.data.lotId));
+    if (query.data?.status) conditions.push(eq(parkingSessionsTable.status, query.data.status));
+    if (query.data?.plate) conditions.push(ilike(parkingSessionsTable.plateNumber, `%${query.data.plate.replace(/[\\%_]/g, "\\$&")}%`));
+    const sessions = await db.select().from(parkingSessionsTable).where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(parkingSessionsTable.entryTime)).limit(limit);
 
     res.json(sessions.map(s => ({
       ...s,
