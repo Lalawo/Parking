@@ -39,6 +39,7 @@ import { parkingLotCsvRows, parseParkingLotImport, PARKING_LOT_CSV_HEADERS } fro
 import { serializeCsv } from "@/lib/safe-csv";
 import { LotReadiness } from "@/components/lot-readiness";
 import { PROVINCES } from "@/lib/provinces";
+import { normalizeProvince } from "@/components/super-admin/NationalRegionPanel";
 import { coordinatesFromGoogleMapsUrl, googleMapsUrlFor, isGoogleMapsUrl } from "@/lib/google-maps";
 import { useLoad } from "@/pages/cards/shared";
 import { CreateLotDialog, deploymentLabel } from "./lot-create";
@@ -73,21 +74,6 @@ const emptyDevice = (laneCode = "ENTRY-01", laneDirection: "entry" | "exit" = "e
 });
 
 
-function normalizeProvince(city: string) {
-  const legacy: Record<string, string> = {
-    "TP. Hồ Chí Minh": "Hồ Chí Minh", "Bình Dương": "Hồ Chí Minh",
-    "Thừa Thiên Huế": "Huế", "Quảng Nam": "Đà Nẵng", "Bình Định": "Gia Lai",
-    "Bình Thuận": "Lâm Đồng", "Đắk Nông": "Lâm Đồng", "Phú Yên": "Đắk Lắk",
-    "Ninh Thuận": "Khánh Hòa", "Quảng Bình": "Quảng Trị", "Kon Tum": "Quảng Ngãi",
-    "Bắc Giang": "Bắc Ninh", "Bắc Kạn": "Thái Nguyên", "Thái Bình": "Hưng Yên",
-    "Nam Định": "Ninh Bình", "Vĩnh Phúc": "Phú Thọ", "Hà Nam": "Ninh Bình",
-    "Hải Dương": "Hải Phòng", "Long An": "Tây Ninh", "Tiền Giang": "Đồng Tháp",
-    "Bến Tre": "Vĩnh Long", "Trà Vinh": "Vĩnh Long", "Sóc Trăng": "Cần Thơ",
-    "Hậu Giang": "Cần Thơ", "Kiên Giang": "An Giang", "Bạc Liêu": "Cà Mau",
-    "Bình Phước": "Đồng Nai",
-  };
-  return legacy[city] ?? city;
-}
 const PAGE_SIZE = 8;
 
 const formSchema = z.object({
@@ -189,7 +175,11 @@ export default function SuperAdminParkingLots() {
   const partners = partnersData ?? [];
 
   const [search, setSearch] = useState("");
-  const [cityFilter, setCityFilter] = useState("all");
+  // The Site Dashboard links a province here as ?city=…
+  const [cityFilter, setCityFilter] = useState(() => {
+    const city = new URLSearchParams(window.location.search).get("city");
+    return city && PROVINCES.some((province) => province === city) ? city : "all";
+  });
   const [statusFilter, setStatusFilter] = useState("all");
   const [siteFilter, setSiteFilter] = useState("all");
   const [sortKey, setSortKey] = useState<SortKey>("name");
@@ -582,26 +572,6 @@ export default function SuperAdminParkingLots() {
         </div>
       </section>
 
-      <section data-testid="national-region-hierarchy" className="overflow-hidden rounded-2xl border border-[#dce1d8] bg-[#fffefa] shadow-[0_12px_38px_rgba(38,59,45,0.035)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e8e1] p-4 sm:p-5">
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-[#718176]">ParkOS · Super Admin</p>
-            <h2 className="mt-1 font-display text-lg font-bold text-[#26382d]">Quản lý toàn quốc</h2>
-            <p className="mt-1 text-xs text-[#7a857c]">Số bãi theo tỉnh/thành tự cập nhật theo loại hình, trạng thái và từ khóa đang chọn.</p>
-          </div>
-          <button type="button" onClick={() => setCityFilter("all")} className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${cityFilter === "all" ? "border-primary bg-primary text-primary-foreground" : "border-[#d8ddd5] text-[#52675a] hover:bg-[#eff3ed]"}`}>
-            Toàn quốc · {isLoading ? "—" : lots.length} bãi
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-3 sm:p-4 lg:grid-cols-4 2xl:grid-cols-6">
-          {PROVINCES.map((province) => (
-            <button key={province} type="button" data-testid={`region-${province}`} aria-pressed={cityFilter === province} onClick={() => setCityFilter(province)} className={`rounded-xl border p-3 text-left transition ${cityFilter === province ? "border-primary bg-primary/10 ring-1 ring-primary/20" : "border-[#e4e8e0] bg-background hover:border-[#aebdaf] hover:bg-[#f5f7f2]"}`}>
-              <span className="block truncate text-xs font-bold text-foreground">{province}</span>
-              <span className="mt-1 block text-[11px] text-muted-foreground">{isLoading ? "—" : (provinceCounts[province] ?? 0).toLocaleString("vi-VN")} bãi xe</span>
-            </button>
-          ))}
-        </div>
-      </section>
 
       <section className="overflow-hidden rounded-2xl border border-[#dce1d8] bg-[#fffefa] shadow-[0_12px_38px_rgba(38,59,45,0.035)]">
         <div className="border-b border-[#e5e8e1] p-3.5 sm:p-4">

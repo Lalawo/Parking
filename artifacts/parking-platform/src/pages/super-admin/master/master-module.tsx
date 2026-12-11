@@ -12,6 +12,7 @@ import { MapLinkInput } from "../lot-create";
 import { DEPLOYMENT_API, ModelStructurePreview, useModelPreview, type ModelPreviewData } from "../model-structure";
 import { PARKING_MODEL_CODES } from "@/lib/parking-models";
 import { SUPER_ADMIN_MODULE_PATH } from "@/store/portal-routes";
+import { NationalRegionPanel } from "@/components/super-admin/NationalRegionPanel";
 import { MODULE_VIEWS, specOf, type FieldSpec, type ModuleSpec, type ModuleView } from "./specs";
 
 /**
@@ -671,6 +672,7 @@ function DashboardView({ view }: { view: Extract<ModuleView, { kind: "dashboard"
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [main.data, breakdownField, lookups]);
   return <div className="space-y-4">
+    {view.national && <NationalRegionPanel />}
     <LoadState loading={loading} error={error} onRetry={reload} />
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {view.spec.case
