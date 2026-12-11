@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Car, ScanLine, ShieldX, ShieldCheck, Search, Plus, RefreshCw, X, Phone, User, Clock, AlertTriangle } from "lucide-react";
+import { Link } from "wouter";
 import { useAuthStore } from "@/store/auth-store";
+import { vehicle360Href } from "./customer-vehicle";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 function useToken() { const { token } = useAuthStore(); return token; }
@@ -26,6 +28,7 @@ export default function VehiclesPage() {
   const [showAddBlacklist, setShowAddBlacklist] = useState(false);
   const [vForm, setVForm] = useState({ plateNumber: "", vehicleType: "car", ownerName: "", ownerPhone: "", color: "", brand: "" });
   const [bForm, setBForm] = useState({ plateNumber: "", reason: "" });
+  const [formError, setFormError] = useState("");
 
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
 
@@ -45,21 +48,32 @@ export default function VehiclesPage() {
 
   useEffect(() => { load(); }, []);
 
+  /** Sends a write and keeps the form open with the server's message when it is refused (duplicate plate, short reason…). */
+  const send = async (path: string, init: RequestInit) => {
+    setFormError("");
+    const response = await fetch(`${API}/api${path}`, { ...init, headers });
+    if (response.ok) return true;
+    const body = await response.json().catch(() => null);
+    setFormError(body?.error ?? `Thao tác không thành công (HTTP ${response.status}).`);
+    return false;
+  };
+
   const addVehicle = async () => {
     if (!vForm.plateNumber) return;
-    await fetch(`${API}/api/vehicles`, { method: "POST", headers, body: JSON.stringify(vForm) });
+    if (!await send("/vehicles", { method: "POST", body: JSON.stringify(vForm) })) return;
     setShowAddVehicle(false); setVForm({ plateNumber: "", vehicleType: "car", ownerName: "", ownerPhone: "", color: "", brand: "" }); load();
   };
 
   const addBlacklist = async () => {
     if (!bForm.plateNumber || !bForm.reason) return;
-    await fetch(`${API}/api/vehicles/blacklist`, { method: "POST", headers, body: JSON.stringify(bForm) });
+    if (!await send("/vehicles/blacklist", { method: "POST", body: JSON.stringify(bForm) })) return;
     setShowAddBlacklist(false); setBForm({ plateNumber: "", reason: "" }); load();
   };
 
   const removeBlacklist = async (id: number) => {
     if (!confirm("Xóa khỏi danh sách đen?")) return;
-    await fetch(`${API}/api/vehicles/blacklist/${id}`, { method: "DELETE", headers }); load();
+    if (!await send(`/vehicles/blacklist/${id}`, { method: "DELETE" })) return;
+    load();
   };
 
   const filtered = vehicles.filter(v => !search || v.plateNumber.includes(search.toUpperCase()) || (v.ownerName || "").toLowerCase().includes(search.toLowerCase()));
@@ -74,10 +88,10 @@ export default function VehiclesPage() {
           <p className="text-sm text-muted-foreground mt-1">Danh sách xe · Biển số đen · Lịch sử LPR</p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setShowAddBlacklist(true)} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-sm font-bold transition-all">
+          <button onClick={() => { setFormError(""); setShowAddBlacklist(true); }} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-sm font-bold transition-all">
             <ShieldX className="w-4 h-4" />Thêm Vào Blacklist
           </button>
-          <button onClick={() => setShowAddVehicle(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-sm font-bold transition-all">
+          <button onClick={() => { setFormError(""); setShowAddVehicle(true); }} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-sm font-bold transition-all">
             <Plus className="w-4 h-4" />Đăng Ký Xe
           </button>
         </div>
@@ -107,6 +121,7 @@ export default function VehiclesPage() {
 
       {tab === "registry" && (
         <>
+          {vehicles.length > 0 && vehicles.every(v => !("ownerName" in v)) && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">Chủ xe và số điện thoại đang được ẩn vì tài khoản của bạn chưa bật quyền xem dữ liệu chủ xe (Vé và chứng từ gửi xe → Quyền dữ liệu nhạy cảm).</p>}
           <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Tìm biển số, chủ xe..." className="w-full bg-secondary border border-border rounded-xl pl-9 pr-4 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50" /></div>
           <div className="rounded-2xl border border-border bg-card overflow-hidden">
             <div className="grid grid-cols-6 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
@@ -118,7 +133,7 @@ export default function VehiclesPage() {
                 return (
                   <motion.div key={v.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: idx * 0.02 }}
                     className="grid grid-cols-6 gap-4 px-5 py-3.5 hover:bg-secondary/20 transition-all">
-                    <div className="font-mono font-black text-foreground text-sm">{v.plateNumber}</div>
+                    <Link href={vehicle360Href(v.plateNumber)} className="font-mono font-black text-foreground text-sm hover:underline" title="Hồ sơ xe 360°">{v.plateNumber}</Link>
                     <div className={`text-xs font-bold ${vt.color}`}>{vt.label}</div>
                     <div className="text-sm text-foreground truncate">{v.ownerName || "—"}</div>
                     <div className="text-xs text-muted-foreground">{v.ownerPhone || "—"}</div>
@@ -139,6 +154,7 @@ export default function VehiclesPage() {
 
       {tab === "blacklist" && (
         <div className="space-y-3">
+          {formError && !showAddBlacklist && <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">{formError}</p>}
           {blacklist.map((bl, idx) => (
             <motion.div key={bl.id} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: idx * 0.05 }}
               className="flex items-center gap-4 p-5 rounded-2xl border border-red-500/20 bg-red-500/5">
@@ -208,6 +224,7 @@ export default function VehiclesPage() {
                   <div><label className="block text-xs font-bold text-muted-foreground mb-1.5 uppercase">Hãng Xe</label><input value={vForm.brand} onChange={e => setVForm(p => ({ ...p, brand: e.target.value }))} placeholder="Toyota" className="w-full bg-secondary border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none" /></div>
                 </div>
               </div>
+              {formError && <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400" data-testid="text-vehicle-form-error">{formError}</p>}
               <div className="flex gap-3 mt-6">
                 <button onClick={() => setShowAddVehicle(false)} className="flex-1 py-2.5 rounded-xl bg-secondary text-muted-foreground text-sm font-bold hover:bg-secondary/80 transition-all">Hủy</button>
                 <button onClick={addVehicle} disabled={!vForm.plateNumber} className="flex-1 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-sm font-bold transition-all disabled:opacity-50">Đăng Ký</button>
@@ -223,6 +240,7 @@ export default function VehiclesPage() {
                 <div><label className="block text-xs font-bold text-muted-foreground mb-1.5 uppercase">Biển Số <span className="text-red-400">*</span></label><input value={bForm.plateNumber} onChange={e => setBForm(p => ({ ...p, plateNumber: e.target.value.toUpperCase() }))} placeholder="43C-22222" className="w-full bg-secondary border border-red-500/30 rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-red-500/50 font-mono" /></div>
                 <div><label className="block text-xs font-bold text-muted-foreground mb-1.5 uppercase">Lý Do <span className="text-red-400">*</span></label><textarea value={bForm.reason} onChange={e => setBForm(p => ({ ...p, reason: e.target.value }))} rows={3} placeholder="Lý do chặn xe này..." className="w-full bg-secondary border border-border rounded-xl px-3 py-2.5 text-sm text-foreground focus:outline-none resize-none" /></div>
               </div>
+              {formError && <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">{formError}</p>}
               <div className="flex gap-3 mt-6">
                 <button onClick={() => setShowAddBlacklist(false)} className="flex-1 py-2.5 rounded-xl bg-secondary text-muted-foreground text-sm font-bold hover:bg-secondary/80 transition-all">Hủy</button>
                 <button onClick={addBlacklist} disabled={!bForm.plateNumber || !bForm.reason} className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-bold transition-all disabled:opacity-50">Chặn Biển Số</button>

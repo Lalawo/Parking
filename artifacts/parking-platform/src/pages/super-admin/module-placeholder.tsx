@@ -5,6 +5,7 @@ import { Page, Panel } from "@/pages/cards/shared";
 import { MasterModuleView } from "./master/master-module";
 import { MODULE_VIEWS } from "./master/specs";
 import { DATA_VIEWS, DataView } from "./master/data-views";
+import { CUSTOMER_VEHICLE_VIEWS } from "./customer-vehicle";
 import { PORTAL_NAV_GROUPS, SUPER_ADMIN_MODULE_PATH, type PortalNavItem, type PortalRoutePath } from "@/store/portal-routes";
 
 /**
@@ -31,6 +32,11 @@ function liveName(path: PortalRoutePath) {
   for (const group of groups) {
     const item = group.items.find((candidate) => candidate.path === path && !candidate.query);
     if (item) return { name: item.name, hint: item.hint, group: group.label.replace(/^\d+\s*·\s*/, "") };
+  }
+  // Pages that only appear in the menu with a tab (e.g. Card Assignments): name them by their menu group.
+  for (const group of groups) {
+    const item = group.items.find((candidate) => candidate.path === path);
+    if (item) return { name: item.hint ?? item.name, hint: item.hint, group: group.label.replace(/^\d+\s*·\s*/, "") };
   }
   return { name: path, hint: undefined, group: "" };
 }
@@ -88,8 +94,14 @@ export default function SuperAdminModulePlaceholder() {
   const isBuilt = (candidate: PortalNavItem) => {
     if (candidate.path !== SUPER_ADMIN_MODULE_PATH) return true;
     const key = new URLSearchParams(candidate.query ?? "").get("page") ?? "";
-    return Boolean(MODULE_VIEWS[key] || DATA_VIEWS[key]);
+    return Boolean(MODULE_VIEWS[key] || DATA_VIEWS[key] || CUSTOMER_VEHICLE_VIEWS[key]);
   };
+  const customerView = CUSTOMER_VEHICLE_VIEWS[slug];
+
+  if (customerView) return <Page title={item.hint ?? item.name} testId="page-super-admin-module">
+    {customerView()}
+    {related.length > 0 && <p className="text-xs text-muted-foreground">Liên quan: {related.map((path, index) => <span key={path}>{index ? " · " : ""}<Link href={path} className="font-semibold text-emerald-700 hover:underline">{liveName(path).name}</Link></span>)}</p>}
+  </Page>;
 
   if (view) return <Page title={item.hint ?? item.name} testId="page-super-admin-module">
     {deploymentStep !== undefined && <DeploymentWorkflow current={deploymentStep} />}

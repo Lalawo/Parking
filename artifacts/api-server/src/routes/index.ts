@@ -14,6 +14,7 @@ import dashboardRouter from "./dashboard";
 import zonesRouter from "./zones";
 import camerasRouter from "./cameras";
 import vehiclesRouter from "./vehicles";
+import customerDirectoryRouter from "./customer-directory";
 import ticketsRouter from "./tickets";
 import lostDamagedTicketsRouter from "./lost-damaged-tickets";
 import iotGatewaysRouter from "./iot-gateways";
@@ -51,6 +52,7 @@ router.use("/parking-lots", publicParkingLotRouter);
 router.use(auditSensitiveApi, requireAuth, authorizeApi);
 // Card routes of the customer portal first: the generic portal router has no "/cards" paths.
 router.use(`${mounts.customerPortal}/cards`, customerCardsRouter);
+router.use(`${mounts.customerPortal}/admin/directory`, customerDirectoryRouter);
 router.use("/customer-portal", customerPortalRouter);
 router.use(mounts.users, usersRouter);
 router.use(mounts.departments, departmentsRouter);

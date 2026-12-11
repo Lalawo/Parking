@@ -750,10 +750,7 @@ export const MODULE_VIEWS: Record<string, ModuleView> = {
   "configuration-version-management": { kind: "history", spec: DEVICE_PROFILE },
   // Batch 3
   "territory-management": list(TERRITORY),
-  "customer-dashboard": { kind: "dashboard", spec: CUSTOMER, modules: [CUSTOMER] },
-  "individual-customer": preset(CUSTOMER, "customerType", "INDIVIDUAL"),
-  "business-customer": preset(CUSTOMER, "customerType", "BUSINESS"),
-  "customer-360": { kind: "detail", spec: CUSTOMER },
+  // 08 · Customer & Vehicle screens read the shared customer data: see pages/super-admin/customer-vehicle.tsx.
   "manual-entry-exit": list(MANUAL_GATE, { intro: "Ghi lại mỗi lần mở barie thủ công: làn, chiều, lý do, người mở. Đóng hồ sơ sau khi đã đối chiếu phí và hình ảnh." }),
   "violation-management": list(VIOLATION),
   "parking-session-exception-management": list(SESSION_EXCEPTION, { intro: "Phiên gửi xe bất thường cần xử lý tay. Điều chỉnh tiền thực hiện ở Refund Management." }),

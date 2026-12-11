@@ -3,7 +3,7 @@ import {
   db, vehiclesTable, vehicleBlacklistTable, lprLogsTable, vehicleCardSensitiveAccessTable,
   apiAuditLogsTable, parkingSessionsTable, customersTable, ticketsTable,
 } from "@workspace/db";
-import { and, eq, desc, ilike, inArray, isNull } from "drizzle-orm";
+import { and, eq, desc, ilike, inArray, isNull, sql } from "drizzle-orm";
 
 const router = Router();
 
@@ -234,12 +234,20 @@ router.get("/:plateOrId", async (req, res): Promise<void> => {
 router.post("/", async (req, res): Promise<void> => {
   try {
     const { plateNumber, vehicleType, ownerName, ownerPhone, ownerEmail, color, brand, model, partnerId, notes } = req.body;
-    if (!plateNumber) {
-      res.status(400).json({ error: "plateNumber is required" });
+    const plate = typeof plateNumber === "string" ? plateNumber.trim().toUpperCase().replace(/\s+/g, "") : "";
+    if (plate.replace(/[^0-9A-Z]/g, "").length < 5) {
+      res.status(400).json({ error: "Nhập biển số hợp lệ (ít nhất 5 ký tự chữ và số)." });
+      return;
+    }
+    // "51A-123.45" and "51A12345" are the same vehicle.
+    const [same] = await db.select({ plateNumber: vehiclesTable.plateNumber }).from(vehiclesTable)
+      .where(sql`regexp_replace(upper(${vehiclesTable.plateNumber}), '[^0-9A-Z]', '', 'g') = ${plate.replace(/[^0-9A-Z]/g, "")}`).limit(1);
+    if (same) {
+      res.status(400).json({ error: `Biển số xe đã tồn tại (${same.plateNumber}).` });
       return;
     }
     const [vehicle] = await db.insert(vehiclesTable).values({
-      plateNumber: plateNumber.toUpperCase(), vehicleType: vehicleType || "car",
+      plateNumber: plate, vehicleType: vehicleType || "car",
       ownerName, ownerPhone, ownerEmail, color, brand, model,
       partnerId: partnerId ? parseInt(partnerId) : null, notes
     }).returning();
@@ -287,8 +295,11 @@ router.delete("/blacklist/:id", async (req, res) => {
     if (req.auth?.role === "lot_admin" && entry.lotId !== req.auth.parkingLotId) {
       res.status(403).json({ error: "Chỉ được gỡ cảnh báo do bãi của bạn tạo." }); return;
     }
-    if (entry) await db.update(vehiclesTable).set({ isBlacklisted: false }).where(eq(vehiclesTable.plateNumber, entry.plateNumber));
-    await db.delete(vehicleBlacklistTable).where(eq(vehicleBlacklistTable.id, parseInt(req.params.id)));
+    await db.delete(vehicleBlacklistTable).where(eq(vehicleBlacklistTable.id, entry.id));
+    // The vehicle stays flagged while another entry (another lot, or network-wide) still lists the plate.
+    const [remaining] = await db.select({ id: vehicleBlacklistTable.id }).from(vehicleBlacklistTable)
+      .where(eq(vehicleBlacklistTable.plateNumber, entry.plateNumber)).limit(1);
+    if (!remaining) await db.update(vehiclesTable).set({ isBlacklisted: false }).where(eq(vehiclesTable.plateNumber, entry.plateNumber));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: "Failed to remove from blacklist" });
