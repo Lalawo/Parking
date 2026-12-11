@@ -15,6 +15,15 @@ nhánh code chính có commit mới. Nó chứa sẵn API, portal và công cụ
   không bị sửa. Deploy lại khi biến vẫn bật thì không thêm lần nữa.
 - Muốn xóa: đổi thành `DEMO_DATA=remove` rồi Deploy, sau đó xóa biến. Nếu đã có bản ghi thật gắn vào bãi demo
   (ca thu ngân, hoàn phí, thẻ…) thì hệ thống không xóa gì và ghi lý do vào log.
+- Thiết bị demo (menu 10 · ANPR & Device) là mẫu khai báo thiết bị cho đồng nhất, mỗi bãi 4 làn × 4 thiết bị,
+  camera, gateway, Local Core, kho dự phòng, bảo hành. Đã bật `DEMO_DATA=1` từ bản trước thì Deploy bản mới là đủ.
+  Quy tắc đặt tên:
+  - Mã thiết bị `{BÃI}-{LÀN}-{LOẠI}`: `DM1-IN01-CAM`, `DM1-OUT02-BAR` (LOẠI: CAM, BAR, LOOP, TKT, QR).
+  - Tên `{Loại} · {Làn}`: `Camera ANPR · Làn vào 01`. Serial `{HÃNG}-{MODEL}-{yyMM}{nnn}`: `HIK-TCM403-2611001`.
+  - IP `10.{số bãi}.{mạng làn}.{vị trí}`: mạng làn 1–2 làn vào, 11–12 làn ra, 0 thiết bị chung;
+    vị trí 11 camera, 21 barie/bộ điều khiển, 31 máy phát vé/đầu đọc, 41 cảm biến, .2 gateway.
+  - Gateway `{BÃI}-GW-01`, Local Core `{BÃI}-EDGE-01`, hãng `BR-{TÊN HÃNG}`.
+  Gateway và Local Core demo chuyển sang "chậm"/"mất kết nối" sau vài phút vì không có máy thật gửi heartbeat.
 
 ## Sau khi cài lần đầu (Super Admin làm một lần)
 
