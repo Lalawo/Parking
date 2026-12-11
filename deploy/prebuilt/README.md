@@ -8,6 +8,14 @@ nhánh code chính có commit mới. Nó chứa sẵn API, portal và công cụ
 - Cấu hình hosting: Git Source → branch `deploy-prebuilt`, build bằng Dockerfile ở thư mục gốc.
 - Biến môi trường giữ nguyên như trước (`DATABASE_URL`, `SESSION_SECRET`…).
 
+## Dữ liệu demo (tùy chọn)
+
+- Thêm biến môi trường `DEMO_DATA=1` rồi Deploy: lúc khởi động hệ thống thêm 2 đối tác, 4 bãi, thiết bị, 8 vé tháng,
+  khoảng 2.500 lượt xe và giao dịch của 30 ngày gần nhất. Mọi bản ghi đều mang nhãn `[DEMO]` / `DEMO-`, dữ liệu thật
+  không bị sửa. Deploy lại khi biến vẫn bật thì không thêm lần nữa.
+- Muốn xóa: đổi thành `DEMO_DATA=remove` rồi Deploy, sau đó xóa biến. Nếu đã có bản ghi thật gắn vào bãi demo
+  (ca thu ngân, hoàn phí, thẻ…) thì hệ thống không xóa gì và ghi lý do vào log.
+
 ## Sau khi cài lần đầu (Super Admin làm một lần)
 
 1. Đăng nhập bằng `ADMIN_EMAIL` / `ADMIN_PASSWORD`, rồi xóa `ADMIN_PASSWORD` khỏi Environment.

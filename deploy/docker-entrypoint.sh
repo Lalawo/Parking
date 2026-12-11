@@ -41,5 +41,8 @@ fi
 
 node /app/deploy/ensure-admin.mjs
 
+# Optional demo data: DEMO_DATA=1 adds it once (marked [DEMO]), DEMO_DATA=remove deletes it.
+node /app/deploy/seed-demo.mjs
+
 echo "==> Khởi động ParkOS trên cổng ${PORT:-8080}"
 exec node /app/artifacts/api-server/dist/index.mjs
