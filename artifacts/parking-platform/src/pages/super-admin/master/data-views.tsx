@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api, DataTable, downloadCsv, Hint, LoadState, Panel, SelectInput, Stat, TextInput, useQueryParam } from "@/pages/cards/shared";
 import { PROVINCES } from "@/lib/provinces";
 import { PORTAL_NAV_GROUPS, PORTAL_ROUTE_ACCESS } from "@/store/portal-routes";
+import { vehicle360Href } from "@/pages/super-admin/customer-vehicle";
 
 /**
  * Read views for Super Admin menu entries whose data already exists elsewhere on the platform (parking lots,
@@ -366,41 +367,11 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
     },
   },
   "parking-lot-status-history": lotsView({ breakdowns: [{ title: "Theo trạng thái", key: (row) => label(row.status) }, { title: "Theo tháng tạo", key: (row) => monthKey(row.createdAt) }] }),
-  // 08 · Customer & Vehicle
+  // 08 · Customer & Vehicle: Vehicle 360, relationships and monthly vehicles live in pages/super-admin/customer-vehicle.tsx.
   "license-plate-history": {
     sources: { lpr: S.lpr, lots: S.lots }, rows: (data) => arr(data.lpr),
-    columns: [at("Thời điểm", "processedAt"), text("Biển số", "plateNumber"), lotCol, c("Chiều", (row) => label(row.eventType)), text("Độ tin cậy", "confidence"), text("Camera", "cameraId"), text("Phiên", "sessionId")],
+    columns: [at("Thời điểm", "processedAt"), c("Biển số", (row) => <Link href={vehicle360Href(row.plateNumber)} className="font-mono font-semibold hover:underline">{row.plateNumber}</Link>, (row) => row.plateNumber), lotCol, c("Chiều", (row) => label(row.eventType)), text("Độ tin cậy", "confidence"), text("Camera", "cameraId"), text("Phiên", "sessionId")],
     breakdowns: [{ title: "Theo bãi", key: lotName }],
-  },
-  "vehicle-360": {
-    sources: { sessions: S.sessions, lots: S.lots, vehicles: S.vehicles, lpr: S.lpr },
-    pick: {
-      label: "Biển số", options: (data) => [...new Set([...arr(data.vehicles).map((row) => row.plateNumber), ...arr(data.sessions).map((row) => row.plateNumber)])].sort().map((plate) => ({ value: plate, label: plate })),
-      render: (plate, data) => {
-        const vehicle = arr(data.vehicles).find((row) => row.plateNumber === plate);
-        const visits = arr(data.sessions).filter((row) => row.plateNumber === plate);
-        return <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Stat label="Lượt gửi" value={visits.length} /><Stat label="Đang trong bãi" value={visits.filter((row) => row.status === "active").length} />
-            <Stat label="Phí đã trả" value={money(sum(visits, (row) => num(row.fee)))} tone="good" />
-          </div>
-          {vehicle && <Panel title="Hồ sơ xe"><KeyValues entries={[["Loại xe", label(vehicle.vehicleType)], ["Chủ xe", vehicle.ownerName], ["Điện thoại", vehicle.ownerPhone],
-            ["Hãng / màu", [vehicle.brand, vehicle.model, vehicle.color].filter(Boolean).join(" · ")], ["Danh sách đen", vehicle.isBlacklisted ? "Có" : "Không"], ["Danh sách trắng", vehicle.isWhitelisted ? "Có" : "Không"]]} /></Panel>}
-          <Panel title="Lịch sử gửi xe"><SimpleTable columns={SESSION_COLS} rows={visits} data={data} /></Panel>
-        </div>;
-      },
-    },
-  },
-  "registered-monthly-vehicles": {
-    sources: { vehicles: S.vehicles }, rows: (data) => arr(data.vehicles).filter((row) => row.isWhitelisted || row.customerId),
-    columns: [text("Biển số", "plateNumber"), c("Loại xe", (row) => label(row.vehicleType)), text("Chủ xe", "ownerName"), text("Điện thoại", "ownerPhone"),
-      c("Danh sách trắng", (row) => row.isWhitelisted ? "Có" : "Không"), at("Cập nhật", "updatedAt")],
-    links: [{ href: "/super-admin/card-pass/requests", label: "Yêu cầu đăng ký vé tháng" }, { href: "/super-admin/vehicles", label: "Vehicle Master" }],
-  },
-  "customer-vehicle-relationships": {
-    sources: { vehicles: S.vehicles }, rows: (data) => arr(data.vehicles).filter((row) => row.ownerName || row.customerId),
-    columns: [text("Chủ xe", "ownerName"), text("Điện thoại", "ownerPhone"), text("Email", "ownerEmail"), text("Mã khách hàng", "customerId"), text("Biển số", "plateNumber"), c("Loại xe", (row) => label(row.vehicleType))],
-    breakdowns: [{ title: "Số xe theo chủ xe", key: (row) => row.ownerName ?? "—" }],
   },
   // 09 · Parking Operations
   "parking-sessions": sessions(() => true),
