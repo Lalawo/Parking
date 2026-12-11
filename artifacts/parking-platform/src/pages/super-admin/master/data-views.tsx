@@ -39,6 +39,13 @@ const arr = (body: any): Row[] => Array.isArray(body) ? body : Array.isArray(bod
 const sum = (rows: Row[], pick: (row: Row) => number) => rows.reduce((total, row) => total + pick(row), 0);
 const okTx = (row: Row) => row.status === "succeeded";
 const hoursSince = (value: unknown) => value ? (Date.now() - new Date(String(value)).getTime()) / 3_600_000 : 0;
+/** 75 → "1 giờ 15 phút", 0.5 → "30 phút", 72 → "3 ngày". */
+const duration = (hours: number) => {
+  const minutes = Math.max(0, Math.round(hours * 60));
+  if (minutes >= 48 * 60) return `${Math.floor(minutes / 1440)} ngày ${Math.floor((minutes % 1440) / 60) ? `${Math.floor((minutes % 1440) / 60)} giờ` : ""}`.trim();
+  if (minutes >= 60) return `${Math.floor(minutes / 60)} giờ${minutes % 60 ? ` ${minutes % 60} phút` : ""}`;
+  return `${minutes} phút`;
+};
 
 const LABELS: Record<string, string> = {
   active: "Đang hoạt động", completed: "Đã ra", pending: "Chờ", succeeded: "Thành công", failed: "Thất bại", refunded: "Đã hoàn",
@@ -61,7 +68,21 @@ const partnerOf = (data: Data, id: unknown) => arr(data.partners).find((partner)
 const lotName = (row: Row, data: Data) => row.lotName ?? lotOf(data, row.lotId)?.name ?? (row.lotId ? `Bãi #${row.lotId}` : "—");
 const lotCity = (row: Row, data: Data) => lotOf(data, row.lotId)?.city ?? "—";
 const partnerName = (row: Row, data: Data) => partnerOf(data, row.partnerId ?? lotOf(data, row.lotId)?.partnerId)?.companyName ?? "—";
-const activeCount = (data: Data, lotId: number) => arr(data.sessions).filter((session) => session.lotId === lotId && session.status === "active").length;
+const activeCount = (data: Data, lotId: number) => {
+  const lot = lotOf(data, lotId);
+  if (lot && typeof lot.vehiclesInside === "number") return lot.vehiclesInside;
+  return arr(data.sessions).filter((session) => session.lotId === lotId && session.status === "active").length;
+};
+/**
+ * Overstay threshold in hours for a lot: the lot's own active OVERSTAY rule, else the general one (no lot), else 24 hours.
+ * A rule without a vehicle type wins over one made for a single type.
+ */
+const overstayHours = (data: Data, row: Row) => {
+  const rules = arr(data.parkingRules).filter((rule) => rule.status === "active" && rule.attributes?.ruleType === "OVERSTAY" && num(rule.attributes?.minutes) > 0);
+  const pick = (list: Row[]) => list.find((rule) => !rule.attributes?.vehicleTypeId) ?? list[0];
+  const rule = pick(rules.filter((rule) => Number(rule.attributes?.lotId) === row.lotId)) ?? pick(rules.filter((rule) => !rule.attributes?.lotId));
+  return rule ? num(rule.attributes.minutes) / 60 : 24;
+};
 const monthKey = (value: unknown) => value ? new Date(String(value)).toISOString().slice(0, 7) : "—";
 const dayKey = (value: unknown) => value ? new Date(String(value)).toISOString().slice(0, 10) : "—";
 
@@ -78,6 +99,9 @@ const S = {
   gateways: "/iot-gateways", installations: "/local-core/installations", alerts: "/system-logs/alerts", deviceLogs: "/system-logs/device-logs",
   logs: "/system-logs", lpr: "/vehicles/lpr-logs", vehicles: "/vehicles", dashboard: "/dashboard/super-admin", cards: "/cards/dashboard",
   anpr: "/cameras/anpr-events?pageSize=100", deployment: "/platform-admin/site-deployment/lots",
+  /** Every vehicle still inside, however long ago it entered (the plain list stops at the newest sessions). */
+  activeSessions: "/parking-sessions?status=active&limit=1000", recentSessions: "/parking-sessions?limit=500",
+  parkingRules: "/platform-admin/master-data/modules/parking-rule",
 };
 /** Site and Parking Model of a lot (Site & Parking Lot Deployment). */
 const deploymentOf = (data: Data, lotId: unknown) => arr(data.deployment).find((row) => row.id === Number(lotId));
@@ -87,7 +111,7 @@ const deploymentOf = (data: Data, lotId: unknown) => arr(data.deployment).find((
 const SESSION_COLS: Col[] = [text("Biển số", "plateNumber"), c("Loại xe", (row) => label(row.vehicleType), (row) => label(row.vehicleType)), lotCol,
   at("Giờ vào", "entryTime"), at("Giờ ra", "exitTime"), moneyCol("Phí", "fee"), c("Thanh toán", (row) => label(row.paymentMethod), (row) => label(row.paymentMethod)), status("Trạng thái", "status")];
 const sessions = (filter: (row: Row) => boolean, extra: Partial<DataViewSpec> = {}): DataViewSpec => ({
-  sources: { sessions: S.sessions, lots: S.lots }, rows: (data) => arr(data.sessions).filter(filter), columns: SESSION_COLS,
+  sources: { sessions: S.recentSessions, lots: S.lots }, rows: (data) => arr(data.sessions).filter(filter), columns: SESSION_COLS,
   stats: (rows) => [
     { label: "Lượt", value: rows.length },
     { label: "Đang trong bãi", value: rows.filter((row) => row.status === "active").length },
@@ -95,7 +119,7 @@ const sessions = (filter: (row: Row) => boolean, extra: Partial<DataViewSpec> = 
     { label: "Phí đã thu", value: money(sum(rows, (row) => num(row.fee))), tone: "good" },
   ],
   breakdowns: [{ title: "Theo bãi", key: lotName }, { title: "Theo loại xe", key: (row) => label(row.vehicleType) }],
-  note: "Lấy 100 phiên gửi xe gần nhất từ hệ thống.", ...extra,
+  note: "Lấy 500 phiên gửi xe gần nhất từ hệ thống.", ...extra,
 });
 
 const TX_COLS: Col[] = [at("Thời điểm", "createdAt"), text("Biển số", "plateNumber"), lotCol, c("Đối tác", partnerName, partnerName), moneyCol("Số tiền", "amount"),
@@ -203,10 +227,10 @@ const LOT_COLS: Col[] = [text("Bãi xe", "name"), c("Đối tác", (row, data) =
   text("Sức chứa", "capacity"), c("Đang gửi", (row, data) => activeCount(data, row.id)), c("Lấp đầy", (row, data) => row.capacity ? `${Math.round((activeCount(data, row.id) / row.capacity) * 100)}%` : "—"),
   text("Làn vào/ra", "entryLaneCount"), status("Trạng thái", "status"), at("Tạo lúc", "createdAt")];
 const lotsView = (extra: Partial<DataViewSpec> = {}): DataViewSpec => ({
-  sources: { lots: S.lots, partners: S.partners, sessions: S.sessions }, rows: (data) => arr(data.lots), columns: LOT_COLS,
+  sources: { lots: S.lots, partners: S.partners, sessions: S.activeSessions }, rows: (data) => arr(data.lots), columns: LOT_COLS,
   stats: (rows, data) => [{ label: "Bãi xe", value: rows.length }, { label: "Đang hoạt động", value: rows.filter((row) => row.status === "active").length, tone: "good" },
     { label: "Sức chứa", value: sum(rows, (row) => num(row.capacity)).toLocaleString("vi-VN") },
-    { label: "Xe đang gửi", value: arr(data.sessions).filter((session) => session.status === "active").length }],
+    { label: "Xe đang gửi", value: sum(rows, (row) => activeCount(data, row.id)) }],
   breakdowns: [{ title: "Theo đối tác", key: (row, data) => partnerOf(data, row.partnerId)?.companyName ?? "—" }, { title: "Theo tỉnh/thành", key: (row) => row.city ?? "—" }],
   links: [{ href: "/super-admin/parking-lots", label: "Tạo / sửa bãi ở Parking Lot Management" }], ...extra,
 });
@@ -404,11 +428,18 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
   },
   // 09 · Parking Operations
   "parking-sessions": sessions(() => true),
-  "active-parking": sessions((row) => row.status === "active"),
+  "active-parking": sessions((row) => row.status === "active", { sources: { sessions: S.activeSessions, lots: S.lots }, note: "Mọi xe đang trong bãi, kể cả xe vào từ nhiều ngày trước." }),
   "parking-history": sessions((row) => row.status === "completed"),
   "vehicle-entry-management": sessions(() => true, { breakdowns: [{ title: "Lượt vào theo giờ", key: (row) => row.entryTime ? `${new Date(row.entryTime).getHours()}h` : "—" }, { title: "Theo bãi", key: lotName }] }),
   "vehicle-exit-management": sessions((row) => row.status === "completed", { breakdowns: [{ title: "Lượt ra theo giờ", key: (row) => row.exitTime ? `${new Date(row.exitTime).getHours()}h` : "—" }, { title: "Theo phương thức", key: (row) => label(row.paymentMethod) }] }),
-  "overstay-management": sessions((row) => row.status === "active" && hoursSince(row.entryTime) > 24, { note: "Xe đang trong bãi quá 24 giờ, trong 100 phiên gần nhất. Ngưỡng theo quy tắc Overstay ở 5.7." }),
+  "overstay-management": {
+    ...sessions(() => true, { note: "Xe đang trong bãi lâu hơn ngưỡng quá giờ. Ngưỡng lấy theo quy tắc OVERSTAY (Số phút) của bãi ở Overstay Rules, không có thì theo quy tắc chung, chưa có quy tắc nào thì 24 giờ." }),
+    sources: { sessions: S.activeSessions, lots: S.lots, parkingRules: S.parkingRules },
+    rows: (data) => arr(data.sessions).filter((row) => row.status === "active" && hoursSince(row.entryTime) > overstayHours(data, row)),
+    columns: [...SESSION_COLS.slice(0, 4), c("Đã gửi", (row) => duration(hoursSince(row.entryTime)), (row) => Math.round(hoursSince(row.entryTime) * 60)),
+      c("Ngưỡng", (row, data) => duration(overstayHours(data, row)), (row, data) => Math.round(overstayHours(data, row) * 60)), status("Trạng thái", "status")],
+    links: [{ href: "/super-admin/module?page=overstay-rules", label: "Sửa ngưỡng ở Overstay Rules" }],
+  },
   "parking-capacity-monitoring": lotsView({ breakdowns: [{ title: "Xe đang gửi theo bãi", key: (row) => row.name, amount: (row) => num(row.__active) }],
     rows: (data) => arr(data.lots).map((lot) => ({ ...lot, __active: activeCount(data, lot.id) })) }),
   // 10 · ANPR & Device

@@ -17,9 +17,12 @@ import {
   useListSupportTickets, useListTransactions, useListLocalInstallations,
 } from "@workspace/api-client-react";
 import { useAuthStore } from "@/store/auth-store";
-import type { SupportTicketInput, SupportTicketPriority, SupportTicketStatus, SupportTicketUpdate } from "@workspace/api-client-react";
+import type { ListParkingSessionsParams, SupportTicketInput, SupportTicketPriority, SupportTicketStatus, SupportTicketUpdate } from "@workspace/api-client-react";
 import { TransactionAnprEvidence } from "@/components/transaction-anpr-evidence";
 import StaffOperationsCockpit from "@/pages/staff/operations-cockpit";
+
+/** Every vehicle still inside, however long ago it entered: the unfiltered list stops at the newest sessions. */
+const ACTIVE_SESSION_PARAMS = { status: "active", limit: 1000 } as ListParkingSessionsParams;
 
 type PortalRole = "super_admin" | "partner_admin" | "lot_admin" | "staff" | "technical_admin";
 type SessionRow = { id: number; lotId: number; lotName?: string; plateNumber: string; entryTime: string; status: string };
@@ -137,7 +140,7 @@ function SharedOperationsCenter() {
     document.getElementById(`operations-tab-${nextPanel}`)?.focus();
   };
 
-  const sessionsQ = useListParkingSessions(undefined, { query: { queryKey: getListParkingSessionsQueryKey(), enabled: canSeeSessions, refetchInterval: 300_000 } });
+  const sessionsQ = useListParkingSessions(ACTIVE_SESSION_PARAMS, { query: { queryKey: getListParkingSessionsQueryKey(ACTIVE_SESSION_PARAMS), enabled: canSeeSessions, refetchInterval: 300_000 } });
   const txQ = useListTransactions(undefined, { query: { queryKey: getListTransactionsQueryKey(), enabled: canSeePayments, refetchInterval: 300_000 } });
   const transactionSearchParams = useMemo(() => ({
     transactionId: transactionIdFilter && Number(transactionIdFilter) > 0 ? Number(transactionIdFilter) : undefined,
