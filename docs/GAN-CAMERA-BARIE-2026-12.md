@@ -33,6 +33,28 @@ Lưu ý:
 
 Barie được lưu là thiết bị loại `barrier` gắn với cổng của làn (làn ra vốn đã có barie “vận hành thủ công” thì được cập nhật, không tạo mới). Đây là thông tin cấu hình; lệnh mở barie vẫn theo quy trình xác nhận hiện có, phần mềm chưa gửi lệnh điều khiển tới phần cứng.
 
+## Cài đặt nhận diện biển số của bãi
+
+Ngay trên danh sách làn có ô **Cài đặt nhận diện biển số của bãi** (lưu theo từng bãi):
+
+| Cài đặt | Mặc định | Giới hạn | Tác dụng |
+|---|---|---|---|
+| Ngưỡng độ tin cậy ANPR | 80% | 0–100 | Biển số camera đọc thấp hơn mức này **không tự điền**. Màn Xe vào/Xe ra hiện ô vàng “Camera đọc được … độ tin cậy chỉ …%”, nhân viên nhìn xe rồi bấm “Đã kiểm tra, dùng biển này” hoặc tự gõ. Camera không gửi độ tin cậy thì coi là 90%. |
+| Giữ biển số tại làn | 90 giây | 15–900 | Biển số mới nhất của camera được giữ trên màn làn trong khoảng này. |
+| Báo camera mất kết nối sau | 10 phút | 1–1440 | Camera biển số không gửi biển số hay tín hiệu (heartbeat) lâu hơn mức này thì chuyển **Mất tín hiệu**: thẻ làn hiện đỏ, đầu trang hiện số camera mất kết nối, màn Xe vào/Xe ra hiện cảnh báo đỏ. Camera gửi lại là tự trở về trực tuyến. |
+
+Mẹo: bật gửi heartbeat trên camera (Hikvision gửi sẵn) để camera không bị báo mất kết nối vào giờ vắng xe.
+
+## Quẹt thẻ ở màn Xe vào / Xe ra
+
+Ô **Vé tháng và thẻ** có ở cả hai màn hình. Quẹt thẻ hoặc gõ số thẻ / RFID rồi nhấn Enter:
+
+1. Thẻ của vé tháng: hiện kết quả vé tháng như trước.
+2. Thẻ khác của module Thẻ (khách vãng lai, một lượt, cư dân, nhân viên, VIP…): bộ kiểm tra quyền thẻ trả lời **Thẻ hợp lệ** (xanh), **Cần nhân viên kiểm tra** (vàng) hoặc **Thẻ không được qua** (đỏ, kèm lý do như “Thẻ chưa được cấp/kích hoạt”, “Hết hạn”).
+3. Thẻ hợp lệ có gắn biển số: bấm “Dùng biển số … cho lượt này”. Thẻ không gắn biển số (thẻ khách): gõ biển số xe rồi bấm “Đúng xe”.
+4. Khi bấm “Đúng xe” (làn vào) hoặc “Xác nhận xe đã qua” (làn ra), lần quẹt thẻ được ghi vào **Lịch sử truy cập thẻ** và tính một lượt dùng.
+5. Thẻ khách có quyền “miễn phí gửi xe” được ghi ở làn vào thì lúc ra xe đó được tính phí 0 đồng, kể cả khi quyền không gắn biển số.
+
 ## API
 
 | Phương thức | Đường dẫn | Ghi chú |
@@ -41,7 +63,8 @@ Barie được lưu là thiết bị loại `barrier` gắn với cổng của l
 | PUT | `/api/lane-equipment/:gateId/camera` | `{ address, kind?: "anpr" \| "overview" }` |
 | DELETE | `/api/lane-equipment/:gateId/camera?kind=` | Gỡ camera, giữ lịch sử |
 | PUT | `/api/lane-equipment/:gateId/barrier` | `{ kind, openMethod, address? }` |
-| GET | `/api/lane-equipment/lane-plate?lotId=&laneKey=` | Biển số mới nhất (90 giây) của làn, cho màn hình làn |
+| GET | `/api/lane-equipment/lane-plate?lotId=&laneKey=` | Biển số mới nhất của làn (trong thời gian giữ biển số), `lowConfidence`, `minConfidence`, tín hiệu camera (`camera.online`, `lastSeenAt`) |
+| PUT | `/api/lane-equipment/settings?lotId=` | `{ anprMinConfidence?, lanePlateHoldSeconds?, cameraOfflineMinutes? }` |
 | POST | `/api/lane-equipment/plate/:cameraId/:key` | Camera gửi biển số, không cần đăng nhập; `key` là HMAC theo `SESSION_SECRET` |
 
 Quyền: gắn thiết bị cho Super Admin, Đối tác, Quản lý bãi, Kỹ thuật (theo phạm vi bãi); xem biển số tại làn cho nhân viên đúng làn được giao.

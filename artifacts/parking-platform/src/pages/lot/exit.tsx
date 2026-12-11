@@ -13,7 +13,7 @@ import { LocalCoreSyncStatus } from "./LocalCoreSyncStatus";
 import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 import { LaneWorkflowDemo } from "@/components/staff/LaneWorkflowDemo";
 import { LaneOperationPanel } from "@/components/lane-operation-panel";
-import { MonthlyPassResult, type MonthlyPassCheck } from "@/components/card-pass/MonthlyPassGateCard";
+import { MonthlyPassGateCard, MonthlyPassResult, verifyGateCard, type GateCard, type MonthlyPassCheck } from "@/components/card-pass/MonthlyPassGateCard";
 import { useAuthStore } from "@/store/auth-store";
 import { QRCodeSVG } from "qrcode.react";
 import { configuredLaneLabel, getAssignedLaneGates, type ConfiguredLaneGate } from "@/store/portal-access";
@@ -282,6 +282,8 @@ export default function LotExit() {
 
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const [gateCard, setGateCard] = useState<GateCard | null>(null);
+  const [gateResetKey, setGateResetKey] = useState(0);
   const doScanRef = useRef(doScan);
   doScanRef.current = doScan;
   // A plate sent by the lane camera starts the session lookup, unless a vehicle is already being handled.
@@ -346,6 +348,8 @@ export default function LotExit() {
   };
 
   const resetAll = () => {
+    setGateCard(null);
+    setGateResetKey((key) => key + 1);
     setPhase("idle");
     setPlate("");
     setManualInput("");
@@ -620,6 +624,14 @@ export default function LotExit() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Không cập nhật được trạng thái quyền ra.");
+      if (step === "vehicle-passed" && gateCard && lotId) {
+        // The card read at the exit lane is recorded with this exit, so it shows in the card access history.
+        const card = gateCard;
+        setGateCard(null);
+        void verifyGateCard(token, { lotId, laneKey: activeLaneKey, direction: "EXIT", credential: card.credential, plateNumber: plate, record: true, eventId: crypto.randomUUID() })
+          .then((recorded) => setPaymentNotice(recorded.decision === "GRANTED" ? `Đã ghi thẻ ${card.verdict.card?.cardCode ?? card.credential} cùng lượt ra.` : `Thẻ ${card.verdict.card?.cardCode ?? card.credential}: ${recorded.reasonLabel}.`))
+          .catch(() => setPaymentNotice("Xe đã ra nhưng chưa ghi được thẻ vào lịch sử truy cập thẻ."));
+      }
       const refreshed = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/api/parking-sessions/${cloudSessionId}/exit-authorization`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
       setExitAuthorization(refreshed.ok ? await refreshed.json() as ExitAuthorization : body as ExitAuthorization);
     } catch (error) {
@@ -656,6 +668,7 @@ export default function LotExit() {
     <div className="mb-4 flex flex-wrap gap-2" aria-label="Chọn làn ra">
       {laneGates.map((lane) => <Button key={lane.laneKey} variant={lane.laneKey === activeLaneKey ? "default" : "outline"} size="sm" onClick={() => {
         setActiveLaneKey(lane.laneKey);
+        setGateCard(null); setGateResetKey((key) => key + 1);
         setPhase("idle"); setPlate(""); setCloudSessionId(null); setPaymentOrder(null);
         setExitAuthorization(null); setExitGates([]); setSelectedGateId(null); setPaymentError(null); setActiveVehicles([]);
       }}>{configuredLaneLabel(lane)}</Button>)}
@@ -696,6 +709,17 @@ export default function LotExit() {
             setFee(0);
             setActiveVehicles([]);
           }}
+        />
+
+        <MonthlyPassGateCard
+          lotId={lotId}
+          plate={plate}
+          direction="exit"
+          laneKey={activeLaneKey}
+          autoCheckPlate={false}
+          resetKey={gateResetKey}
+          onCardChange={setGateCard}
+          onUsePlate={(cardPlate) => doScanRef.current(cardPlate)}
         />
 
         {/* Camera */}

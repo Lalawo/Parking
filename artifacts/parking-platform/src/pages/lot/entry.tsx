@@ -13,7 +13,7 @@ import { LocalCoreSyncStatus } from "./LocalCoreSyncStatus";
 import { StaffWorkflowNav } from "@/components/staff/StaffWorkflowNav";
 import { LaneWorkflowDemo } from "@/components/staff/LaneWorkflowDemo";
 import { LaneOperationPanel } from "@/components/lane-operation-panel";
-import { MonthlyPassGateCard } from "@/components/card-pass/MonthlyPassGateCard";
+import { MonthlyPassGateCard, verifyGateCard, type GateCard } from "@/components/card-pass/MonthlyPassGateCard";
 import { useAuthStore } from "@/store/auth-store";
 import { configuredLaneLabel, getAssignedLaneGates, type ConfiguredLaneGate } from "@/store/portal-access";
 
@@ -45,6 +45,9 @@ export default function LotEntry() {
   const [history, setHistory] = useState<EntryRecord[]>([]);
   const [operatingStatus, setOperatingStatus] = useState<PublicOperatingStatus | null>(null);
   const [operatingStatusFailed, setOperatingStatusFailed] = useState(false);
+  const [gateCard, setGateCard] = useState<GateCard | null>(null);
+  const [gateResetKey, setGateResetKey] = useState(0);
+  const [cardNotice, setCardNotice] = useState("");
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
@@ -127,15 +130,32 @@ export default function LotEntry() {
       setSyncEventId(eventId);
       setOperationError("");
       setPhase("confirmed");
-       setHistory(h => [{ id: gId++, plate, type: vtype, time: format(t, "HH:mm:ss"), source: entrySource, ticket: `L-${String(body.localSessionId).slice(0, 8)}`, syncState: body.syncState }, ...h].slice(0,20));
+      const card = gateCard;
+      const source = card ? `Thẻ ${card.verdict.card?.cardCode ?? card.credential}` : entrySource;
+      setHistory(h => [{ id: gId++, plate, type: vtype, time: format(t, "HH:mm:ss"), source, ticket: `L-${String(body.localSessionId).slice(0, 8)}`, syncState: body.syncState }, ...h].slice(0,20));
+      setCardNotice("");
+      if (card) {
+        // The card read at the lane is recorded with this visit: it counts one use and shows in the card access history.
+        try {
+          const recorded = await verifyGateCard(token, {
+            lotId, laneKey, direction: "ENTRY", credential: card.credential, plateNumber: plate, vehicleType: vtype, record: true, eventId: crypto.randomUUID(),
+          });
+          setCardNotice(recorded.decision === "GRANTED"
+            ? `Đã ghi thẻ ${card.verdict.card?.cardCode ?? card.credential} cùng lượt vào.`
+            : `Thẻ ${card.verdict.card?.cardCode ?? card.credential}: ${recorded.reasonLabel}. Xem lại ở Lịch sử truy cập thẻ.`);
+        } catch (cardError) {
+          setCardNotice(`Xe đã vào nhưng chưa ghi được thẻ: ${cardError instanceof Error ? cardError.message : "lỗi không rõ"}.`);
+        }
+        setGateCard(null);
+      }
     } catch (error) {
       setSyncState("sync_error");
       setOperationError(error instanceof Error ? error.message : "Không thể lưu tại Local Core.");
       setPhase("error");
     }
-  }, [user, token, lotId, plate, vtype, entrySource, laneGates]);
+  }, [user, token, lotId, plate, vtype, entrySource, laneGates, gateCard]);
 
-  const resetAll = () => { setPhase("idle"); setPlate(""); setScanPct(0); setManualInput(""); setManualOpen(false); };
+  const resetAll = () => { setPhase("idle"); setPlate(""); setScanPct(0); setManualInput(""); setManualOpen(false); setGateCard(null); setCardNotice(""); setGateResetKey((key) => key + 1); };
   const submitManual = () => {
     if (manualInput.trim().length < 7) return;
     setManualOpen(false);
@@ -191,6 +211,15 @@ export default function LotEntry() {
         <MonthlyPassGateCard
           lotId={lotId}
           plate={plate}
+          direction="entry"
+          laneKey={activeLaneKey}
+          vehicleType={vtype}
+          resetKey={gateResetKey}
+          onCardChange={(card) => {
+            setGateCard(card);
+            // A card that may pass and carries no plate still opens the form, so the operator can type the plate.
+            if (card && phaseRef.current === "idle") { setEntrySource("Thẻ"); setPhase("detected"); }
+          }}
           onUsePlate={(passPlate, passVehicleType) => {
             setOperationError("");
             setPlate(passPlate);
@@ -266,6 +295,7 @@ export default function LotEntry() {
                 <div className="text-4xl font-black font-mono tracking-widest text-white mb-2">{plate}</div>
                 <div className="text-emerald-400 font-bold text-lg mb-1">ĐÃ LƯU XE VÀO TẠI BÃI</div>
                 <div className="text-white/70 text-xs mb-1">{syncState === "cloud_confirmed" ? "Cloud đã xác nhận" : syncState === "sync_error" ? "Lỗi đồng bộ — dữ liệu vẫn lưu tại bãi" : "Đang chờ Cloud xác nhận"}</div>
+                {cardNotice && <div className="mb-1 text-xs text-sky-300" data-testid="entry-card-notice">{cardNotice}</div>}
                 <div className="text-white/60 text-sm font-mono">Phiếu: <span className="text-yellow-400 font-bold">{ticket}</span> · {activeLane ? configuredLaneLabel(activeLane) : "Làn chưa xác định"} · {entryTime ? format(entryTime,"HH:mm:ss") : ""}</div>
                 <Button onClick={resetAll} className="mt-5 bg-primary hover:bg-primary/90 font-bold"><RefreshCw className="w-4 h-4 mr-2" />Tiếp Theo</Button>
               </motion.div>

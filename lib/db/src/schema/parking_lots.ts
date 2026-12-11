@@ -31,6 +31,12 @@ export const parkingLotsTable = pgTable("parking_lots", {
   latitude: numeric("latitude", { precision: 10, scale: 7 }),
   longitude: numeric("longitude", { precision: 10, scale: 7 }),
   googleMapsUrl: text("google_maps_url"),
+  /** Lane settings: plates read below this confidence (%) are not filled in automatically. */
+  anprMinConfidence: integer("anpr_min_confidence").notNull().default(80),
+  /** How long (seconds) the last plate a lane camera sent stays on the entry/exit screen. */
+  lanePlateHoldSeconds: integer("lane_plate_hold_seconds").notNull().default(90),
+  /** A lane camera silent for longer than this (minutes) is shown as offline. */
+  cameraOfflineMinutes: integer("camera_offline_minutes").notNull().default(10),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("parking_lots_simulation_code_unique").on(table.simulationCode)

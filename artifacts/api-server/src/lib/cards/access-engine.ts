@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import {
   accessProfileRulesTable, cardAccessDecisionsTable, cardAccessEventsTable, cardAssignmentsTable, cardProductsTable, cardTypesTable,
   cardsTable, entitlementCardsTable, entitlementSchedulesTable, entitlementSitesTable, entitlementUsageTable, entitlementVehiclesTable,
@@ -556,6 +556,27 @@ export async function entitlementFeeCoverage(ex: Executor, lotId: number, plate:
   if (!plate || compactPlate(plate).length < 4) return null;
   const candidates = await loadCandidates(ex, await entitlementsForPlate(ex, plate), new Set());
   if (!candidates.length) return null;
+  const picked = pickCandidate(candidates, { lotId, direction: "EXIT", credentialType: "PLATE", credential: plate }, new Date());
+  if (!picked || picked.problem || !picked.candidate.ent.coversParkingFee) return null;
+  const view = entitlementView(picked.candidate);
+  return { entitlementId: view.id, entitlementCode: view.entitlementCode, entitlementType: view.entitlementType, typeLabel: view.typeLabel, ticketId: view.ticketId, holderName: picked.candidate.ent.holderName };
+}
+
+/**
+ * Exit pricing for a card without a plate (visitor, single use…): the card was read at entry for this plate during
+ * the session, so its entitlement still covers the fee when it is valid at exit.
+ */
+export async function entitlementFeeCoverageByEntry(ex: Executor, lotId: number, plate: string | null | undefined, since: Date) {
+  if (!plate || compactPlate(plate).length < 4) return null;
+  const compact = compactPlate(plate);
+  const usage = await ex.select({ entitlementId: entitlementUsageTable.entitlementId }).from(entitlementUsageTable).where(and(
+    eq(entitlementUsageTable.lotId, lotId), eq(entitlementUsageTable.direction, "ENTRY"), gte(entitlementUsageTable.usedAt, since),
+    sql`regexp_replace(upper(coalesce(${entitlementUsageTable.plateNumber}, '')), '[^0-9A-Z]', '', 'g') = ${compact}`,
+  )).orderBy(desc(entitlementUsageTable.usedAt)).limit(5);
+  if (!usage.length) return null;
+  const entitlements = await ex.select().from(parkingEntitlementsTable)
+    .where(inArray(parkingEntitlementsTable.id, [...new Set(usage.map((row) => row.entitlementId))]));
+  const candidates = await loadCandidates(ex, entitlements, new Set(entitlements.map((ent) => ent.id)));
   const picked = pickCandidate(candidates, { lotId, direction: "EXIT", credentialType: "PLATE", credential: plate }, new Date());
   if (!picked || picked.problem || !picked.candidate.ent.coversParkingFee) return null;
   const view = entitlementView(picked.candidate);

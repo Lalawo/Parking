@@ -168,3 +168,63 @@ export function extractPlateEvent(body: unknown): { plateNumber: string; confide
   }
   return null;
 }
+
+/** Per-lot lane settings: ANPR confidence threshold, how long a plate stays on the lane screen, when a silent camera counts as offline. */
+export const LANE_SETTING_LIMITS = {
+  anprMinConfidence: { min: 0, max: 100, fallback: 80 },
+  lanePlateHoldSeconds: { min: 15, max: 900, fallback: 90 },
+  cameraOfflineMinutes: { min: 1, max: 1440, fallback: 10 },
+} as const;
+export type LaneSettings = { anprMinConfidence: number; lanePlateHoldSeconds: number; cameraOfflineMinutes: number };
+type LaneSettingKey = keyof typeof LANE_SETTING_LIMITS;
+
+function settingValue(key: LaneSettingKey, value: unknown): number {
+  const limits = LANE_SETTING_LIMITS[key];
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  if (!Number.isFinite(number)) return limits.fallback;
+  return Math.min(limits.max, Math.max(limits.min, Math.round(number)));
+}
+
+/** Settings of a lot row, with defaults for anything missing or out of range. */
+export function laneSettingsOf(row: Partial<Record<LaneSettingKey, unknown>> | null | undefined): LaneSettings {
+  return {
+    anprMinConfidence: settingValue("anprMinConfidence", row?.anprMinConfidence),
+    lanePlateHoldSeconds: settingValue("lanePlateHoldSeconds", row?.lanePlateHoldSeconds),
+    cameraOfflineMinutes: settingValue("cameraOfflineMinutes", row?.cameraOfflineMinutes),
+  };
+}
+
+/** Validates a settings update: only known keys, whole numbers inside the limits. Returns an error message or the values. */
+export function parseLaneSettingsUpdate(body: unknown): { error: string } | { values: Partial<LaneSettings> } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Dữ liệu cài đặt không hợp lệ." };
+  const labels: Record<LaneSettingKey, string> = {
+    anprMinConfidence: "Ngưỡng độ tin cậy ANPR (%)",
+    lanePlateHoldSeconds: "Thời gian giữ biển số tại làn (giây)",
+    cameraOfflineMinutes: "Báo camera mất kết nối sau (phút)",
+  };
+  const values: Partial<LaneSettings> = {};
+  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    if (!(key in LANE_SETTING_LIMITS)) return { error: `Không có cài đặt "${key}".` };
+    const limits = LANE_SETTING_LIMITS[key as LaneSettingKey];
+    const number = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+    if (!Number.isInteger(number) || number < limits.min || number > limits.max) {
+      return { error: `${labels[key as LaneSettingKey]} phải là số nguyên từ ${limits.min} đến ${limits.max}.` };
+    }
+    values[key as LaneSettingKey] = number;
+  }
+  if (!Object.keys(values).length) return { error: "Chưa có cài đặt nào để lưu." };
+  return { values };
+}
+
+/**
+ * Whether a camera is still sending: a camera that has not pushed a plate or heartbeat (nor answered a check)
+ * for longer than the lot's limit counts as offline. Cameras under maintenance or detached are left as they are.
+ */
+export function cameraSignal(camera: { status: string; lastOnline: Date | null }, offlineMinutes: number, now = new Date()) {
+  const lastSeenAt = camera.lastOnline;
+  const silentMinutes = lastSeenAt ? Math.max(0, Math.floor((now.getTime() - lastSeenAt.getTime()) / 60_000)) : null;
+  if (camera.status === "maintenance") return { status: "maintenance" as const, online: false, lastSeenAt, silentMinutes };
+  const stale = silentMinutes === null || now.getTime() - lastSeenAt!.getTime() > offlineMinutes * 60_000;
+  const status = stale ? "offline" as const : camera.status === "error" ? "error" as const : "online" as const;
+  return { status, online: status === "online", lastSeenAt, silentMinutes };
+}

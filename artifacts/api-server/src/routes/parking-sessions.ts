@@ -18,7 +18,7 @@ import { createDriverPaymentToken, hashDriverPaymentToken } from "../lib/driver-
 import type { CashConfirmationDenialReasonCode } from "../lib/cash-confirmation-denial-reasons";
 import { calculateDiscount, calculateParkingFee, selectTransientRule, createPricingSnapshot, hasPromotionCapacity, isPromotionApplicable } from "../lib/pricing-calculator";
 import { checkMonthlyPass } from "../lib/monthly-pass-access";
-import { entitlementFeeCoverage } from "../lib/cards/access-engine";
+import { entitlementFeeCoverage, entitlementFeeCoverageByEntry } from "../lib/cards/access-engine";
 
 const router = Router();
 
@@ -319,6 +319,11 @@ router.get("/:id/payment-status", async (req, res): Promise<void> => {
   }
 });
 
+/** A card read at the entry lane a little before the session was saved still belongs to that visit. */
+function cardEntryWindowStart(entryTime: Date) {
+  return new Date(entryTime.getTime() - 10 * 60_000);
+}
+
 router.post("/:id/quote", async (req, res): Promise<void> => {
   const sessionId = Number(req.params.id);
   const body = z.object({ promotionCode: z.string().trim().max(32).optional() }).safeParse(req.body);
@@ -337,7 +342,8 @@ router.post("/:id/quote", async (req, res): Promise<void> => {
   const duration = session.duration ?? Math.max(0, Math.floor((now.getTime() - session.entryTime.getTime()) / 60000));
   const monthlyPass = await checkMonthlyPass(db, session.lotId, { plate: session.plateNumber });
   // A valid parking entitlement that covers the fee (resident, employee, VIP, contract…) parks free like a monthly pass (TQ-65).
-  const entitlement = monthlyPass.allowed ? null : await entitlementFeeCoverage(db, session.lotId, session.plateNumber);
+  const entitlement = monthlyPass.allowed ? null : await entitlementFeeCoverage(db, session.lotId, session.plateNumber)
+    ?? await entitlementFeeCoverageByEntry(db, session.lotId, session.plateNumber, cardEntryWindowStart(session.entryTime));
   if ((monthlyPass.allowed || entitlement) && session.fee === null) {
     res.setHeader("Cache-Control", "no-store");
     res.json({ sessionId, ...createPricingSnapshot({ baseAmount: 0, discountAmount: 0 }), currency: "VND", monthlyPass: monthlyPass.found ? monthlyPass : null, entitlement });
@@ -449,7 +455,10 @@ router.post("/:id/exit", async (req, res): Promise<void> => {
       let pricingSnapshot: ReturnType<typeof createPricingSnapshot> & { monthlyPassId?: number; monthlyPassNumber?: string; entitlementId?: number; entitlementCode?: string; entitlementType?: string };
       let fee: number;
       const monthlyPass = session.fee === null ? await checkMonthlyPass(tx, session.lotId, { plate: session.plateNumber }) : null;
-      const entitlement = session.fee === null && !monthlyPass?.allowed ? await entitlementFeeCoverage(tx, session.lotId, session.plateNumber) : null;
+      const entitlement = session.fee === null && !monthlyPass?.allowed
+        ? await entitlementFeeCoverage(tx, session.lotId, session.plateNumber)
+          ?? await entitlementFeeCoverageByEntry(tx, session.lotId, session.plateNumber, cardEntryWindowStart(session.entryTime))
+        : null;
       if (monthlyPass?.allowed && monthlyPass.pass) {
         pricingSnapshot = {
           ...createPricingSnapshot({ baseAmount: 0, discountAmount: 0 }),
