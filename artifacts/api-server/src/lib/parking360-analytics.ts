@@ -74,11 +74,18 @@ export type TransactionIn = {
 };
 
 export const GATE_TYPE_LABELS: Record<string, string> = { entry: "Làn vào", exit: "Làn ra", both: "Làn hai chiều" };
+/** Site types of a lot (Cấu hình bãi), used when the lot has no Parking Model with a Parking Lot Type yet. */
 export const SITE_TYPE_LABELS: Record<string, string> = {
-  residential: "Chung cư", shopping_mall: "Trung tâm thương mại", university: "Trường đại học", factory: "Nhà máy",
-  hospital: "Bệnh viện", airport: "Sân bay", bus_terminal: "Bến xe", hotel: "Khách sạn", urban_parking: "Bãi xe đô thị",
-  independent_parking_lot: "Bãi xe độc lập", other: "Khác",
+  residential: "Khu dân cư / Chung cư", shopping_mall: "Trung tâm thương mại", university: "Trường học", factory: "Nhà máy / Khu công nghiệp",
+  hospital: "Bệnh viện", airport: "Sân bay", bus_terminal: "Bến xe", hotel: "Khách sạn", urban_parking: "Bãi đô thị",
+  independent_parking_lot: "Bãi giữ xe độc lập", other: "Khác",
 };
+
+/** "Bãi xe bệnh viện" → "Bệnh viện": the short Vietnamese name of a Parking Lot Type for reports. */
+export function shortLotTypeName(nameVi: string) {
+  const short = nameVi.replace(/^Bãi (đỗ |giữ )?xe\s+/i, "").trim();
+  return short ? short.charAt(0).toUpperCase() + short.slice(1) : nameVi;
+}
 
 export type PassIn = {
   id: number;

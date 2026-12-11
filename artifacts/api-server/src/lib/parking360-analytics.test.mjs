@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildParking360, durationBand, monthsBetween, passState, timeBand, vnParts } from "./parking360-analytics.ts";
+import { buildParking360, durationBand, shortLotTypeName, monthsBetween, passState, timeBand, vnParts } from "./parking360-analytics.ts";
 
 const lots = [
   { id: 1, name: "Bãi A", siteCode: "LOT-000001", city: "Hà Nội", siteType: "mall", status: "active", partnerId: 10, partnerName: "Đối tác X", capacity: 100, carCapacity: 40, motorbikeCapacity: 60 },
@@ -134,4 +134,11 @@ test("lanes, lot/lane types and raw transactions carry the site dimensions", () 
   assert.equal(model.transactions[0].fact.sessionId, 1);
   assert.equal(model.transactions[0].parkingModel, "RES-01");
   assert.deepEqual(model.lanes.map((lane) => [lane.name, lane.entries, lane.exits]), [["Làn ra 1", 0, 1], ["Làn vào 1", 1, 0]]);
+});
+
+test("Parking Lot Types are reported by their short Vietnamese name", () => {
+  assert.equal(shortLotTypeName("Bãi xe bệnh viện"), "Bệnh viện");
+  assert.equal(shortLotTypeName("Bãi xe khu dân cư"), "Khu dân cư");
+  assert.equal(shortLotTypeName("Bãi đỗ xe trên đường"), "Trên đường");
+  assert.equal(shortLotTypeName("Bãi xe trường học"), "Trường học");
 });

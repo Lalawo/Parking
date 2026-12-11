@@ -98,7 +98,7 @@ type Dim = "partnerId" | "city" | "lotType" | "laneMode" | "lotId" | "zone" | "v
 type Measure = "entries" | "exits" | "active" | "paid" | "fee" | "avgMinutes";
 const DIMS: Array<{ key: Dim; label: string }> = [
   { key: "partnerId", label: "Đối tác" }, { key: "city", label: "Tỉnh/TP" }, { key: "lotType", label: "Loại bãi (Parking lot type)" },
-  { key: "laneMode", label: "Loại lane (Lane type)" }, { key: "lotId", label: "Site / Bãi xe" },
+  { key: "laneMode", label: "Loại lane (Lane type)" }, { key: "lotId", label: "Trạm (Bãi xe)" },
   { key: "zone", label: "Phân khu" }, { key: "vehicleType", label: "Loại xe" }, { key: "segment", label: "Nhóm khách" },
   { key: "paymentMethod", label: "Thanh toán" }, { key: "month", label: "Tháng" },
 ];
@@ -262,7 +262,7 @@ export default function Parking360Export() {
       <div>
         <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-[#1f6f63]"><Database className="h-4 w-4"/>ParkOS · Dữ liệu 360° · BI</p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Báo cáo dữ liệu 360°</h1>
-        <p className="mt-1 max-w-3xl text-sm text-[#5f6b66]">Phân tích đa chiều: đối tác → site/bãi xe → phân khu → khách hàng/xe → lượt ra vào, vé tháng. Excel xuất kèm dữ liệu gốc (raw) của mọi lượt ra/vào, giao dịch và danh mục site – làn, đủ trường đối tác, site, loại bãi, lane type, parking model, trạm/làn.</p>
+        <p className="mt-1 max-w-3xl text-sm text-[#5f6b66]">Phân tích đa chiều: đối tác → site/bãi xe → phân khu → khách hàng/xe → lượt ra vào, vé tháng. Excel xuất kèm dữ liệu gốc (raw) của mọi lượt ra/vào, giao dịch và danh mục site – làn, đủ trường đối tác, site, loại bãi, lane type, parking model, làn vào/ra. Trạm là bãi xe.</p>
       </div>
       {(isSuper || myAccess.canDownload) ? <div className="flex flex-wrap gap-2">
         <Button onClick={() => void download("bi")} disabled={!!busy || loading} className="gap-2" data-testid="button-export-bi">
@@ -280,7 +280,7 @@ export default function Parking360Export() {
         <select value={partnerId} onChange={(event) => { setPartnerId(event.target.value); setLotId(""); }} className={select}>
           <option value="">Tất cả đối tác</option>{data!.options.partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.name}</option>)}
         </select></label>}
-      <label className="w-56 text-xs font-medium text-[#55605b]">Site / Bãi xe
+      <label className="w-56 text-xs font-medium text-[#55605b]">Trạm (Bãi xe)
         <select value={lotId} onChange={(event) => setLotId(event.target.value)} className={select}>
           <option value="">Tất cả bãi được phép</option>{lotOptions.map((lot) => <option key={lot.id} value={lot.id}>{lot.siteCode ? `${lot.siteCode} · ` : ""}{lot.name}</option>)}
         </select></label>
@@ -447,7 +447,7 @@ function Pivot({ data }: { data: Analytics }) {
         <select value={measure} onChange={(event) => setMeasure(event.target.value as Measure)} className={select}>
           {MEASURES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
         </select></label>
-      <p className="text-xs text-[#75827d] sm:ml-auto sm:max-w-xs">Bấm vào một dòng để đi sâu: Đối tác → Bãi xe → Phân khu → Loại xe → Nhóm khách.</p>
+      <p className="text-xs text-[#75827d] sm:ml-auto sm:max-w-xs">Bấm vào một dòng để đi sâu: Đối tác → Trạm (bãi xe) → Phân khu → Loại xe → Nhóm khách.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <button type="button" onClick={() => { setFilters([]); setRowDim("partnerId"); }} className="font-medium text-[#1d5f52] hover:underline">Toàn bộ</button>
@@ -500,7 +500,7 @@ function Sites({ data }: { data: Analytics }) {
     return [...map.entries()];
   }, [data.lots]);
   const sum = (lots: LotRow[], key: keyof LotRow) => lots.reduce((total, lot) => total + Number(lot[key] ?? 0), 0);
-  const heads = ["Site / Bãi xe", "Tỉnh/TP", "Loại bãi", "Lane type", "Parking model", "Sức chứa", "Lượt vào", "Lượt ra", "Đang gửi", "Xe khác nhau", "% vé tháng", "Đã thu lượt", "Giá trị vé tháng", "TB phút", "Vòng quay", "Vé tháng hiệu lực", "Sắp hết hạn"];
+  const heads = ["Trạm (Bãi xe)", "Tỉnh/TP", "Loại bãi", "Lane type", "Parking model", "Sức chứa", "Lượt vào", "Lượt ra", "Đang gửi", "Xe khác nhau", "% vé tháng", "Đã thu lượt", "Giá trị vé tháng", "TB phút", "Vòng quay", "Vé tháng hiệu lực", "Sắp hết hạn"];
   return <article className={`${panel} overflow-x-auto`}>
     <table className="w-full text-sm">
       <thead className="bg-[#f5f7f5]"><tr>{heads.map((head) => <th key={head} className={th}>{head}</th>)}</tr></thead>

@@ -5,7 +5,8 @@ import { camerasTable, cashierShiftsTable, exitAuthorizationsTable, parkingGates
 import { db, parking360PortalAccessTable, parking360ExportLogsTable, partnersTable, parkingLotsTable, vehiclesTable, ticketsTable, pricingRulesTable, parkingSessionsTable, transactionsTable, devicesTable, lprLogsTable, systemLogsTable, apiAuditLogsTable, customersTable, paymentReconciliationsTable, capacitySnapshotsTable, vehicleCardSensitiveAccessTable, usersTable } from "@workspace/db";
 import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
-import { buildParking360, type GateDim, type LotDim, type TransactionIn } from "../lib/parking360-analytics";
+import { PARKING_LOT_TYPES } from "../lib/platform-master-catalog";
+import { buildParking360, shortLotTypeName, type GateDim, type LotDim, type TransactionIn } from "../lib/parking360-analytics";
 import { buildParking360Workbook } from "../lib/parking360-workbook";
 
 const router = Router();
@@ -335,8 +336,11 @@ async function loadParking360(req: Request, scope: Extract<BiScope, { ok: true }
     const attributes = (row.snapshot?.attributes ?? {}) as Record<string, unknown>;
     return [Number(attributes.laneModeId), Number(attributes.parkingLotTypeId)];
   }).filter((id) => Number.isSafeInteger(id) && id > 0))];
-  const refNames = new Map(refIds.length ? (await db.select({ id: platformMasterRecordsTable.id, name: platformMasterRecordsTable.name })
-    .from(platformMasterRecordsTable).where(inArray(platformMasterRecordsTable.id, refIds))).map((row) => [row.id, row.name]) : []);
+  // Parking Lot Types are reported by their Vietnamese name: "Khu dân cư", "Bệnh viện", "Trường học"…
+  const lotTypeVi = new Map(PARKING_LOT_TYPES.map(([code, , nameVi]) => [code, shortLotTypeName(nameVi)]));
+  const refNames = new Map(refIds.length ? (await db.select({ id: platformMasterRecordsTable.id, code: platformMasterRecordsTable.code, name: platformMasterRecordsTable.name, moduleKey: platformMasterRecordsTable.moduleKey })
+    .from(platformMasterRecordsTable).where(inArray(platformMasterRecordsTable.id, refIds)))
+    .map((row) => [row.id, row.moduleKey === "parking-lot-type" ? lotTypeVi.get(row.code) ?? row.name : row.name]) : []);
   const modelByLot = new Map(lotModels.map((row) => {
     const attributes = (row.snapshot?.attributes ?? {}) as Record<string, unknown>;
     return [row.lotId, {

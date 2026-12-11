@@ -269,7 +269,7 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
   const passes = workbook.addWorksheet("06 Vé tháng", { properties: { tabColor: { argb: "FF9C3D54" } } });
   titleBlock(passes, "VÉ THÁNG (GỬI XE HÀNG THÁNG)", `${subtitle} · Trạng thái tính tại ngày xuất`, 18);
   table(passes, [
-    { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 28 },
+    { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Mã trạm (site)", key: "siteCode", width: 12 }, { header: "Trạm (Bãi xe)", key: "lotName", width: 28 },
     { header: "Số vé", key: "ticketNumber", width: 14 }, { header: "Biển số", key: "plateNumber", width: 13 }, { header: "Loại xe", key: "vehicleType", width: 10 },
     { header: "Mã khách hàng", key: "customerId", width: 12 },
     ...(meta.includeOwner ? [{ header: "Chủ xe", key: "ownerName", width: 22 }, { header: "Điện thoại", key: "ownerPhone", width: 14 }] : []),
@@ -293,12 +293,12 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
     { header: "Ngày thường/Cuối tuần", key: "dayType", width: 12 }, { header: "Giờ vào", key: "hour", width: 7 }, { header: "Khung giờ", key: "timeBand", width: 16 },
     // Partner & site
     { header: "Mã đối tác", key: "partnerCode", width: 11 }, { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Tỉnh/TP", key: "city", width: 14 },
-    { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 26 }, { header: "Địa chỉ bãi", key: "lotAddress", width: 30 },
+    { header: "Mã trạm (site)", key: "siteCode", width: 12 }, { header: "Trạm (Bãi xe)", key: "lotName", width: 26 }, { header: "Địa chỉ bãi", key: "lotAddress", width: 30 },
     { header: "Parking lot type (Loại bãi)", key: "lotTypeName", width: 18 }, { header: "Lane type (Loại lane)", key: "laneModeName", width: 16 },
     { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Chế độ triển khai", key: "deploymentMode", width: 13 },
     { header: "Sức chứa bãi", key: "lotCapacity", numFmt: COUNT, width: 9 }, { header: "Phân khu", key: "zone", width: 12 },
-    { header: "Trạm/Làn vào", key: "entryLane", width: 14 }, { header: "Loại làn vào", key: "entryLaneType", width: 12 },
-    { header: "Trạm/Làn ra", key: "exitLane", width: 14 }, { header: "Loại làn ra", key: "exitLaneType", width: 12 },
+    { header: "Làn vào", key: "entryLane", width: 14 }, { header: "Loại làn vào", key: "entryLaneType", width: 12 },
+    { header: "Làn ra", key: "exitLane", width: 14 }, { header: "Loại làn ra", key: "exitLaneType", width: 12 },
     { header: "Nhân viên vận hành", key: "operatorName", width: 16 },
     // Vehicle & customer
     { header: "Loại xe", key: "vehicleType", width: 9 }, { header: "Biển số", key: "plateNumber", width: 13 }, { header: "Hãng xe", key: "brand", width: 11 },
@@ -337,11 +337,11 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
     { header: "Tháng", key: "monthText", width: 9 }, { header: "Ngày", key: "dayValue", numFmt: DATE, width: 11 }, { header: "Giờ", key: "hour", width: 6 },
     { header: "Thời điểm giao dịch", key: "createdAtVn", numFmt: DATE_TIME, width: 16 },
     { header: "Mã đối tác", key: "partnerCode", width: 11 }, { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Tỉnh/TP", key: "city", width: 14 },
-    { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 26 },
+    { header: "Mã trạm (site)", key: "siteCode", width: 12 }, { header: "Trạm (Bãi xe)", key: "lotName", width: 26 },
     { header: "Parking lot type (Loại bãi)", key: "lotTypeName", width: 18 }, { header: "Lane type (Loại lane)", key: "laneModeName", width: 16 },
     { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Phân khu", key: "zone", width: 12 },
-    { header: "Trạm/Làn vào", key: "entryLane", width: 14 }, { header: "Loại làn vào", key: "entryLaneType", width: 12 },
-    { header: "Trạm/Làn ra", key: "exitLane", width: 14 }, { header: "Loại làn ra", key: "exitLaneType", width: 12 },
+    { header: "Làn vào", key: "entryLane", width: 14 }, { header: "Loại làn vào", key: "entryLaneType", width: 12 },
+    { header: "Làn ra", key: "exitLane", width: 14 }, { header: "Loại làn ra", key: "exitLaneType", width: 12 },
     { header: "Mã lượt gửi", key: "sessionId", width: 9 }, { header: "Biển số", key: "plateNumber", width: 13 }, { header: "Loại xe", key: "vehicleType", width: 9 },
     { header: "Nhóm khách", key: "segment", width: 10 }, { header: "Thời điểm vào", key: "entryTime", numFmt: DATE_TIME, width: 16 },
     { header: "Thời điểm ra", key: "exitTime", numFmt: DATE_TIME, width: 16 }, { header: "Thời gian (phút)", key: "durationMinutes", numFmt: COUNT, width: 10 },
@@ -369,9 +369,9 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
   const laneSheet = workbook.addWorksheet("09 Site & Làn", { properties: { tabColor: { argb: "FF2F7D6D" } } });
   const laneColumns: Column[] = [
     { header: "Mã đối tác", key: "partnerCode", width: 11 }, { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Tỉnh/TP", key: "city", width: 14 },
-    { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 26 },
+    { header: "Mã trạm (site)", key: "siteCode", width: 12 }, { header: "Trạm (Bãi xe)", key: "lotName", width: 26 },
     { header: "Parking lot type (Loại bãi)", key: "lotTypeName", width: 18 }, { header: "Lane type (Loại lane)", key: "laneModeName", width: 16 },
-    { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Mã làn", key: "id", width: 8 }, { header: "Trạm/Làn", key: "name", width: 16 },
+    { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Mã làn", key: "id", width: 8 }, { header: "Làn", key: "name", width: 16 },
     { header: "Lane key", key: "laneKey", width: 12 }, { header: "Loại làn", key: "gateTypeLabel", width: 13 }, { header: "Trạng thái làn", key: "status", width: 11 },
     { header: "Lượt vào qua làn", key: "entries", numFmt: COUNT, width: 11 }, { header: "Lượt ra qua làn", key: "exits", numFmt: COUNT, width: 11 },
   ];
@@ -403,8 +403,9 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
   table(dictionary, [{ header: "Mục", key: "item", width: 30 }, { header: "Giải thích", key: "note", width: 110 }], [
     { item: "Chiều phân tích", note: "Thời gian: Năm · Quý · Tháng · Ngày · Thứ · Ngày thường/Cuối tuần · Giờ · Khung giờ. Địa điểm: Đối tác · Tỉnh/TP · Site/Bãi xe · Loại site · Mô hình vận hành · Phân khu. Xe & khách: Loại xe · Biển số · Hãng/Dòng/Màu xe · Mã khách hàng · Nhóm khách · Đối tượng vé tháng · Căn hộ/Phòng ban. Ra vào: Giờ ra · Qua đêm · Nhóm thời gian gửi · Hình thức thanh toán · Trạng thái." },
     { item: "Chỉ số", note: "Số lượt · Thời gian (phút/giờ) · Phí · Đã thu · Còn phải thu · Phí vé tháng · Sức chứa bãi. Cộng 'Số lượt' để đếm lượt, cộng 'Đã thu' để ra doanh thu." },
-    { item: "Parking lot type · Lane type · Parking model", note: "Lấy từ Parking Model đã áp dụng cho bãi ở bước triển khai site. Bãi chưa áp model: Loại bãi lấy theo loại site, Lane type ghi theo số làn (vd. 1 IN + 1 OUT), Parking model ghi chế độ MODE_x." },
-    { item: "Trạm/Làn vào – ra", note: "Làn xe đi qua, lấy theo thứ tự: cổng ghi trên vé, cổng của lệnh cho xe ra, cổng của camera làn đọc biển số. Để trống khi hệ thống không ghi nhận làn. Danh mục đầy đủ ở sheet '09 Site & Làn'." },
+    { item: "Parking lot type · Lane type · Parking model", note: "Lấy từ Parking Model đã áp dụng cho bãi ở bước triển khai site. Loại bãi ghi theo tên tiếng Việt: Khu dân cư, Chung cư, Bệnh viện, Trường học, Trung tâm thương mại… Bãi chưa áp model: Loại bãi lấy theo loại site, Lane type ghi theo số làn (vd. 1 IN + 1 OUT), Parking model ghi chế độ MODE_x." },
+    { item: "Trạm", note: "Trạm là parking lot / bãi xe (cột 'Trạm (Bãi xe)' và 'Mã trạm (site)')." },
+    { item: "Làn vào – ra", note: "Làn (cổng) xe đi qua trong trạm, lấy theo thứ tự: cổng ghi trên vé, cổng của lệnh cho xe ra, cổng của camera làn đọc biển số. Để trống khi hệ thống không ghi nhận làn. Danh mục đầy đủ ở sheet '09 Site & Làn'." },
     { item: "Giao dịch (dữ liệu gốc)", note: "Mỗi bản ghi thanh toán một dòng, kể cả thất bại, đang chờ và đã hoàn tiền. 'Doanh thu ghi nhận' chỉ tính giao dịch thành công. Bảng Excel tên 'GiaoDich'." },
     { item: "Khung giờ", note: "Đêm 0–6h · Sáng sớm 6–9h · Sáng 9–12h · Trưa 12–14h · Chiều 14–17h · Tối 17–20h · Khuya 20–24h (theo giờ vào)." },
     { item: "Còn phải thu", note: "Phí lượt gửi trừ số đã thu, chỉ với khách vãng lai. Lượt vé tháng không phát sinh phí lượt." },
