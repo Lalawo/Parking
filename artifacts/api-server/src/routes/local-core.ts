@@ -1429,8 +1429,8 @@ router.get("/installations", async (req, res): Promise<void> => {
     return;
   }
   await detectStaleHeartbeatAlerts();
-  const installations = (await loadInstallations({}))
-    .filter((installation) => req.auth!.assignedInstallationIds.includes(installation.id));
+  // Scope by role below; only Technical Admin is limited to the installations assigned to the account.
+  const installations = await loadInstallations({});
   const scopedInstallations = installations.filter((installation) => {
     if (req.auth?.role === "super_admin") return true;
     if (req.auth?.role === "partner_admin") return installation.partnerId === req.auth.partnerId;
