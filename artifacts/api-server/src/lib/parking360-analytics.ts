@@ -21,6 +21,15 @@ export type LotDim = {
   partnerCode?: string | null;
   address?: string | null;
   parkingMode?: string | null;
+  deploymentMode?: string | null;
+  paymentMode?: string | null;
+  /** Parking Lot Type from the applied Parking Model (falls back to the site type label). */
+  lotTypeName?: string | null;
+  /** Lane Type of the lot from the applied Parking Model (e.g. "1 IN + 1 OUT"). */
+  laneModeName?: string | null;
+  modelCode?: string | null;
+  entryLaneCount?: number;
+  exitLaneCount?: number;
   capacity: number;
   carCapacity: number;
   motorbikeCapacity: number;
@@ -38,9 +47,38 @@ export type SessionIn = {
   fee: string | number | null;
   paymentMethod: string | null;
   status: string;
+  operatorId?: number | null;
+  entryGateId?: number | null;
+  exitGateId?: number | null;
 };
 
 export type PaymentIn = { sessionId: number; amount: string | number; status: string };
+
+/** One lane (gate) of a lot: the "trạm" a vehicle passes. */
+export type GateDim = { id: number; lotId: number; name: string; laneKey: string | null; gateType: string; status: string };
+
+export type TransactionIn = {
+  id: number;
+  sessionId: number;
+  lotId: number;
+  amount: string | number;
+  paymentMethod: string;
+  status: string;
+  createdAt: Date;
+  refundedAt: Date | null;
+  failureReason: string | null;
+  providerPaymentId?: string | null;
+  paymentOrderId: number | null;
+  operatorShiftId: number | null;
+  cashierName: string | null;
+};
+
+export const GATE_TYPE_LABELS: Record<string, string> = { entry: "Làn vào", exit: "Làn ra", both: "Làn hai chiều" };
+export const SITE_TYPE_LABELS: Record<string, string> = {
+  residential: "Chung cư", shopping_mall: "Trung tâm thương mại", university: "Trường đại học", factory: "Nhà máy",
+  hospital: "Bệnh viện", airport: "Sân bay", bus_terminal: "Bến xe", hotel: "Khách sạn", urban_parking: "Bãi xe đô thị",
+  independent_parking_lot: "Bãi xe độc lập", other: "Khác",
+};
 
 export type PassIn = {
   id: number;
@@ -89,7 +127,16 @@ export type Fact = {
   siteType: string;
   parkingMode: string | null;
   lotCapacity: number;
+  lotTypeName: string;
+  laneModeName: string;
+  parkingModel: string | null;
+  deploymentMode: string | null;
   zone: string;
+  entryLane: string | null;
+  entryLaneType: string | null;
+  exitLane: string | null;
+  exitLaneType: string | null;
+  operatorName: string | null;
   vehicleType: string;
   plateNumber: string;
   plateKey: string;
@@ -117,13 +164,15 @@ export type Fact = {
 };
 
 /** Dimensions a cube row is keyed by. Kept small so the cube stays compact enough to ship to the browser. */
-export const CUBE_DIMENSIONS = ["month", "partnerId", "city", "lotId", "zone", "vehicleType", "segment", "paymentMethod"] as const;
+export const CUBE_DIMENSIONS = ["month", "partnerId", "city", "lotType", "laneMode", "lotId", "zone", "vehicleType", "segment", "paymentMethod"] as const;
 export type CubeDimension = typeof CUBE_DIMENSIONS[number];
 
 export type CubeRow = {
   month: string;
   partnerId: number;
   city: string;
+  lotType: string;
+  laneMode: string;
   lotId: number;
   zone: string;
   vehicleType: string;
@@ -173,6 +222,8 @@ export type VehicleRow = {
 };
 
 export type LotRow = LotDim & {
+  lotType: string;
+  laneMode: string;
   entries: number;
   exits: number;
   active: number;
@@ -262,10 +313,19 @@ const passCoversDay = (pass: PassIn, day: string) =>
   && (!pass.startsAt || pass.startsAt <= day)
   && (!pass.expiresAt || pass.expiresAt >= day);
 
+export const lotTypeOf = (lot: LotDim) => lot.lotTypeName || SITE_TYPE_LABELS[lot.siteType] || lot.siteType;
+export const laneModeOf = (lot: LotDim) => lot.laneModeName
+  || (lot.entryLaneCount !== undefined && lot.exitLaneCount !== undefined ? `${lot.entryLaneCount} IN + ${lot.exitLaneCount} OUT` : "Chưa cấu hình");
+const gateLabel = (gate: GateDim | undefined) => gate ? (gate.laneKey && gate.laneKey !== gate.name ? `${gate.name} (${gate.laneKey})` : gate.name) : null;
+
 export type BuildInput = {
   lots: LotDim[];
   sessions: SessionIn[];
   payments: PaymentIn[];
+  gates?: GateDim[];
+  transactions?: TransactionIn[];
+  /** User names by id, for operators. */
+  users?: Map<number, string>;
   passes: PassIn[];
   vehicles: VehicleIn[];
   /** Reporting period as Vietnam calendar days. */
@@ -289,6 +349,7 @@ export function buildParking360(input: BuildInput) {
     passesByLotPlate.set(key, list);
   }
   const vehicleByPlate = new Map(input.vehicles.map((vehicle) => [compactPlate(vehicle.plateNumber), vehicle]));
+  const gateById = new Map((input.gates ?? []).map((gate) => [gate.id, gate]));
 
   const facts: Fact[] = [];
   for (const session of input.sessions) {
@@ -320,7 +381,16 @@ export function buildParking360(input: BuildInput) {
       siteType: lot.siteType,
       parkingMode: lot.parkingMode ?? null,
       lotCapacity: lot.capacity,
+      lotTypeName: lotTypeOf(lot),
+      laneModeName: laneModeOf(lot),
+      parkingModel: lot.modelCode ?? lot.parkingMode ?? null,
+      deploymentMode: lot.deploymentMode ?? null,
       zone: session.zone?.trim() || "Chưa phân khu",
+      entryLane: gateLabel(gateById.get(session.entryGateId ?? -1)),
+      entryLaneType: session.entryGateId && gateById.has(session.entryGateId) ? GATE_TYPE_LABELS[gateById.get(session.entryGateId)!.gateType] ?? gateById.get(session.entryGateId)!.gateType : null,
+      exitLane: gateLabel(gateById.get(session.exitGateId ?? -1)),
+      exitLaneType: session.exitGateId && gateById.has(session.exitGateId) ? GATE_TYPE_LABELS[gateById.get(session.exitGateId)!.gateType] ?? gateById.get(session.exitGateId)!.gateType : null,
+      operatorName: session.operatorId ? input.users?.get(session.operatorId) ?? `#${session.operatorId}` : null,
       vehicleType: session.vehicleType,
       plateNumber: session.plateNumber,
       plateKey,
@@ -351,11 +421,11 @@ export function buildParking360(input: BuildInput) {
   // Cube: one row per combination of dimensions actually present.
   const cubeMap = new Map<string, CubeRow>();
   for (const fact of facts) {
-    const key = [fact.month, fact.partnerId, fact.city, fact.lotId, fact.zone, fact.vehicleType, fact.segment, fact.paymentMethod].join("\u0001");
+    const key = [fact.month, fact.partnerId, fact.city, fact.lotTypeName, fact.laneModeName, fact.lotId, fact.zone, fact.vehicleType, fact.segment, fact.paymentMethod].join("\u0001");
     let row = cubeMap.get(key);
     if (!row) {
       row = {
-        month: fact.month, partnerId: fact.partnerId, city: fact.city, lotId: fact.lotId, zone: fact.zone,
+        month: fact.month, partnerId: fact.partnerId, city: fact.city, lotType: fact.lotTypeName, laneMode: fact.laneModeName, lotId: fact.lotId, zone: fact.zone,
         vehicleType: fact.vehicleType, segment: fact.segment, paymentMethod: fact.paymentMethod,
         entries: 0, exits: 0, active: 0, fee: 0, paid: 0, durationSum: 0, durationCount: 0,
       };
@@ -419,6 +489,8 @@ export function buildParking360(input: BuildInput) {
     const entries = lotFacts.length;
     return {
       ...lot,
+      lotType: lotTypeOf(lot),
+      laneMode: laneModeOf(lot),
       entries,
       exits: lotFacts.filter((fact) => fact.status === "completed").length,
       active: lotFacts.filter((fact) => fact.status === "active").length,
@@ -514,7 +586,49 @@ export function buildParking360(input: BuildInput) {
     passValue: trend.reduce((sum, row) => sum + row.passValue, 0),
   };
 
-  return { facts, cube, passes, lots: lotRows, vehicles, heatmap, trend, totals, months: periodMonths };
+  // Raw transactions: one row per payment record, carrying the dimensions of its parking session.
+  const factBySession = new Map(facts.map((fact) => [fact.sessionId, fact]));
+  const transactions = (input.transactions ?? []).map((transaction) => {
+    const fact = factBySession.get(transaction.sessionId) ?? null;
+    const lot = lotById.get(transaction.lotId);
+    const parts = vnParts(transaction.createdAt);
+    return {
+      ...transaction,
+      amount: num(transaction.amount),
+      ...parts,
+      year: Number(parts.month.slice(0, 4)),
+      quarter: `Q${Math.ceil(Number(parts.month.slice(5, 7)) / 3)}/${parts.month.slice(0, 4)}`,
+      partnerCode: lot?.partnerCode ?? null,
+      partnerName: lot?.partnerName ?? null,
+      city: lot?.city ?? null,
+      siteCode: lot ? lot.siteCode ?? `LOT-${lot.id}` : null,
+      lotName: lot?.name ?? null,
+      lotTypeName: lot ? lotTypeOf(lot) : null,
+      laneModeName: lot ? laneModeOf(lot) : null,
+      parkingModel: lot ? lot.modelCode ?? lot.parkingMode ?? null : null,
+      fact,
+    };
+  }).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
+  // Lane catalogue: every lane of every lot in scope with its traffic in the period.
+  const entriesByGate = new Map<number, number>();
+  const exitsByGate = new Map<number, number>();
+  for (const session of input.sessions) {
+    if (session.entryGateId) entriesByGate.set(session.entryGateId, (entriesByGate.get(session.entryGateId) ?? 0) + 1);
+    if (session.exitGateId) exitsByGate.set(session.exitGateId, (exitsByGate.get(session.exitGateId) ?? 0) + 1);
+  }
+  const lanes = (input.gates ?? []).filter((gate) => lotById.has(gate.lotId)).map((gate) => {
+    const lot = lotById.get(gate.lotId)!;
+    return {
+      ...gate,
+      gateTypeLabel: GATE_TYPE_LABELS[gate.gateType] ?? gate.gateType,
+      partnerName: lot.partnerName, partnerCode: lot.partnerCode ?? null, city: lot.city, siteCode: lot.siteCode ?? `LOT-${lot.id}`, lotName: lot.name,
+      lotTypeName: lotTypeOf(lot), laneModeName: laneModeOf(lot), parkingModel: lot.modelCode ?? lot.parkingMode ?? null,
+      entries: entriesByGate.get(gate.id) ?? 0, exits: exitsByGate.get(gate.id) ?? 0,
+    };
+  }).sort((a, b) => a.lotName.localeCompare(b.lotName) || a.name.localeCompare(b.name));
+
+  return { facts, cube, passes, lots: lotRows, vehicles, heatmap, trend, totals, months: periodMonths, transactions, lanes };
 }
 
 export type Parking360Model = ReturnType<typeof buildParking360>;

@@ -109,3 +109,29 @@ test("time-of-day and duration bands used as Excel analysis fields", () => {
   assert.equal(durationBand(45), "30–60 phút");
   assert.equal(durationBand(1500), "> 24 giờ");
 });
+
+test("lanes, lot/lane types and raw transactions carry the site dimensions", () => {
+  const model = buildParking360({
+    lots: [{ ...lots[0], lotTypeName: "Chung cư", laneModeName: null, modelCode: "RES-01", entryLaneCount: 1, exitLaneCount: 1 }],
+    sessions: [session(1, "30A12345", 1, "2026-12-05T02:00:00Z", { entryGateId: 5, exitGateId: 6, operatorId: 9 })],
+    payments: [{ sessionId: 1, amount: "20000", status: "succeeded" }],
+    gates: [
+      { id: 5, lotId: 1, name: "Làn vào 1", laneKey: "1:entry:1", gateType: "entry", status: "open" },
+      { id: 6, lotId: 1, name: "Làn ra 1", laneKey: "1:exit:1", gateType: "exit", status: "open" },
+    ],
+    transactions: [{ id: 77, sessionId: 1, lotId: 1, amount: "20000", paymentMethod: "qr", status: "succeeded", createdAt: at("2026-12-05T03:00:00Z"), refundedAt: null, failureReason: null, paymentOrderId: null, operatorShiftId: null, cashierName: null }],
+    users: new Map([[9, "Nhân viên A"]]),
+    passes: [], vehicles: [], fromDay: "2026-12-01", toDay: "2026-12-11", today: "2026-12-11",
+  });
+  const fact = model.facts[0];
+  assert.equal(fact.lotTypeName, "Chung cư");
+  assert.equal(fact.laneModeName, "1 IN + 1 OUT", "lane type falls back to the lot's lane counts");
+  assert.equal(fact.parkingModel, "RES-01");
+  assert.equal(fact.entryLane, "Làn vào 1 (1:entry:1)");
+  assert.equal(fact.exitLaneType, "Làn ra");
+  assert.equal(fact.operatorName, "Nhân viên A");
+  assert.equal(model.cube[0].lotType, "Chung cư");
+  assert.equal(model.transactions[0].fact.sessionId, 1);
+  assert.equal(model.transactions[0].parkingModel, "RES-01");
+  assert.deepEqual(model.lanes.map((lane) => [lane.name, lane.entries, lane.exits]), [["Làn ra 1", 0, 1], ["Làn vào 1", 1, 0]]);
+});

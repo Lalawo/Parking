@@ -1,10 +1,11 @@
 import { Router } from "express";
 import ExcelJS from "exceljs";
 import { randomUUID } from "node:crypto";
+import { camerasTable, cashierShiftsTable, exitAuthorizationsTable, parkingGatesTable, parkingLotModelsTable, platformMasterRecordsTable } from "@workspace/db";
 import { db, parking360PortalAccessTable, parking360ExportLogsTable, partnersTable, parkingLotsTable, vehiclesTable, ticketsTable, pricingRulesTable, parkingSessionsTable, transactionsTable, devicesTable, lprLogsTable, systemLogsTable, apiAuditLogsTable, customersTable, paymentReconciliationsTable, capacitySnapshotsTable, vehicleCardSensitiveAccessTable, usersTable } from "@workspace/db";
 import { and, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { Request } from "express";
-import { buildParking360, type LotDim } from "../lib/parking360-analytics";
+import { buildParking360, type GateDim, type LotDim, type TransactionIn } from "../lib/parking360-analytics";
 import { buildParking360Workbook } from "../lib/parking360-workbook";
 
 const router = Router();
@@ -282,6 +283,7 @@ async function loadParking360(req: Request, scope: Extract<BiScope, { ok: true }
       id: lot.id, name: lot.name, siteCode: lot.siteCode, city: lot.city, siteType: lot.siteType, status: lot.status,
       partnerId: lot.partnerId, partnerName: partnerName.get(lot.partnerId) ?? `Đối tác ${lot.partnerId}`,
       partnerCode: partnerCode.get(lot.partnerId) ?? null, address: lot.address, parkingMode: lot.parkingMode,
+      deploymentMode: lot.deploymentMode, paymentMode: lot.paymentMode, entryLaneCount: lot.entryLaneCount, exitLaneCount: lot.exitLaneCount,
       capacity: lot.capacity, carCapacity: lot.carCapacity, motorbikeCapacity: lot.motorbikeCapacity,
     }));
   const lotIds = lots.map((lot) => lot.id);
@@ -297,16 +299,22 @@ async function loadParking360(req: Request, scope: Extract<BiScope, { ok: true }
     return { model: buildParking360({ lots, sessions: [], payments: [], passes: [], vehicles: [], fromDay: scope.fromDay, toDay: scope.toDay, today: vnToday() }), options, truncated: false };
   }
   const sessionWhere = and(inArray(parkingSessionsTable.lotId, lotIds), gte(parkingSessionsTable.entryTime, periodStart), lte(parkingSessionsTable.entryTime, periodEnd));
-  const [sessions, payments, passes] = await Promise.all([
+  const [sessions, transactionRows, passes, gates, lotModels] = await Promise.all([
     db.select({
       id: parkingSessionsTable.id, plateNumber: parkingSessionsTable.plateNumber, vehicleType: parkingSessionsTable.vehicleType,
       lotId: parkingSessionsTable.lotId, zone: parkingSessionsTable.zone, entryTime: parkingSessionsTable.entryTime,
       exitTime: parkingSessionsTable.exitTime, duration: parkingSessionsTable.duration, fee: parkingSessionsTable.fee,
-      paymentMethod: parkingSessionsTable.paymentMethod, status: parkingSessionsTable.status,
+      paymentMethod: parkingSessionsTable.paymentMethod, status: parkingSessionsTable.status, operatorId: parkingSessionsTable.operatorId,
     }).from(parkingSessionsTable).where(sessionWhere).orderBy(desc(parkingSessionsTable.entryTime)).limit(MAX_ROWS + 1),
-    db.select({ sessionId: transactionsTable.sessionId, amount: transactionsTable.amount, status: transactionsTable.status })
-      .from(transactionsTable).innerJoin(parkingSessionsTable, eq(parkingSessionsTable.id, transactionsTable.sessionId))
-      .where(sessionWhere).limit(MAX_ROWS * 2),
+    db.select({
+      id: transactionsTable.id, sessionId: transactionsTable.sessionId, lotId: transactionsTable.lotId, amount: transactionsTable.amount,
+      paymentMethod: transactionsTable.paymentMethod, status: transactionsTable.status, createdAt: transactionsTable.createdAt,
+      refundedAt: transactionsTable.refundedAt, failureReason: transactionsTable.failureReason, providerPaymentId: transactionsTable.providerPaymentId,
+      paymentOrderId: transactionsTable.paymentOrderId, operatorShiftId: transactionsTable.operatorShiftId, cashierName: usersTable.name,
+    }).from(transactionsTable).innerJoin(parkingSessionsTable, eq(parkingSessionsTable.id, transactionsTable.sessionId))
+      .leftJoin(cashierShiftsTable, eq(cashierShiftsTable.id, transactionsTable.operatorShiftId))
+      .leftJoin(usersTable, eq(usersTable.id, cashierShiftsTable.operatorUserId))
+      .where(sessionWhere).orderBy(desc(transactionsTable.createdAt)).limit(MAX_ROWS * 2),
     db.select({
       id: ticketsTable.id, ticketNumber: ticketsTable.ticketNumber, lotId: ticketsTable.lotId, plateNumber: ticketsTable.plateNumber,
       vehicleType: ticketsTable.vehicleType, customerId: ticketsTable.customerId, ownerName: ticketsTable.ownerName, ownerPhone: ticketsTable.ownerPhone,
@@ -314,9 +322,84 @@ async function loadParking360(req: Request, scope: Extract<BiScope, { ok: true }
       cardNumber: ticketsTable.cardNumber, monthlyFee: ticketsTable.monthlyFee, startsAt: ticketsTable.startsAt, expiresAt: ticketsTable.expiresAt,
       membershipStatus: ticketsTable.membershipStatus, status: ticketsTable.status, paymentStatus: ticketsTable.paymentStatus,
     }).from(ticketsTable).where(and(inArray(ticketsTable.lotId, lotIds), eq(ticketsTable.ticketType, "monthly"))).limit(MAX_ROWS),
+    db.select({
+      id: parkingGatesTable.id, lotId: parkingGatesTable.lotId, name: parkingGatesTable.name, laneKey: parkingGatesTable.laneKey,
+      gateType: parkingGatesTable.gateType, status: parkingGatesTable.status,
+    }).from(parkingGatesTable).where(inArray(parkingGatesTable.lotId, lotIds)),
+    db.select({ lotId: parkingLotModelsTable.lotId, modelCode: parkingLotModelsTable.modelCode, snapshot: parkingLotModelsTable.snapshot })
+      .from(parkingLotModelsTable).where(inArray(parkingLotModelsTable.lotId, lotIds)),
   ]);
+
+  // Lot type and lane type come from the Parking Model each lot was deployed with.
+  const refIds = [...new Set(lotModels.flatMap((row) => {
+    const attributes = (row.snapshot?.attributes ?? {}) as Record<string, unknown>;
+    return [Number(attributes.laneModeId), Number(attributes.parkingLotTypeId)];
+  }).filter((id) => Number.isSafeInteger(id) && id > 0))];
+  const refNames = new Map(refIds.length ? (await db.select({ id: platformMasterRecordsTable.id, name: platformMasterRecordsTable.name })
+    .from(platformMasterRecordsTable).where(inArray(platformMasterRecordsTable.id, refIds))).map((row) => [row.id, row.name]) : []);
+  const modelByLot = new Map(lotModels.map((row) => {
+    const attributes = (row.snapshot?.attributes ?? {}) as Record<string, unknown>;
+    return [row.lotId, {
+      modelCode: row.modelCode,
+      laneModeName: refNames.get(Number(attributes.laneModeId)) ?? null,
+      lotTypeName: refNames.get(Number(attributes.parkingLotTypeId)) ?? null,
+    }];
+  }));
+  for (const lot of lots) {
+    const applied = modelByLot.get(lot.id);
+    lot.modelCode = applied?.modelCode ?? null;
+    lot.laneModeName = applied?.laneModeName ?? null;
+    lot.lotTypeName = applied?.lotTypeName ?? null;
+  }
+
   const truncated = sessions.length > MAX_ROWS;
-  const scopedSessions = truncated ? sessions.slice(0, MAX_ROWS) : sessions;
+  const scopedSessions: Array<(typeof sessions)[number] & { entryGateId?: number | null; exitGateId?: number | null }> = truncated ? sessions.slice(0, MAX_ROWS) : sessions;
+
+  // Which lane (gate) each vehicle entered and left through: the ticket's gates, the exit authorization's gate,
+  // or the gate of the lane camera that read the plate, in that order.
+  const windowEnd = new Date(periodEnd.getTime() + 31 * 86_400_000);
+  const [ticketGates, exitGates, cameraGates] = await Promise.all([
+    db.select({ sessionId: ticketsTable.sessionId, entryGateId: ticketsTable.entryGateId, exitGateId: ticketsTable.exitGateId })
+      .from(ticketsTable).where(and(inArray(ticketsTable.lotId, lotIds), sql`${ticketsTable.sessionId} IS NOT NULL`,
+        gte(ticketsTable.entryTime, new Date(periodStart.getTime() - 86_400_000)), lte(ticketsTable.entryTime, new Date(periodEnd.getTime() + 86_400_000))))
+      .limit(MAX_ROWS * 2),
+    db.select({ sessionId: exitAuthorizationsTable.sessionId, gateId: exitAuthorizationsTable.gateId })
+      .from(exitAuthorizationsTable).innerJoin(parkingSessionsTable, eq(parkingSessionsTable.id, exitAuthorizationsTable.sessionId))
+      .where(sessionWhere).orderBy(exitAuthorizationsTable.createdAt).limit(MAX_ROWS * 2),
+    db.select({ sessionId: lprLogsTable.sessionId, eventType: lprLogsTable.eventType, gateId: camerasTable.gateId, position: camerasTable.position })
+      .from(lprLogsTable).innerJoin(camerasTable, eq(camerasTable.id, lprLogsTable.cameraId))
+      .where(and(inArray(lprLogsTable.lotId, lotIds), sql`${lprLogsTable.sessionId} IS NOT NULL`, sql`${camerasTable.gateId} IS NOT NULL`,
+        gte(lprLogsTable.processedAt, new Date(periodStart.getTime() - 86_400_000)), lte(lprLogsTable.processedAt, windowEnd)))
+      .orderBy(lprLogsTable.processedAt).limit(MAX_ROWS * 2),
+  ]);
+  const entryGate = new Map<number, number>();
+  const exitGate = new Map<number, number>();
+  for (const row of cameraGates) {
+    if (row.sessionId === null || row.gateId === null) continue;
+    const isExit = row.eventType === "exit" || (row.eventType !== "entry" && row.position === "exit");
+    if (isExit) exitGate.set(row.sessionId, row.gateId); else if (!entryGate.has(row.sessionId)) entryGate.set(row.sessionId, row.gateId);
+  }
+  for (const row of exitGates) exitGate.set(row.sessionId, row.gateId);
+  for (const row of ticketGates) {
+    if (row.sessionId === null) continue;
+    if (row.entryGateId) entryGate.set(row.sessionId, row.entryGateId);
+    if (row.exitGateId) exitGate.set(row.sessionId, row.exitGateId);
+  }
+  for (const session of scopedSessions) {
+    session.entryGateId = entryGate.get(session.id) ?? null;
+    session.exitGateId = exitGate.get(session.id) ?? null;
+  }
+  const operatorIds = [...new Set(scopedSessions.map((session) => session.operatorId).filter((id): id is number => id !== null))];
+  const users = new Map<number, string>();
+  for (let offset = 0; offset < operatorIds.length; offset += 5_000) {
+    for (const user of await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable)
+      .where(inArray(usersTable.id, operatorIds.slice(offset, offset + 5_000)))) users.set(user.id, user.name);
+  }
+  const payments = transactionRows.map((row) => ({ sessionId: row.sessionId, amount: row.amount, status: row.status }));
+  const transactions: TransactionIn[] = transactionRows.map((row) => ({
+    ...row, providerPaymentId: auth.role === "super_admin" ? row.providerPaymentId : null,
+  }));
+  const gateDims: GateDim[] = gates;
   const plates = [...new Set(scopedSessions.map((session) => session.plateNumber))];
   const vehicles: Array<{ plateNumber: string; customerId: number | null; brand: string | null; model: string | null; color: string | null }> = [];
   for (let offset = 0; offset < plates.length; offset += 5_000) {
@@ -325,7 +408,7 @@ async function loadParking360(req: Request, scope: Extract<BiScope, { ok: true }
     }).from(vehiclesTable).where(inArray(vehiclesTable.plateNumber, plates.slice(offset, offset + 5_000))));
   }
   const model = buildParking360({
-    lots, sessions: scopedSessions, payments, passes, vehicles, fromDay: scope.fromDay, toDay: scope.toDay, today: vnToday(),
+    lots, sessions: scopedSessions, payments, passes, vehicles, gates: gateDims, transactions, users, fromDay: scope.fromDay, toDay: scope.toDay, today: vnToday(),
   });
   return { model, options, truncated };
 }

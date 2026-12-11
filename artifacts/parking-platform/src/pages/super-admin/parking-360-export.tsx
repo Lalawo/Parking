@@ -13,11 +13,12 @@ import {
 // ---------------------------------------------------------------------------------------------------
 type Segment = "monthly" | "visitor";
 type CubeRow = {
-  month: string; partnerId: number; city: string; lotId: number; zone: string; vehicleType: string; segment: Segment; paymentMethod: string;
+  month: string; partnerId: number; city: string; lotType: string; laneMode: string; lotId: number; zone: string; vehicleType: string; segment: Segment; paymentMethod: string;
   entries: number; exits: number; active: number; fee: number; paid: number; durationSum: number; durationCount: number;
 };
 type LotRow = {
   id: number; name: string; siteCode: string | null; city: string; partnerId: number; partnerName: string; capacity: number;
+  lotType: string; laneMode: string; modelCode: string | null; parkingMode: string | null;
   entries: number; exits: number; active: number; uniqueVehicles: number; monthlyEntries: number; visitorEntries: number;
   paid: number; avgMinutes: number | null; passesActive: number; passesExpiring: number; passesExpired: number; passValue: number; turnover: number | null;
 };
@@ -93,10 +94,11 @@ const PRESETS = [
 // ---------------------------------------------------------------------------------------------------
 // Pivot model over the cube
 // ---------------------------------------------------------------------------------------------------
-type Dim = "partnerId" | "city" | "lotId" | "zone" | "vehicleType" | "segment" | "paymentMethod" | "month";
+type Dim = "partnerId" | "city" | "lotType" | "laneMode" | "lotId" | "zone" | "vehicleType" | "segment" | "paymentMethod" | "month";
 type Measure = "entries" | "exits" | "active" | "paid" | "fee" | "avgMinutes";
 const DIMS: Array<{ key: Dim; label: string }> = [
-  { key: "partnerId", label: "Đối tác" }, { key: "city", label: "Tỉnh/TP" }, { key: "lotId", label: "Site / Bãi xe" },
+  { key: "partnerId", label: "Đối tác" }, { key: "city", label: "Tỉnh/TP" }, { key: "lotType", label: "Loại bãi (Parking lot type)" },
+  { key: "laneMode", label: "Loại lane (Lane type)" }, { key: "lotId", label: "Site / Bãi xe" },
   { key: "zone", label: "Phân khu" }, { key: "vehicleType", label: "Loại xe" }, { key: "segment", label: "Nhóm khách" },
   { key: "paymentMethod", label: "Thanh toán" }, { key: "month", label: "Tháng" },
 ];
@@ -233,7 +235,7 @@ export default function Parking360Export() {
       link.download = kind === "bi" ? `ParkOS-Bao-cao-360_${from}_${to}.xlsx` : "ParkOS-Parking-360-du-lieu-goc.xlsx";
       link.click();
       URL.revokeObjectURL(href);
-      setMessage(kind === "bi" ? "Đã tạo tệp Excel báo cáo 360 (9 sheet). Lịch sử xuất đã được lưu." : "Đã tạo tệp dữ liệu gốc (16 sheet).");
+      setMessage(kind === "bi" ? "Đã tạo tệp Excel báo cáo 360 (11 sheet, gồm dữ liệu gốc). Lịch sử xuất đã được lưu." : "Đã tạo tệp dữ liệu gốc (16 sheet).");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Lỗi xuất Excel."); }
     finally { setBusy(""); }
   };
@@ -260,7 +262,7 @@ export default function Parking360Export() {
       <div>
         <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.16em] text-[#1f6f63]"><Database className="h-4 w-4"/>ParkOS · Dữ liệu 360° · BI</p>
         <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">Báo cáo dữ liệu 360°</h1>
-        <p className="mt-1 max-w-3xl text-sm text-[#5f6b66]">Phân tích đa chiều: đối tác → site/bãi xe → phân khu → khách hàng/xe → lượt ra vào, vé tháng. Xuất Excel đúng như trên màn hình, kèm bảng dữ liệu gốc để tự làm PivotTable.</p>
+        <p className="mt-1 max-w-3xl text-sm text-[#5f6b66]">Phân tích đa chiều: đối tác → site/bãi xe → phân khu → khách hàng/xe → lượt ra vào, vé tháng. Excel xuất kèm dữ liệu gốc (raw) của mọi lượt ra/vào, giao dịch và danh mục site – làn, đủ trường đối tác, site, loại bãi, lane type, parking model, trạm/làn.</p>
       </div>
       {(isSuper || myAccess.canDownload) ? <div className="flex flex-wrap gap-2">
         <Button onClick={() => void download("bi")} disabled={!!busy || loading} className="gap-2" data-testid="button-export-bi">
@@ -498,7 +500,7 @@ function Sites({ data }: { data: Analytics }) {
     return [...map.entries()];
   }, [data.lots]);
   const sum = (lots: LotRow[], key: keyof LotRow) => lots.reduce((total, lot) => total + Number(lot[key] ?? 0), 0);
-  const heads = ["Site / Bãi xe", "Tỉnh/TP", "Sức chứa", "Lượt vào", "Lượt ra", "Đang gửi", "Xe khác nhau", "% vé tháng", "Đã thu lượt", "Giá trị vé tháng", "TB phút", "Vòng quay", "Vé tháng hiệu lực", "Sắp hết hạn"];
+  const heads = ["Site / Bãi xe", "Tỉnh/TP", "Loại bãi", "Lane type", "Parking model", "Sức chứa", "Lượt vào", "Lượt ra", "Đang gửi", "Xe khác nhau", "% vé tháng", "Đã thu lượt", "Giá trị vé tháng", "TB phút", "Vòng quay", "Vé tháng hiệu lực", "Sắp hết hạn"];
   return <article className={`${panel} overflow-x-auto`}>
     <table className="w-full text-sm">
       <thead className="bg-[#f5f7f5]"><tr>{heads.map((head) => <th key={head} className={th}>{head}</th>)}</tr></thead>
@@ -508,7 +510,7 @@ function Sites({ data }: { data: Analytics }) {
           return <Fragment key={partner}>
             <tr className="cursor-pointer bg-[#f9fbfa] font-semibold" onClick={() => setOpen((current) => { const next = new Set(current); if (next.has(partner)) next.delete(partner); else next.add(partner); return next; })}>
               <td className="min-w-[260px] whitespace-nowrap px-3 py-2"><span className="inline-flex items-center gap-1">{isOpen ? <ChevronDown className="h-4 w-4"/> : <ChevronRight className="h-4 w-4"/>}{partner} <span className="font-normal text-[#75827d]">· {lots.length} bãi</span></span></td>
-              <td className={td}>{[...new Set(lots.map((lot) => lot.city))].join(", ")}</td>
+              <td className={td}>{[...new Set(lots.map((lot) => lot.city))].join(", ")}</td><td className={td}/><td className={td}/><td className={td}/>
               <td className={td}>{fmt(sum(lots, "capacity"))}</td><td className={td}>{fmt(sum(lots, "entries"))}</td><td className={td}>{fmt(sum(lots, "exits"))}</td>
               <td className={td}>{fmt(sum(lots, "active"))}</td><td className={td}>–</td><td className={td}>{pct(sum(lots, "monthlyEntries"), sum(lots, "entries"))}</td>
               <td className={td}>{fmt(sum(lots, "paid"))}</td><td className={td}>{fmt(sum(lots, "passValue"))}</td><td className={td}>–</td><td className={td}>–</td>
@@ -516,7 +518,7 @@ function Sites({ data }: { data: Analytics }) {
             </tr>
             {isOpen && lots.map((lot) => <tr key={lot.id}>
               <td className="min-w-[260px] whitespace-nowrap px-3 py-2 pl-9"><div className="font-medium">{lot.name}</div><div className="text-xs text-[#75827d]">{lot.siteCode ?? `#${lot.id}`}</div></td>
-              <td className={td}>{lot.city}</td><td className={td}>{fmt(lot.capacity)}</td><td className={td}>{fmt(lot.entries)}</td><td className={td}>{fmt(lot.exits)}</td>
+              <td className={td}>{lot.city}</td><td className={td}>{lot.lotType}</td><td className={td}>{lot.laneMode}</td><td className={td}>{lot.modelCode ?? lot.parkingMode ?? "–"}</td><td className={td}>{fmt(lot.capacity)}</td><td className={td}>{fmt(lot.entries)}</td><td className={td}>{fmt(lot.exits)}</td>
               <td className={td}>{fmt(lot.active)}</td><td className={td}>{fmt(lot.uniqueVehicles)}</td><td className={td}>{pct(lot.monthlyEntries, lot.entries)}</td>
               <td className={td}>{fmt(lot.paid)}</td><td className={td}>{fmt(lot.passValue)}</td><td className={td}>{fmt(lot.avgMinutes)}</td>
               <td className={td}>{lot.turnover === null ? "–" : lot.turnover.toLocaleString("vi-VN")}</td><td className={td}>{fmt(lot.passesActive)}</td><td className={td}>{fmt(lot.passesExpiring)}</td>

@@ -74,6 +74,24 @@ function table(sheet: ExcelJS.Worksheet, columns: Column[], rows: Array<Record<s
   return first;
 }
 
+/** A raw-data sheet: an Excel Table (filter buttons, banded rows) so it can feed a PivotTable directly. */
+function rawTable(sheet: ExcelJS.Worksheet, name: string, columns: Column[], rows: Array<Record<string, unknown>>, emptyNote: string) {
+  columns.forEach((column, index) => { sheet.getColumn(index + 1).width = column.width ?? 12; });
+  if (rows.length) {
+    sheet.addTable({
+      name, ref: "A1", headerRow: true,
+      style: { theme: "TableStyleMedium2", showRowStripes: true },
+      columns: columns.map((column) => ({ name: column.header, filterButton: true })),
+      rows: rows.map((row) => columns.map((column) => row[column.key] ?? null)),
+    });
+    columns.forEach((column, index) => { if (column.numFmt) sheet.getColumn(index + 1).numFmt = column.numFmt; });
+  } else {
+    table(sheet, columns, []);
+    sheet.addRow([emptyNote]);
+  }
+  sheet.views = [{ state: "frozen", ySplit: 1 }];
+}
+
 export async function buildParking360Workbook(model: Parking360Model, meta: WorkbookMeta) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "ParkOS";
@@ -128,6 +146,8 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
   const siteColumns: Column[] = [
     { header: "Đối tác", key: "partnerName", width: 28 }, { header: "Tỉnh/TP", key: "city", width: 16 },
     { header: "Mã site", key: "siteCode", width: 14 }, { header: "Bãi xe", key: "name", width: 30 },
+    { header: "Parking lot type", key: "lotType", width: 18 }, { header: "Lane type", key: "laneMode", width: 14 },
+    { header: "Parking model", key: "modelCode", width: 14 },
     { header: "Sức chứa", key: "capacity", numFmt: COUNT, width: 10 }, { header: "Lượt vào", key: "entries", numFmt: COUNT, width: 10 },
     { header: "Lượt ra", key: "exits", numFmt: COUNT, width: 10 }, { header: "Đang gửi", key: "active", numFmt: COUNT, width: 10 },
     { header: "Xe khác nhau", key: "uniqueVehicles", numFmt: COUNT, width: 11 }, { header: "Lượt vé tháng", key: "monthlyEntries", numFmt: COUNT, width: 11 },
@@ -274,8 +294,12 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
     // Partner & site
     { header: "Mã đối tác", key: "partnerCode", width: 11 }, { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Tỉnh/TP", key: "city", width: 14 },
     { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 26 }, { header: "Địa chỉ bãi", key: "lotAddress", width: 30 },
-    { header: "Loại site", key: "siteType", width: 11 }, { header: "Mô hình vận hành", key: "parkingMode", width: 11 }, { header: "Sức chứa bãi", key: "lotCapacity", numFmt: COUNT, width: 9 },
-    { header: "Phân khu", key: "zone", width: 12 },
+    { header: "Parking lot type (Loại bãi)", key: "lotTypeName", width: 18 }, { header: "Lane type (Loại lane)", key: "laneModeName", width: 16 },
+    { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Chế độ triển khai", key: "deploymentMode", width: 13 },
+    { header: "Sức chứa bãi", key: "lotCapacity", numFmt: COUNT, width: 9 }, { header: "Phân khu", key: "zone", width: 12 },
+    { header: "Trạm/Làn vào", key: "entryLane", width: 14 }, { header: "Loại làn vào", key: "entryLaneType", width: 12 },
+    { header: "Trạm/Làn ra", key: "exitLane", width: 14 }, { header: "Loại làn ra", key: "exitLaneType", width: 12 },
+    { header: "Nhân viên vận hành", key: "operatorName", width: 16 },
     // Vehicle & customer
     { header: "Loại xe", key: "vehicleType", width: 9 }, { header: "Biển số", key: "plateNumber", width: 13 }, { header: "Hãng xe", key: "brand", width: 11 },
     { header: "Dòng xe", key: "vehicleModel", width: 11 }, { header: "Màu xe", key: "color", width: 9 }, { header: "Mã khách hàng", key: "customerId", width: 11 },
@@ -304,25 +328,62 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
     entryTime: vnTime(fact.entryTime), exitTime: vnTime(fact.exitTime), paymentMethod: label(PAYMENT_LABELS, fact.paymentMethod),
     status: fact.status === "active" ? "Đang gửi" : "Đã ra", count: 1,
   }));
-  factColumns.forEach((column, index) => { facts.getColumn(index + 1).width = column.width ?? 12; });
-  if (factRows.length) {
-    facts.addTable({
-      name: "RaVao",
-      ref: "A1",
-      headerRow: true,
-      style: { theme: "TableStyleMedium2", showRowStripes: true },
-      columns: factColumns.map((column) => ({ name: column.header, filterButton: true })),
-      rows: factRows.map((row) => factColumns.map((column) => (row as Record<string, unknown>)[column.key] ?? null)),
-    });
-    factColumns.forEach((column, index) => { if (column.numFmt) facts.getColumn(index + 1).numFmt = column.numFmt; });
-  } else {
-    table(facts, factColumns, []);
-    facts.addRow(["Không có lượt ra vào nào trong phạm vi và kỳ đã chọn."]);
-  }
-  facts.views = [{ state: "frozen", ySplit: 1 }];
+  rawTable(facts, "RaVao", factColumns, factRows, "Không có lượt ra vào nào trong phạm vi và kỳ đã chọn.");
 
-  // 8. Peak hours heatmap -------------------------------------------------------------------------------------
-  const peak = workbook.addWorksheet("08 Giờ cao điểm", { properties: { tabColor: { argb: "FFD97706" } } });
+  // 8. Raw transactions: every payment record with the dimensions of its parking session ------------------------
+  const txSheet = workbook.addWorksheet("08 Giao dịch (dữ liệu gốc)", { properties: { tabColor: { argb: "FF4B5563" } } });
+  const txColumns: Column[] = [
+    { header: "Mã giao dịch", key: "id", width: 10 }, { header: "Năm", key: "year", width: 7 }, { header: "Quý", key: "quarter", width: 9 },
+    { header: "Tháng", key: "monthText", width: 9 }, { header: "Ngày", key: "dayValue", numFmt: DATE, width: 11 }, { header: "Giờ", key: "hour", width: 6 },
+    { header: "Thời điểm giao dịch", key: "createdAtVn", numFmt: DATE_TIME, width: 16 },
+    { header: "Mã đối tác", key: "partnerCode", width: 11 }, { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Tỉnh/TP", key: "city", width: 14 },
+    { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 26 },
+    { header: "Parking lot type (Loại bãi)", key: "lotTypeName", width: 18 }, { header: "Lane type (Loại lane)", key: "laneModeName", width: 16 },
+    { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Phân khu", key: "zone", width: 12 },
+    { header: "Trạm/Làn vào", key: "entryLane", width: 14 }, { header: "Loại làn vào", key: "entryLaneType", width: 12 },
+    { header: "Trạm/Làn ra", key: "exitLane", width: 14 }, { header: "Loại làn ra", key: "exitLaneType", width: 12 },
+    { header: "Mã lượt gửi", key: "sessionId", width: 9 }, { header: "Biển số", key: "plateNumber", width: 13 }, { header: "Loại xe", key: "vehicleType", width: 9 },
+    { header: "Nhóm khách", key: "segment", width: 10 }, { header: "Thời điểm vào", key: "entryTime", numFmt: DATE_TIME, width: 16 },
+    { header: "Thời điểm ra", key: "exitTime", numFmt: DATE_TIME, width: 16 }, { header: "Thời gian (phút)", key: "durationMinutes", numFmt: COUNT, width: 10 },
+    { header: "Phí lượt gửi (VND)", key: "sessionFee", numFmt: MONEY, width: 12 }, { header: "Số tiền giao dịch (VND)", key: "amount", numFmt: MONEY, width: 13 },
+    { header: "Doanh thu ghi nhận (VND)", key: "revenue", numFmt: MONEY, width: 13 }, { header: "Hình thức thanh toán", key: "paymentMethodText", width: 14 },
+    { header: "Trạng thái giao dịch", key: "statusText", width: 13 }, { header: "Lý do lỗi", key: "failureReason", width: 20 },
+    { header: "Thời điểm hoàn tiền", key: "refundedAtVn", numFmt: DATE_TIME, width: 16 }, { header: "Mã đơn thanh toán", key: "paymentOrderId", width: 10 },
+    { header: "Ca thu ngân", key: "operatorShiftId", width: 9 }, { header: "Thu ngân", key: "cashierName", width: 16 },
+    { header: "Mã giao dịch cổng thanh toán", key: "providerPaymentId", width: 18 }, { header: "Số giao dịch", key: "count", width: 7 },
+  ];
+  const TX_STATUS: Record<string, string> = { succeeded: "Thành công", pending: "Đang chờ", failed: "Thất bại", refunded: "Đã hoàn tiền" };
+  const txRows = model.transactions.map((tx) => ({
+    ...tx, monthText: monthLabel(tx.month), dayValue: day(tx.day), createdAtVn: vnTime(tx.createdAt), refundedAtVn: vnTime(tx.refundedAt),
+    zone: tx.fact?.zone ?? null, entryLane: tx.fact?.entryLane ?? null, entryLaneType: tx.fact?.entryLaneType ?? null,
+    exitLane: tx.fact?.exitLane ?? null, exitLaneType: tx.fact?.exitLaneType ?? null,
+    plateNumber: tx.fact?.plateNumber ?? null, vehicleType: tx.fact ? label(VEHICLE_TYPE_LABELS, tx.fact.vehicleType) : null,
+    segment: tx.fact ? SEGMENT_LABELS[tx.fact.segment] : null, entryTime: vnTime(tx.fact?.entryTime ?? null), exitTime: vnTime(tx.fact?.exitTime ?? null),
+    durationMinutes: tx.fact?.durationMinutes ?? null, sessionFee: tx.fact?.fee ?? null,
+    revenue: tx.status === "succeeded" ? tx.amount : 0, paymentMethodText: label(PAYMENT_LABELS, tx.paymentMethod),
+    statusText: TX_STATUS[tx.status] ?? tx.status, count: 1,
+  }));
+  rawTable(txSheet, "GiaoDich", txColumns, txRows, "Không có giao dịch nào trong phạm vi và kỳ đã chọn.");
+
+  // 9. Site & lane catalogue ------------------------------------------------------------------------------------
+  const laneSheet = workbook.addWorksheet("09 Site & Làn", { properties: { tabColor: { argb: "FF2F7D6D" } } });
+  const laneColumns: Column[] = [
+    { header: "Mã đối tác", key: "partnerCode", width: 11 }, { header: "Đối tác", key: "partnerName", width: 24 }, { header: "Tỉnh/TP", key: "city", width: 14 },
+    { header: "Mã site", key: "siteCode", width: 12 }, { header: "Bãi xe", key: "lotName", width: 26 },
+    { header: "Parking lot type (Loại bãi)", key: "lotTypeName", width: 18 }, { header: "Lane type (Loại lane)", key: "laneModeName", width: 16 },
+    { header: "Parking model", key: "parkingModel", width: 14 }, { header: "Mã làn", key: "id", width: 8 }, { header: "Trạm/Làn", key: "name", width: 16 },
+    { header: "Lane key", key: "laneKey", width: 12 }, { header: "Loại làn", key: "gateTypeLabel", width: 13 }, { header: "Trạng thái làn", key: "status", width: 11 },
+    { header: "Lượt vào qua làn", key: "entries", numFmt: COUNT, width: 11 }, { header: "Lượt ra qua làn", key: "exits", numFmt: COUNT, width: 11 },
+  ];
+  const lotsWithoutLanes = model.lots.filter((lot) => !model.lanes.some((lane) => lane.lotId === lot.id)).map((lot) => ({
+    partnerCode: lot.partnerCode ?? null, partnerName: lot.partnerName, city: lot.city, siteCode: lot.siteCode ?? `LOT-${lot.id}`, lotName: lot.name,
+    lotTypeName: lot.lotType, laneModeName: lot.laneMode, parkingModel: lot.modelCode ?? lot.parkingMode ?? null, name: "Chưa khai báo làn",
+  }));
+  const GATE_STATUS: Record<string, string> = { open: "Mở", closed: "Đóng", error: "Lỗi", maintenance: "Bảo trì" };
+  rawTable(laneSheet, "SiteLan", laneColumns, [...model.lanes.map((lane) => ({ ...lane, status: GATE_STATUS[lane.status] ?? lane.status })), ...lotsWithoutLanes], "Không có site trong phạm vi.");
+
+  // 10. Peak hours heatmap -------------------------------------------------------------------------------------
+  const peak = workbook.addWorksheet("10 Giờ cao điểm", { properties: { tabColor: { argb: "FFD97706" } } });
   titleBlock(peak, "LƯỢT XE VÀO THEO THỨ × GIỜ", subtitle, 26);
   const hourColumns: Column[] = Array.from({ length: 24 }, (_, hour) => ({ header: `${String(hour).padStart(2, "0")}h`, key: `h${hour}`, numFmt: COUNT, width: 6 }));
   const peakFirst = table(peak, [{ header: "Thứ", key: "weekday", width: 11 }, ...hourColumns, { header: "Tổng", key: "total", numFmt: COUNT, width: 9 }],
@@ -336,12 +397,15 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
     rules: [{ type: "colorScale", priority: 1, cfvo: [{ type: "min" }, { type: "max" }], color: [{ argb: "FFFFFFFF" }, { argb: "FFE0703A" }] } as ExcelJS.ConditionalFormattingRule],
   });
 
-  // 9. Data dictionary ----------------------------------------------------------------------------------------
-  const dictionary = workbook.addWorksheet("09 Từ điển dữ liệu");
+  // 11. Data dictionary ----------------------------------------------------------------------------------------
+  const dictionary = workbook.addWorksheet("11 Từ điển dữ liệu");
   titleBlock(dictionary, "TỪ ĐIỂN DỮ LIỆU & CÁCH TÍNH", subtitle, 3);
   table(dictionary, [{ header: "Mục", key: "item", width: 30 }, { header: "Giải thích", key: "note", width: 110 }], [
     { item: "Chiều phân tích", note: "Thời gian: Năm · Quý · Tháng · Ngày · Thứ · Ngày thường/Cuối tuần · Giờ · Khung giờ. Địa điểm: Đối tác · Tỉnh/TP · Site/Bãi xe · Loại site · Mô hình vận hành · Phân khu. Xe & khách: Loại xe · Biển số · Hãng/Dòng/Màu xe · Mã khách hàng · Nhóm khách · Đối tượng vé tháng · Căn hộ/Phòng ban. Ra vào: Giờ ra · Qua đêm · Nhóm thời gian gửi · Hình thức thanh toán · Trạng thái." },
     { item: "Chỉ số", note: "Số lượt · Thời gian (phút/giờ) · Phí · Đã thu · Còn phải thu · Phí vé tháng · Sức chứa bãi. Cộng 'Số lượt' để đếm lượt, cộng 'Đã thu' để ra doanh thu." },
+    { item: "Parking lot type · Lane type · Parking model", note: "Lấy từ Parking Model đã áp dụng cho bãi ở bước triển khai site. Bãi chưa áp model: Loại bãi lấy theo loại site, Lane type ghi theo số làn (vd. 1 IN + 1 OUT), Parking model ghi chế độ MODE_x." },
+    { item: "Trạm/Làn vào – ra", note: "Làn xe đi qua, lấy theo thứ tự: cổng ghi trên vé, cổng của lệnh cho xe ra, cổng của camera làn đọc biển số. Để trống khi hệ thống không ghi nhận làn. Danh mục đầy đủ ở sheet '09 Site & Làn'." },
+    { item: "Giao dịch (dữ liệu gốc)", note: "Mỗi bản ghi thanh toán một dòng, kể cả thất bại, đang chờ và đã hoàn tiền. 'Doanh thu ghi nhận' chỉ tính giao dịch thành công. Bảng Excel tên 'GiaoDich'." },
     { item: "Khung giờ", note: "Đêm 0–6h · Sáng sớm 6–9h · Sáng 9–12h · Trưa 12–14h · Chiều 14–17h · Tối 17–20h · Khuya 20–24h (theo giờ vào)." },
     { item: "Còn phải thu", note: "Phí lượt gửi trừ số đã thu, chỉ với khách vãng lai. Lượt vé tháng không phát sinh phí lượt." },
     { item: "Lượt vào / Lượt ra", note: "Mỗi lượt gửi xe (parking session) có thời điểm vào trong kỳ là một lượt vào. Lượt ra là lượt đã hoàn tất. Xe vào trong kỳ nhưng chưa ra được tính là 'Đang gửi'." },
@@ -352,7 +416,7 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
     { item: "Vòng quay chỗ", note: "Lượt vào trong kỳ chia cho sức chứa cấu hình của bãi." },
     { item: "Giờ", note: "Mọi thời điểm hiển thị theo giờ Việt Nam (UTC+7)." },
     { item: "Mã khách hàng", note: "Khóa liên kết xe, vé tháng và khách hàng. Tên và số điện thoại chủ xe chỉ có khi tài khoản xuất được cấp quyền xem dữ liệu chủ xe." },
-    { item: "Tự phân tích bằng PivotTable", note: "Sheet '07 Ra vào (dữ liệu gốc)' là bảng Excel tên 'RaVao'. Chọn một ô trong bảng → Insert/Chèn → PivotTable, kéo các chiều (Tháng, Bãi xe, Nhóm khách…) vào Rows/Columns và 'Số lượt' hoặc 'Đã thu' vào Values." },
+    { item: "Tự phân tích bằng PivotTable", note: "Các sheet dữ liệu gốc là bảng Excel: '07 Ra vào' (RaVao), '08 Giao dịch' (GiaoDich), '09 Site & Làn' (SiteLan). Chọn một ô trong bảng → Insert/Chèn → PivotTable, kéo các chiều (Tháng, Bãi xe, Nhóm khách…) vào Rows/Columns và 'Số lượt' hoặc 'Đã thu' vào Values." },
     { item: "Giới hạn", note: "Mỗi lần xuất đọc tối đa 100.000 lượt gửi. Thu hẹp kỳ báo cáo hoặc chọn từng đối tác/bãi nếu dữ liệu lớn hơn." },
   ], { freeze: false });
   dictionary.getColumn(2).alignment = { wrapText: true, vertical: "top" };
@@ -364,7 +428,7 @@ export async function buildParking360Workbook(model: Parking360Model, meta: Work
   }
 
   const counts: Record<string, number> = {
-    "Lượt ra vào": model.facts.length, "Bãi xe": model.lots.length, "Xe": model.vehicles.length, "Vé tháng": model.passes.length,
+    "Lượt ra vào": model.facts.length, "Giao dịch": model.transactions.length, "Làn": model.lanes.length, "Bãi xe": model.lots.length, "Xe": model.vehicles.length, "Vé tháng": model.passes.length,
   };
   const buffer = await workbook.xlsx.writeBuffer();
   return { buffer: Buffer.from(buffer), counts };
