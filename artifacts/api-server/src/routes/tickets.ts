@@ -1143,7 +1143,7 @@ const cardPassPolicyInput = z.object({
   vehicleType: z.enum(["car", "motorbike", "truck"]),
   monthlyFee: z.number().min(0).max(1000000000),
   termMonths: z.number().int().min(1).max(24),
-  maxVehicles: z.number().int().min(1).max(100),
+  maxVehicles: z.number().int().min(1).max(100000),
   maxVehiclesPerEmployee: z.number().int().min(1).max(100).default(1),
   maxVehiclesPerApartment: z.number().int().min(1).max(100).default(1),
   allowedLotIds: z.array(z.number().int().positive()).max(500),
@@ -2937,8 +2937,11 @@ router.get("/access-history", async (req, res): Promise<void> => {
 
 router.get("/", async (req, res) => {
   try {
-    const { lotId, status, limit } = req.query;
+    const { lotId, status, limit, businessType } = req.query;
     let tickets = await db.select().from(ticketsTable).orderBy(desc(ticketsTable.createdAt));
+    // businessType=transient → per-trip tickets only (hourly/daily/free); businessType=monthly → monthly passes only.
+    if (businessType === "transient") tickets = tickets.filter((t) => t.ticketType !== "monthly");
+    if (businessType === "monthly") tickets = tickets.filter((t) => t.ticketType === "monthly");
     if (req.auth?.role === "partner_admin") tickets = tickets.filter((t) => t.partnerId === req.auth?.partnerId && req.auth?.allowedLotIds.includes(t.lotId));
     if (req.auth?.role === "lot_admin" || req.auth?.role === "staff") tickets = tickets.filter((t) => t.lotId === req.auth?.parkingLotId && req.auth.allowedLotIds.includes(t.lotId));
     if (req.auth?.role === "technical_admin") tickets = tickets.filter((t) => req.auth?.allowedLotIds.includes(t.lotId));

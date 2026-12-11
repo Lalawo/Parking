@@ -3774,7 +3774,7 @@ export const createCardPassPolicyBodyMonthlyFeeMin = 0;
 
 export const createCardPassPolicyBodyTermMonthsMax = 24;
 
-export const createCardPassPolicyBodyMaxVehiclesMax = 100;
+export const createCardPassPolicyBodyMaxVehiclesMax = 100000;
 
 export const createCardPassPolicyBodyMaxVehiclesPerEmployeeMax = 100;
 
@@ -3842,7 +3842,7 @@ export const updateCardPassPolicyBodyMonthlyFeeMin = 0;
 
 export const updateCardPassPolicyBodyTermMonthsMax = 24;
 
-export const updateCardPassPolicyBodyMaxVehiclesMax = 100;
+export const updateCardPassPolicyBodyMaxVehiclesMax = 100000;
 
 export const updateCardPassPolicyBodyMaxVehiclesPerEmployeeMax = 100;
 

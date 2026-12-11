@@ -142,9 +142,21 @@ function passStatus(ticket: any): string {
   return "active";
 }
 
+const MAX_POLICY_VEHICLES = 100000;
+const DEFAULT_POLICY_VEHICLES = 1000;
+const POLICY_VEHICLE_NAMES: Record<string, string> = { car: "Ô tô", motorbike: "Xe máy", truck: "Xe tải" };
+const policyInputClass = "w-full rounded-lg border bg-background px-3 py-2 text-sm font-normal text-foreground";
+function PolicyField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return <label className="block space-y-1 text-xs font-semibold text-muted-foreground">
+    <span>{label}</span>
+    {children}
+    {hint && <span className="block font-normal">{hint}</span>}
+  </label>;
+}
+
 export function VehicleCardPolicySettings({ token, lots }: { token: string; lots: Array<{ id: number; name: string; city: string }> }) {
   const [policies, setPolicies] = useState<any[]>([]);
-  const [form, setForm] = useState({ code: "", name: "", vehicleType: "car", monthlyFee: "0", termMonths: "1", maxVehicles: "1", maxVehiclesPerEmployee: "1", maxVehiclesPerApartment: "1", allowedLotIds: "", allowedZones: "", renewalWindowDays: "30" });
+  const [form, setForm] = useState({ code: "", name: "", vehicleType: "car", monthlyFee: "0", termMonths: "1", maxVehicles: String(DEFAULT_POLICY_VEHICLES), maxVehiclesPerEmployee: "1", maxVehiclesPerApartment: "1", allowedLotIds: "", allowedZones: "", renewalWindowDays: "30" });
   const [editingId, setEditingId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -161,7 +173,7 @@ export function VehicleCardPolicySettings({ token, lots }: { token: string; lots
     } finally { setLoading(false); }
   };
   useEffect(() => { void load().catch((e) => setError(e.message)); }, [token]);
-  const reset = () => { setEditingId(null); setForm({ code: "", name: "", vehicleType: "car", monthlyFee: "0", termMonths: "1", maxVehicles: "1", maxVehiclesPerEmployee: "1", maxVehiclesPerApartment: "1", allowedLotIds: "", allowedZones: "", renewalWindowDays: "30" }); };
+  const reset = () => { setEditingId(null); setForm({ code: "", name: "", vehicleType: "car", monthlyFee: "0", termMonths: "1", maxVehicles: String(DEFAULT_POLICY_VEHICLES), maxVehiclesPerEmployee: "1", maxVehiclesPerApartment: "1", allowedLotIds: "", allowedZones: "", renewalWindowDays: "30" }); };
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); setSaving(true); setError("");
     const payload = {
@@ -199,29 +211,28 @@ export function VehicleCardPolicySettings({ token, lots }: { token: string; lots
   return <section className="rounded-2xl border bg-card p-5 space-y-4">
     <div><h2 className="font-bold">Loại thẻ, chính sách và quyền vào bãi</h2><p className="mt-1 text-xs text-muted-foreground">Quy tắc áp dụng phí, kỳ hạn, hạn mức xe, bãi và khu vực. Để trống danh sách bãi/khu vực nghĩa là áp dụng mọi bãi/khu vực.</p></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <form onSubmit={save} className="grid gap-3 md:grid-cols-3">
-      <input required aria-label="Mã chính sách" placeholder="Mã chính sách" value={form.code} onChange={(e) => set("code", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <input required aria-label="Tên chính sách" placeholder="Tên loại thẻ/vé" value={form.name} onChange={(e) => set("name", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <select aria-label="Loại xe" value={form.vehicleType} onChange={(e) => set("vehicleType", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm"><option value="car">Ô tô</option><option value="motorbike">Xe máy</option><option value="truck">Xe tải</option></select>
-      <input required type="number" min="0" aria-label="Phí tháng" placeholder="Phí tháng (VND)" value={form.monthlyFee} onChange={(e) => set("monthlyFee", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <input required type="number" min="1" max="24" aria-label="Số tháng mỗi kỳ" placeholder="Số tháng mỗi kỳ" value={form.termMonths} onChange={(e) => set("termMonths", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <input required type="number" min="1" aria-label="Hạn mức xe" placeholder="Số xe tối đa" value={form.maxVehicles} onChange={(e) => set("maxVehicles", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <input required type="number" min="1" max="100" aria-label="Hạn mức xe mỗi nhân viên" placeholder="Xe tối đa / nhân viên" value={form.maxVehiclesPerEmployee} onChange={(e) => set("maxVehiclesPerEmployee", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <input required type="number" min="1" max="100" aria-label="Hạn mức xe mỗi căn hộ" placeholder="Xe tối đa / căn hộ" value={form.maxVehiclesPerApartment} onChange={(e) => set("maxVehiclesPerApartment", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <label className="space-y-1 text-xs font-semibold text-muted-foreground">
-        Bãi được phép · để trống nghĩa là mọi bãi
+    <form onSubmit={save} className="grid items-start gap-3 md:grid-cols-3">
+      <PolicyField label="Mã chính sách"><input required aria-label="Mã chính sách" placeholder="Ví dụ VT-OTO" value={form.code} onChange={(e) => set("code", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Tên loại thẻ / vé"><input required aria-label="Tên chính sách" placeholder="Ví dụ Vé tháng ô tô" value={form.name} onChange={(e) => set("name", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Loại xe"><select aria-label="Loại xe" value={form.vehicleType} onChange={(e) => set("vehicleType", e.target.value)} className={policyInputClass}><option value="car">Ô tô</option><option value="motorbike">Xe máy</option><option value="truck">Xe tải</option></select></PolicyField>
+      <PolicyField label="Phí tháng (VND)"><input required type="number" min="0" aria-label="Phí tháng" value={form.monthlyFee} onChange={(e) => set("monthlyFee", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Số tháng mỗi kỳ"><input required type="number" min="1" max="24" aria-label="Số tháng mỗi kỳ" value={form.termMonths} onChange={(e) => set("termMonths", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Số vé tối đa đang hiệu lực" hint="Tổng suất của chính sách trên mọi bãi được phép"><input required type="number" min="1" max={MAX_POLICY_VEHICLES} aria-label="Hạn mức xe" value={form.maxVehicles} onChange={(e) => set("maxVehicles", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Xe tối đa mỗi nhân viên"><input required type="number" min="1" max="100" aria-label="Hạn mức xe mỗi nhân viên" value={form.maxVehiclesPerEmployee} onChange={(e) => set("maxVehiclesPerEmployee", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Xe tối đa mỗi căn hộ"><input required type="number" min="1" max="100" aria-label="Hạn mức xe mỗi căn hộ" value={form.maxVehiclesPerApartment} onChange={(e) => set("maxVehiclesPerApartment", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Bãi được phép" hint="Giữ Ctrl/Cmd để chọn nhiều bãi · để trống nghĩa là mọi bãi">
         <select multiple aria-label="Bãi được phép" value={form.allowedLotIds ? form.allowedLotIds.split(",").filter(Boolean) : []}
           onChange={(e) => set("allowedLotIds", Array.from(e.target.selectedOptions, (option) => option.value).join(","))}
-          className="min-h-24 w-full rounded-lg border bg-background px-3 py-2 text-sm font-normal text-foreground">
+          className={`${policyInputClass} min-h-24`}>
           {lots.map((lot) => <option key={lot.id} value={lot.id}>{lot.name}{lot.city ? ` · ${lot.city}` : ""} · ID {lot.id}</option>)}
         </select>
-      </label>
-      <input aria-label="Khu vực được phép" placeholder="Khu vực được phép, ví dụ A,B" value={form.allowedZones} onChange={(e) => set("allowedZones", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
-      <input required type="number" min="0" max="365" aria-label="Số ngày được gia hạn sớm" placeholder="Cửa sổ gia hạn (ngày)" value={form.renewalWindowDays} onChange={(e) => set("renewalWindowDays", e.target.value)} className="rounded-lg border bg-background px-3 py-2 text-sm" />
+      </PolicyField>
+      <PolicyField label="Khu vực được phép" hint="Cách nhau bằng dấu phẩy · để trống nghĩa là mọi khu"><input aria-label="Khu vực được phép" placeholder="Ví dụ A,B" value={form.allowedZones} onChange={(e) => set("allowedZones", e.target.value)} className={policyInputClass} /></PolicyField>
+      <PolicyField label="Cho gia hạn sớm trước (ngày)"><input required type="number" min="0" max="365" aria-label="Số ngày được gia hạn sớm" value={form.renewalWindowDays} onChange={(e) => set("renewalWindowDays", e.target.value)} className={policyInputClass} /></PolicyField>
       <div className="md:col-span-3 flex gap-2"><button disabled={saving} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">{saving ? "Đang lưu…" : editingId ? "Lưu chỉnh sửa" : "Tạo chính sách"}</button>{editingId && <button type="button" onClick={reset} className="rounded-lg border px-4 py-2 text-sm">Hủy sửa</button>}</div>
     </form>
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="py-2">Mã / Loại thẻ</th><th>Phương tiện</th><th>Phí / kỳ hạn</th><th>Hạn mức / phạm vi</th><th>Trạng thái</th><th></th></tr></thead><tbody>
-      {policies.map((policy) => <tr key={policy.id} className="border-b last:border-0"><td className="py-3 font-medium">{policy.code} · {policy.name}</td><td>{policy.vehicleType}</td><td>{Number(policy.monthlyFee).toLocaleString("vi-VN")}₫ · {policy.termMonths} tháng</td><td>{policy.maxVehicles} xe toàn chính sách · {policy.maxVehiclesPerEmployee} / nhân viên · {policy.maxVehiclesPerApartment} / căn hộ · {policy.allowedLotIds.length ? `${policy.allowedLotIds.length} bãi` : "mọi bãi"} · {policy.allowedZones.length ? policy.allowedZones.join(", ") : "mọi khu"}</td><td>{policy.enabled ? "Đang bật" : "Đã tắt"}</td><td className="space-x-2 whitespace-nowrap"><button onClick={() => edit(policy)} disabled={loading || saving || busyPolicyId !== null} className="text-primary disabled:opacity-50">Sửa</button><button onClick={() => void toggle(policy)} disabled={loading || saving || busyPolicyId !== null} className="text-primary disabled:opacity-50">{busyPolicyId === policy.id ? "Đang lưu…" : policy.enabled ? "Tắt" : "Bật"}</button></td></tr>)}
+      {policies.map((policy) => <tr key={policy.id} className="border-b last:border-0"><td className="py-3 font-medium">{policy.code} · {policy.name}</td><td>{POLICY_VEHICLE_NAMES[policy.vehicleType] ?? policy.vehicleType}</td><td>{Number(policy.monthlyFee).toLocaleString("vi-VN")}₫ · {policy.termMonths} tháng</td><td>{policy.maxVehicles.toLocaleString("vi-VN")} vé tối đa · {policy.maxVehiclesPerEmployee} / nhân viên · {policy.maxVehiclesPerApartment} / căn hộ · {policy.allowedLotIds.length ? `${policy.allowedLotIds.length} bãi` : "mọi bãi"} · {policy.allowedZones.length ? policy.allowedZones.join(", ") : "mọi khu"}</td><td>{policy.enabled ? "Đang bật" : "Đã tắt"}</td><td className="space-x-2 whitespace-nowrap"><button onClick={() => edit(policy)} disabled={loading || saving || busyPolicyId !== null} className="text-primary disabled:opacity-50">Sửa</button><button onClick={() => void toggle(policy)} disabled={loading || saving || busyPolicyId !== null} className="text-primary disabled:opacity-50">{busyPolicyId === policy.id ? "Đang lưu…" : policy.enabled ? "Tắt" : "Bật"}</button></td></tr>)}
       {loading && <tr><td colSpan={6} className="py-5 text-center text-muted-foreground">Đang tải chính sách…</td></tr>}
       {!loading && policies.length === 0 && <tr><td colSpan={6} className="py-5 text-center text-muted-foreground">Chưa có chính sách. Tạo chính sách đầu tiên để bãi có thể cấp thẻ theo quy tắc chuẩn.</td></tr>}
     </tbody></table></div>
