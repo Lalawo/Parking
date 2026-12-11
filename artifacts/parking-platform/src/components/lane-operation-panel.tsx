@@ -108,11 +108,24 @@ function LiveCameraFeed({ kind, direction, laneName, lotId, laneKey }: Pick<Lane
   );
 }
 
-/** Polls the plate the lane's camera last sent and reports each new one once. */
-function useLanePlate(lotId: number | null, laneKey: string | null, onPlate?: (plate: string) => void) {
+type LanePlate = { id: number; plateNumber: string; confidence: number; lowConfidence?: boolean };
+type LaneCameraSignal = { online: boolean; status: string; lastSeenAt: string | null; silentMinutes: number | null; offlineAfterMinutes: number };
+type LanePlateState = { cameraAttached: boolean; camera: LaneCameraSignal | null; minConfidence: number | null; lowPlate: LanePlate | null; dismissLowPlate: () => void };
+
+const timeVi = (value: string | null) => value ? new Date(value).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }) : null;
+
+/**
+ * Polls the plate the lane's camera last sent and reports each new one once. A plate read below the lot's
+ * confidence threshold is not filled in: it is offered to the operator, who checks the vehicle first.
+ */
+function useLanePlate(lotId: number | null, laneKey: string | null, onPlate?: (plate: string) => void): LanePlateState {
   const token = useAuthStore((state) => state.token);
   const [cameraAttached, setCameraAttached] = useState(false);
+  const [camera, setCamera] = useState<LaneCameraSignal | null>(null);
+  const [minConfidence, setMinConfidence] = useState<number | null>(null);
+  const [lowPlate, setLowPlate] = useState<LanePlate | null>(null);
   useEffect(() => {
+    setLowPlate(null);
     if (!lotId || !laneKey || !token || !onPlate) return;
     let alive = true;
     let lastId: number | null | undefined;
@@ -123,11 +136,16 @@ function useLanePlate(lotId: number | null, laneKey: string | null, onPlate?: (p
           headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
         });
         if (!response.ok || !alive) return;
-        const data = await response.json() as { cameraAttached?: boolean; plate: { id: number; plateNumber: string } | null };
+        const data = await response.json() as { cameraAttached?: boolean; camera?: LaneCameraSignal; minConfidence?: number; plate: LanePlate | null };
         setCameraAttached(Boolean(data.cameraAttached));
+        setCamera(data.camera ?? null);
+        setMinConfidence(typeof data.minConfidence === "number" ? data.minConfidence : null);
         const id = data.plate?.id ?? null;
         // The first answer only sets the baseline, so an old plate is not filled in when the screen opens.
-        if (lastId !== undefined && id !== null && id !== lastId && data.plate) onPlate(data.plate.plateNumber);
+        if (lastId !== undefined && id !== null && id !== lastId && data.plate) {
+          if (data.plate.lowConfidence) setLowPlate(data.plate);
+          else { setLowPlate(null); onPlate(data.plate.plateNumber); }
+        }
         lastId = id ?? lastId ?? null;
       } catch { /* keep polling */ }
     };
@@ -135,7 +153,7 @@ function useLanePlate(lotId: number | null, laneKey: string | null, onPlate?: (p
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void poll(); }, 2_000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [lotId, laneKey, token, onPlate]);
-  return cameraAttached;
+  return { cameraAttached, camera, minConfidence, lowPlate, dismissLowPlate: () => setLowPlate(null) };
 }
 
 export function LaneOperationPanel({
@@ -152,7 +170,9 @@ export function LaneOperationPanel({
   onPlateDetected,
 }: LaneOperationPanelProps) {
   const [rejected, setRejected] = useState(false);
-  const cameraSendsPlates = useLanePlate(lotId, laneKey, onPlateDetected);
+  const lanePlate = useLanePlate(lotId, laneKey, onPlateDetected);
+  const cameraSendsPlates = lanePlate.cameraAttached && lanePlate.camera?.online !== false;
+  const cameraSilent = lanePlate.cameraAttached && lanePlate.camera?.online === false;
   const isEntry = direction === "entry";
 
   useEffect(() => setRejected(false), [plateNumber, hasVehicle]);
@@ -181,6 +201,30 @@ export function LaneOperationPanel({
         <p className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400" data-testid="lane-plate-auto">
           <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />Camera đã gắn: biển số sẽ tự điền khi xe tới.
         </p>
+      )}
+
+      {cameraSilent && (
+        <p role="alert" className="flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/5 px-3 py-2 text-xs font-medium text-red-700 dark:text-red-400" data-testid="lane-camera-offline">
+          <VideoOff className="h-4 w-4 shrink-0" />
+          {lanePlate.camera?.lastSeenAt
+            ? `Camera biển số mất kết nối: không gửi tín hiệu từ ${timeVi(lanePlate.camera.lastSeenAt)} (quá ${lanePlate.camera.offlineAfterMinutes} phút).`
+            : "Camera biển số chưa gửi tín hiệu lần nào."}
+          {" "}Nhập biển số bằng tay và báo kỹ thuật kiểm tra camera.
+        </p>
+      )}
+
+      {lanePlate.lowPlate && onPlateDetected && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-300" data-testid="lane-plate-low-confidence">
+          <CircleAlert className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            Camera đọc được <strong className="font-mono">{lanePlate.lowPlate.plateNumber}</strong> nhưng độ tin cậy chỉ {lanePlate.lowPlate.confidence}% (ngưỡng {lanePlate.minConfidence ?? 80}%).
+            {" "}Nhìn biển số thật của xe trước khi dùng, hoặc tự gõ biển số.
+          </span>
+          <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => { const plate = lanePlate.lowPlate!.plateNumber; lanePlate.dismissLowPlate(); onPlateDetected(plate); }}>
+            Đã kiểm tra, dùng biển này
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={lanePlate.dismissLowPlate}>Bỏ qua</Button>
+        </div>
       )}
 
       <section className="rounded-xl border border-border bg-card p-4" aria-label={`Các bước ${isEntry ? "xe vào" : "xe ra"}`} data-testid={`lane-process-steps-${direction}`}>

@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import express, { Router, type Request, type Response } from "express";
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
-import { camerasTable, db, devicesTable, lprLogsTable, parkingGatesTable } from "@workspace/db";
+import { camerasTable, db, devicesTable, lprLogsTable, parkingGatesTable, parkingLotsTable } from "@workspace/db";
 import { requireAuth } from "../lib/auth-middleware";
 import {
-  BARRIER_KINDS, BARRIER_OPEN_METHODS, cameraPushKey, cameraPushKeyMatches, extractPlateEvent,
-  maskCameraUrl, parseCameraAddress, type CameraKind,
+  BARRIER_KINDS, BARRIER_OPEN_METHODS, LANE_SETTING_LIMITS, cameraPushKey, cameraPushKeyMatches, cameraSignal, extractPlateEvent,
+  laneSettingsOf, maskCameraUrl, parseCameraAddress, parseLaneSettingsUpdate, type CameraKind, type LaneSettings,
 } from "../lib/lane-equipment";
 
 /**
@@ -17,7 +17,21 @@ import {
 const router = Router();
 const ffmpeg = process.env.FFMPEG_PATH || "ffmpeg";
 const MANAGE_ROLES = ["super_admin", "partner_admin", "lot_admin", "technical_admin"];
-const PLATE_FRESH_MS = 90_000;
+
+async function lotLaneSettings(lotId: number): Promise<LaneSettings> {
+  const [lot] = await db.select({
+    anprMinConfidence: parkingLotsTable.anprMinConfidence,
+    lanePlateHoldSeconds: parkingLotsTable.lanePlateHoldSeconds,
+    cameraOfflineMinutes: parkingLotsTable.cameraOfflineMinutes,
+  }).from(parkingLotsTable).where(eq(parkingLotsTable.id, lotId)).limit(1);
+  return laneSettingsOf(lot);
+}
+
+/** Stores "offline" on cameras that went silent, so device lists elsewhere agree with the lane screens. */
+async function markSilentCameras(cameras: Camera[], settings: LaneSettings) {
+  const silent = cameras.filter((camera) => camera.gateId && camera.status === "online" && !cameraSignal(camera, settings.cameraOfflineMinutes).online);
+  if (silent.length) await db.update(camerasTable).set({ status: "offline" }).where(inArray(camerasTable.id, silent.map((camera) => camera.id)));
+}
 
 type Gate = typeof parkingGatesTable.$inferSelect;
 type Camera = typeof camerasTable.$inferSelect;
@@ -86,13 +100,16 @@ function probeStream(url: string, timeoutMs = 8_000): Promise<boolean> {
   });
 }
 
-function cameraView(camera: Camera | undefined, lastPlate?: { plateNumber: string; processedAt: Date } | null) {
+function cameraView(camera: Camera | undefined, lastPlate?: { plateNumber: string; processedAt: Date } | null, offlineMinutes?: number) {
   if (!camera) return null;
+  const signal = offlineMinutes ? cameraSignal(camera, offlineMinutes) : null;
   return {
     id: camera.id,
     name: camera.name,
     address: maskCameraUrl(camera.rtspUrl || camera.streamUrl),
-    status: camera.status,
+    status: signal?.status ?? camera.status,
+    lastSeenAt: camera.lastOnline,
+    silentMinutes: signal?.silentMinutes ?? null,
     pushPath: camera.lprEnabled ? pushPath(camera.id) : null,
     lastPlate: lastPlate?.plateNumber ?? null,
     lastPlateAt: lastPlate?.processedAt ?? null,
@@ -165,12 +182,20 @@ router.get("/lane-plate", async (req, res): Promise<void> => {
   const cameras = await db.select().from(camerasTable).where(eq(camerasTable.lotId, lotId));
   const { anpr } = laneCameras(gate, cameras);
   if (!anpr) { res.json({ plate: null, cameraAttached: false }); return; }
+  const settings = await lotLaneSettings(lotId);
+  const signal = cameraSignal(anpr, settings.cameraOfflineMinutes);
+  if (anpr.status === "online" && !signal.online) await markSilentCameras([anpr], settings);
   const [latest] = await db.select().from(lprLogsTable).where(and(
-    eq(lprLogsTable.cameraId, anpr.id), gte(lprLogsTable.processedAt, new Date(Date.now() - PLATE_FRESH_MS)),
+    eq(lprLogsTable.cameraId, anpr.id), gte(lprLogsTable.processedAt, new Date(Date.now() - settings.lanePlateHoldSeconds * 1000)),
   )).orderBy(desc(lprLogsTable.processedAt)).limit(1);
   res.json({
     cameraAttached: true,
-    plate: latest ? { id: latest.id, plateNumber: latest.plateNumber, confidence: latest.confidence, processedAt: latest.processedAt } : null,
+    camera: { online: signal.online, status: signal.status, lastSeenAt: signal.lastSeenAt, silentMinutes: signal.silentMinutes, offlineAfterMinutes: settings.cameraOfflineMinutes },
+    minConfidence: settings.anprMinConfidence,
+    plate: latest ? {
+      id: latest.id, plateNumber: latest.plateNumber, confidence: latest.confidence, processedAt: latest.processedAt,
+      lowConfidence: latest.confidence < settings.anprMinConfidence,
+    } : null,
   });
 });
 
@@ -193,6 +218,8 @@ router.get("/", async (req, res): Promise<void> => {
   const gates = (await db.select().from(parkingGatesTable).where(eq(parkingGatesTable.lotId, lotId)).orderBy(asc(parkingGatesTable.id)))
     .filter((gate) => gate.status !== "maintenance" || !gate.notes?.includes("Làn đã bỏ"));
   const cameras = await db.select().from(camerasTable).where(eq(camerasTable.lotId, lotId));
+  const settings = await lotLaneSettings(lotId);
+  await markSilentCameras(cameras, settings);
   const deviceIds = gates.map((gate) => gate.deviceId).filter((id): id is number => id !== null);
   const barriers = deviceIds.length
     ? await db.select().from(devicesTable).where(and(inArray(devicesTable.id, deviceIds), eq(devicesTable.type, "barrier")))
@@ -208,6 +235,8 @@ router.get("/", async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
   res.json({
     lotId,
+    settings,
+    settingLimits: LANE_SETTING_LIMITS,
     barrierKinds: BARRIER_KINDS,
     barrierOpenMethods: BARRIER_OPEN_METHODS,
     lanes: gates.map((gate) => {
@@ -218,7 +247,7 @@ router.get("/", async (req, res): Promise<void> => {
         name: gate.name,
         laneKey: gate.laneKey,
         direction: laneDirection(gate),
-        camera: cameraView(anpr, anpr ? lastPlates.get(anpr.id) : null),
+        camera: cameraView(anpr, anpr ? lastPlates.get(anpr.id) : null, settings.cameraOfflineMinutes),
         overviewCamera: cameraView(overview),
         barrier: barrier ? {
           id: barrier.id,
@@ -229,6 +258,39 @@ router.get("/", async (req, res): Promise<void> => {
       };
     }),
   });
+});
+
+// Lane settings of a lot: ANPR confidence threshold, plate hold time, camera offline limit.
+router.put("/settings", async (req, res): Promise<void> => {
+  const auth = req.auth!;
+  if (!MANAGE_ROLES.includes(auth.role)) {
+    res.status(403).json({ error: "Vai trò này không được đổi cài đặt làn." });
+    return;
+  }
+  const lotId = Number(req.query.lotId ?? auth.parkingLotId);
+  if (!Number.isSafeInteger(lotId) || lotId < 1) {
+    res.status(400).json({ error: "Hãy chọn bãi xe." });
+    return;
+  }
+  if (auth.role !== "super_admin" && !auth.allowedLotIds.includes(lotId)) {
+    res.status(403).json({ error: "Bãi xe ngoài phạm vi được cấp." });
+    return;
+  }
+  const parsed = parseLaneSettingsUpdate(req.body);
+  if ("error" in parsed) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const [lot] = await db.update(parkingLotsTable).set(parsed.values).where(eq(parkingLotsTable.id, lotId)).returning({
+    anprMinConfidence: parkingLotsTable.anprMinConfidence,
+    lanePlateHoldSeconds: parkingLotsTable.lanePlateHoldSeconds,
+    cameraOfflineMinutes: parkingLotsTable.cameraOfflineMinutes,
+  });
+  if (!lot) {
+    res.status(404).json({ error: "Không tìm thấy bãi xe." });
+    return;
+  }
+  res.json({ settings: laneSettingsOf(lot) });
 });
 
 // Attach (or replace) a camera: only its address is needed.
