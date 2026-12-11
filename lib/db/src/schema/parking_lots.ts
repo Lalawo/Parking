@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, numeric, timestamp, pgEnum, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, numeric, timestamp, pgEnum, uniqueIndex, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { sql } from "drizzle-orm";
@@ -37,6 +37,10 @@ export const parkingLotsTable = pgTable("parking_lots", {
   lanePlateHoldSeconds: integer("lane_plate_hold_seconds").notNull().default(90),
   /** A lane camera silent for longer than this (minutes) is shown as offline. */
   cameraOfflineMinutes: integer("camera_offline_minutes").notNull().default(10),
+  /** Send an open command to the lane barrier when an entry is recorded or an exit is approved. */
+  barrierAutoOpen: boolean("barrier_auto_open").notNull().default(true),
+  /** Last time the on-site barrier agent of this lot asked for commands. */
+  barrierAgentLastSeenAt: timestamp("barrier_agent_last_seen_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
   uniqueIndex("parking_lots_simulation_code_unique").on(table.simulationCode)

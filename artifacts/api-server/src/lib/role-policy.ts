@@ -135,7 +135,8 @@ export function roleCanAccessPath(role: string, path: string) {
   if (path === "/vehicles/customer-ledger") return role === "lot_admin";
   if (path === "/vehicles/blacklist" || /^\/vehicles\/blacklist\/\d+$/.test(path)) return ["super_admin", "lot_admin", "staff"].includes(role);
   if (path === "/staff/me") return role === "staff";
-  if (role === "staff" && path.startsWith("/local-core") && !["/local-core/events/access", "/local-core/events/entry", "/local-core/events/exit", "/local-core/status", "/local-core/sessions"].includes(path)) return false;
+  // Staff may also read the sync state of a lane event (the route limits it to their own lanes).
+  if (role === "staff" && path.startsWith("/local-core") && !["/local-core/events/access", "/local-core/events/entry", "/local-core/events/exit", "/local-core/status", "/local-core/sessions"].includes(path) && !/^\/local-core\/events\/[0-9a-f-]{36}$/i.test(path)) return false;
   if (path === "/tickets/portal-access/me") {
     return ["super_admin", "partner_admin", "lot_admin", "staff", "technical_admin"].includes(role);
   }

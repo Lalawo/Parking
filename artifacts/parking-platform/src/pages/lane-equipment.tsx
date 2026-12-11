@@ -5,6 +5,7 @@ import { Camera, Check, ChevronDown, Copy, DoorOpen, Loader2, Unplug, Video } fr
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/auth-store";
+import { BarrierStatus, type BarrierOpenResult } from "@/components/barrier-status";
 
 /**
  * Gắn camera & barie vào làn — chỉ những thông tin tối thiểu:
@@ -20,7 +21,12 @@ type Lane = {
 };
 type LaneSettings = { anprMinConfidence: number; lanePlateHoldSeconds: number; cameraOfflineMinutes: number };
 type Limits = Record<keyof LaneSettings, { min: number; max: number; fallback: number }>;
-type Equipment = { lotId: number; lanes: Lane[]; barrierKinds: Option[]; barrierOpenMethods: Option[]; settings?: LaneSettings; settingLimits?: Limits };
+type BarrierAgent = { path: string | null; lastSeenAt: string | null; online: boolean };
+type Equipment = {
+  lotId: number; lanes: Lane[]; barrierKinds: Option[]; barrierOpenMethods: Option[]; settings?: LaneSettings; settingLimits?: Limits;
+  barrierAutoOpen?: boolean; barrierAgent?: BarrierAgent;
+};
+const COMMAND_METHODS = new Set(["camera_relay", "network_controller"]);
 
 function timeVi(value: string | null | undefined) {
   if (!value) return null;
@@ -143,11 +149,14 @@ function CameraSlot({ lane, kind, onSaved }: { lane: Lane; kind: "anpr" | "overv
 
 function BarrierSlot({ lane, kinds, methods, onSaved }: { lane: Lane; kinds: Option[]; methods: Option[]; onSaved: () => void }) {
   const api = useApi();
+  const token = useAuthStore((state) => state.token);
   const [kind, setKind] = useState(lane.barrier?.kind ?? "");
   const [openMethod, setOpenMethod] = useState(lane.barrier?.openMethod ?? "");
   const [address, setAddress] = useState(lane.barrier?.address ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [testResult, setTestResult] = useState<BarrierOpenResult | null>(null);
+  const [testing, setTesting] = useState(false);
   const needsAddress = methods.find((method) => method.value === openMethod)?.needsAddress ?? false;
   const unchanged = kind === (lane.barrier?.kind ?? "") && openMethod === (lane.barrier?.openMethod ?? "") && address === (lane.barrier?.address ?? "");
 
@@ -162,21 +171,115 @@ function BarrierSlot({ lane, kinds, methods, onSaved }: { lane: Lane; kinds: Opt
     } finally { setBusy(false); }
   };
 
+  const testOpen = async () => {
+    setTesting(true); setTestResult(null); setNotice(null);
+    try {
+      const response = await fetch(`${apiBase}/api/lane-equipment/${lane.gateId}/barrier/test-open`, {
+        method: "POST", cache: "no-store", headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const body = await response.json().catch(() => ({}));
+      if (body && typeof body.message === "string" && typeof body.status === "string") setTestResult(body as BarrierOpenResult);
+      else setNotice({ kind: "error", text: typeof body.error === "string" ? body.error : "Không gửi được lệnh thử." });
+    } catch {
+      setNotice({ kind: "error", text: "Không kết nối được máy chủ." });
+    } finally { setTesting(false); }
+  };
+  const canTest = Boolean(lane.barrier?.openMethod && COMMAND_METHODS.has(lane.barrier.openMethod)) && unchanged;
+
   return (
     <div className="rounded-lg border border-border p-3" data-testid={`lane-${lane.gateId}-barrier`}>
       <p className="flex items-center gap-2 text-sm font-semibold"><DoorOpen className="h-4 w-4 text-primary" />Barie</p>
       <div className="mt-2 grid gap-2">
         <Select id={`barrier-kind-${lane.gateId}`} value={kind} options={kinds} placeholder="Chọn loại barie" onChange={setKind} />
         <Select id={`barrier-method-${lane.gateId}`} value={openMethod} options={methods} placeholder="Chọn cách mở" onChange={setOpenMethod} />
-        {needsAddress && <Input aria-label="IP bộ điều khiển barie" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="IP, ví dụ 192.168.1.50" className="font-mono text-sm" />}
+        {needsAddress && <Input aria-label="IP bộ điều khiển barie" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="Link mở của bộ điều khiển, ví dụ http://192.168.1.50/relay/1/on" className="font-mono text-sm" />}
       </div>
       <div className="mt-2 flex items-center gap-3">
         <Button type="button" size="sm" disabled={busy || !kind || !openMethod || (needsAddress && !address.trim()) || unchanged} onClick={save}>
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}Lưu barie
         </Button>
+        {canTest && <Button type="button" size="sm" variant="outline" data-testid={`lane-${lane.gateId}-barrier-test`} disabled={testing} onClick={() => void testOpen()}>
+          {testing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <DoorOpen className="mr-2 h-4 w-4" />}Thử mở barie
+        </Button>}
         {notice && <p role={notice.kind === "error" ? "alert" : "status"} className={`text-xs ${notice.kind === "error" ? "text-destructive" : "text-emerald-700 dark:text-emerald-400"}`}>{notice.text}</p>}
       </div>
+      {testResult && <BarrierStatus result={testResult} className="mt-2" />}
     </div>
+  );
+}
+
+/** A Windows launcher with the lot's agent link inside: it downloads the latest agent from this server and keeps it running. */
+function agentLauncher(origin: string, link: string) {
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    "title ParkOS - Mo barie tu dong",
+    "cd /d \"%~dp0\"",
+    `set "LINK=${link}"`,
+    "where node >nul 2>nul || (echo Can cai Node.js 20 tro len tu https://nodejs.org roi chay lai. & pause & exit /b 1)",
+    ":loop",
+    `powershell -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Uri '${origin}/api/lane-equipment/barrier-agent-files/agent.mjs' -OutFile 'parkos-barrier-agent.mjs' } catch { }"`,
+    "if not exist parkos-barrier-agent.mjs (echo Khong tai duoc chuong trinh, thu lai sau 10 giay... & timeout /t 10 >nul & goto loop)",
+    "node parkos-barrier-agent.mjs \"%LINK%\"",
+    "echo Chuong trinh dung, chay lai sau 5 giay...",
+    "timeout /t 5 >nul",
+    "goto loop",
+    "",
+  ].join("\r\n");
+}
+
+function BarrierAgentCard({ lotId, autoOpen, agent, onSaved }: { lotId: number; autoOpen: boolean; agent: BarrierAgent; onSaved: () => void }) {
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [copied, setCopied] = useState(false);
+  const link = agent.path ? `${window.location.origin}${agent.path}` : null;
+  const toggle = async (value: boolean) => {
+    setBusy(true); setNotice(null);
+    try {
+      await api(`/api/lane-equipment/settings?lotId=${lotId}`, { method: "PUT", body: JSON.stringify({ barrierAutoOpen: value }) });
+      setNotice({ kind: "ok", text: value ? "Đã bật tự mở barie." : "Đã tắt tự mở barie." });
+      onSaved();
+    } catch (error) {
+      setNotice({ kind: "error", text: (error as Error).message });
+    } finally { setBusy(false); }
+  };
+  const download = () => {
+    if (!link) return;
+    const blob = new Blob([agentLauncher(window.location.origin, link)], { type: "application/octet-stream" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = `parkos-mo-barie-bai-${lotId}.cmd`;
+    document.body.appendChild(anchor); anchor.click(); anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <section className="rounded-xl border border-border bg-card p-4" data-testid="barrier-agent" aria-labelledby="barrier-agent-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="barrier-agent-title" className="flex items-center gap-2 text-base font-bold"><DoorOpen className="h-4 w-4 text-primary" />Tự mở barie</h2>
+        <span data-testid="barrier-agent-state" className={`rounded-md px-2 py-0.5 text-xs font-semibold ${agent.online ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" : "bg-red-500/10 text-red-700 dark:text-red-400"}`}>
+          {agent.online ? `Chương trình tại bãi đang kết nối${agent.lastSeenAt ? ` · ${timeVi(agent.lastSeenAt)}` : ""}` : `Chương trình tại bãi chưa kết nối${agent.lastSeenAt ? ` · lần cuối ${timeVi(agent.lastSeenAt)}` : ""}`}
+        </span>
+      </div>
+      <label className="mt-3 flex items-start gap-2 text-sm">
+        <input type="checkbox" data-testid="barrier-auto-open" className="mt-0.5 h-4 w-4" checked={autoOpen} disabled={busy} onChange={(event) => void toggle(event.target.checked)} />
+        <span><span className="font-medium">Tự mở barie khi ghi nhận xe vào và khi cho xe ra</span>
+          <span className="block text-xs text-muted-foreground">Áp dụng cho làn có barie mở bằng relay camera hoặc bộ điều khiển qua mạng. Làn mở bằng tay không đổi.</span></span>
+      </label>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>Máy tính tại chốt (cùng mạng với camera và barie) cài <a className="text-primary underline" href="https://nodejs.org" target="_blank" rel="noreferrer">Node.js</a> bản 20 trở lên.</li>
+        <li>Bấm <span className="font-medium text-foreground">Tải chương trình mở barie</span>, chép file vào máy tính đó và bấm đúp để chạy. Để cửa sổ chạy suốt giờ hoạt động.</li>
+        <li>Ở mỗi làn, chọn cách mở barie là relay camera hoặc bộ điều khiển, rồi bấm <span className="font-medium text-foreground">Thử mở barie</span>.</li>
+      </ol>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" data-testid="barrier-agent-download" disabled={!link} onClick={download}>Tải chương trình mở barie (Windows)</Button>
+        {link && <Button type="button" size="sm" variant="outline" onClick={() => {
+          void navigator.clipboard?.writeText(link).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2000); });
+        }}><Copy className="mr-1 h-3.5 w-3.5" />{copied ? "Đã chép link" : "Chép link chương trình"}</Button>}
+        {notice && <p role={notice.kind === "error" ? "alert" : "status"} className={`text-xs ${notice.kind === "error" ? "text-destructive" : "text-emerald-700 dark:text-emerald-400"}`}>{notice.text}</p>}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Link và file tải về chứa khóa riêng của bãi: không gửi cho người ngoài.</p>
+    </section>
   );
 }
 
@@ -242,6 +345,7 @@ export default function LaneEquipmentPage() {
     queryKey: ["/api/lane-equipment", lotId],
     queryFn: () => api(`/api/lane-equipment?lotId=${lotId}`),
     enabled: Boolean(lotId),
+    refetchInterval: 20_000,
   });
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["/api/lane-equipment", lotId] }); };
 
@@ -253,7 +357,7 @@ export default function LaneEquipmentPage() {
           <h1 className="mt-1 text-2xl font-bold text-foreground">Gắn camera & barie vào làn</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Camera: dán link camera hoặc chỉ nhập IP kèm tài khoản, hệ thống tự tìm đường dẫn video. Sau đó chép “link gửi biển số” vào camera để biển số tự hiện ở màn hình làn vào/ra.
-            Barie: chọn loại và cách mở là xong.
+            Barie: chọn loại và cách mở; muốn barie tự mở thì chạy chương trình mở barie tại bãi (khung “Tự mở barie”).
           </p>
         </div>
         {!ownLotId && <label className="block w-full text-sm sm:w-80">
@@ -278,6 +382,9 @@ export default function LaneEquipmentPage() {
 
       {equipment.data?.settings && lotId && <LaneSettingsCard key={lotId} lotId={lotId}
         settings={equipment.data.settings} limits={equipment.data.settingLimits} onSaved={refresh} />}
+
+      {equipment.data?.barrierAgent && lotId && <BarrierAgentCard lotId={lotId} autoOpen={equipment.data.barrierAutoOpen ?? false}
+        agent={equipment.data.barrierAgent} onSaved={refresh} />}
 
       <div className="grid gap-4 xl:grid-cols-2">
         {equipment.data?.lanes.map((lane) => (

@@ -20,6 +20,8 @@ nhánh code chính có commit mới. Nó chứa sẵn API, portal và công cụ
 4. Tạo tài khoản Quản lý bãi và Nhân viên làn (chọn tỉnh/thành và làn được giao).
 5. Quản lý bãi vào *Gắn camera & barie vào làn*: gắn camera, chép "Link để camera gửi biển số"
    vào camera, chọn barie; chỉnh ngưỡng ANPR nếu cần.
+   Muốn barie tự mở: ở khung *Tự mở barie* tải chương trình mở barie, chạy trên máy tính tại chốt (cần Node.js 20+),
+   rồi bấm *Thử mở barie* ở từng làn.
 6. Super Admin nhập lô thẻ vào kho tổng và phân bổ về kho bãi (Card Inventory / Distribution)
    trước khi cấp thẻ hoặc ghi số thẻ vào vé tháng.
 

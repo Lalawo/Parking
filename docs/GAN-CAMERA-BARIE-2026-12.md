@@ -31,7 +31,20 @@ Lưu ý:
 - **Loại barie**: cần thẳng, cần gập, cần hàng rào, làn xe máy, cổng trượt, trụ chặn.
 - **Cách mở**: camera mở bằng relay, bộ điều khiển qua mạng (chỉ khi này mới cần nhập IP), máy tính tại bãi (RS485/USB), mở tay.
 
-Barie được lưu là thiết bị loại `barrier` gắn với cổng của làn (làn ra vốn đã có barie “vận hành thủ công” thì được cập nhật, không tạo mới). Đây là thông tin cấu hình; lệnh mở barie vẫn theo quy trình xác nhận hiện có, phần mềm chưa gửi lệnh điều khiển tới phần cứng.
+Barie được lưu là thiết bị loại `barrier` gắn với cổng của làn (làn ra vốn đã có barie “vận hành thủ công” thì được cập nhật, không tạo mới). Bộ điều khiển qua mạng nhận IP hoặc link mở đầy đủ (ví dụ `http://192.168.1.50/relay/1/on`).
+
+## Tự mở barie
+
+Khung **Tự mở barie** trên cùng màn hình: bật/tắt tự mở cho cả bãi (mặc định bật), trạng thái và nút tải
+**chương trình mở barie tại bãi** (`artifacts/api-server/barrier-agent`, xem README ở đó). Chương trình chạy trên máy
+tính tại chốt, nhận lệnh qua HTTPS và mở barie bằng relay của camera biển số (Hikvision, Dahua) hoặc bộ điều khiển qua mạng.
+
+- Xe vào: lượt vào được ghi nhận thì gửi lệnh mở barie làn vào. Quẹt thẻ hợp lệ khi biển số đã hiện trên màn hình thì
+  lượt vào được ghi ngay, không cần bấm “Đúng xe”.
+- Xe ra: nút **Mở barie cho xe ra** (sau khi quyền ra được duyệt) gửi lệnh mở barie làn ra.
+- Màn Xe vào/Xe ra hiện kết quả: “Barie đã mở”, hoặc lý do phải mở tại chốt (làn mở tay, chương trình chưa kết nối,
+  camera từ chối mật khẩu…).
+- Lệnh hết hạn sau 15 giây và chỉ giao một lần. Nút **Thử mở barie** ở từng làn để nghiệm thu.
 
 ## Cài đặt nhận diện biển số của bãi
 
@@ -66,6 +79,12 @@ Mẹo: bật gửi heartbeat trên camera (Hikvision gửi sẵn) để camera k
 | GET | `/api/lane-equipment/lane-plate?lotId=&laneKey=` | Biển số mới nhất của làn (trong thời gian giữ biển số), `lowConfidence`, `minConfidence`, tín hiệu camera (`camera.online`, `lastSeenAt`) |
 | PUT | `/api/lane-equipment/settings?lotId=` | `{ anprMinConfidence?, lanePlateHoldSeconds?, cameraOfflineMinutes? }` |
 | POST | `/api/lane-equipment/plate/:cameraId/:key` | Camera gửi biển số, không cần đăng nhập; `key` là HMAC theo `SESSION_SECRET` |
+| PUT | `/api/lane-equipment/settings?lotId=` | thêm `{ barrierAutoOpen: boolean }` |
+| POST | `/api/lane-equipment/:gateId/barrier/test-open` | Thử mở barie một lần (202 khi đã gửi lệnh) |
+| GET | `/api/lane-equipment/barrier-commands/:id` | Trạng thái lệnh: pending, sent, opened, failed, expired, unknown |
+| GET | `/api/lane-equipment/barrier-agent/:lotId/:key/commands?wait=25` | Chương trình tại bãi chờ lệnh (long poll), không cần đăng nhập |
+| POST | `/api/lane-equipment/barrier-agent/:lotId/:key/commands/:id/result` | `{ ok, error? }` |
+| GET | `/api/lane-equipment/barrier-agent-files/agent.mjs` | Tải chương trình mở barie |
 
 Quyền: gắn thiết bị cho Super Admin, Đối tác, Quản lý bãi, Kỹ thuật (theo phạm vi bãi); xem biển số tại làn cho nhân viên đúng làn được giao.
 
