@@ -15,7 +15,8 @@ import { PORTAL_NAV_GROUPS, PORTAL_ROUTE_ACCESS } from "@/store/portal-routes";
 type Row = Record<string, any>;
 type Data = Record<string, any>;
 type Col = { label: string; value: (row: Row, data: Data) => ReactNode; csv?: (row: Row, data: Data) => string | number | null };
-type Breakdown = { title: string; key: (row: Row, data: Data) => string; amount?: (row: Row) => number; money?: boolean };
+/** Grouped from the rows by `key`, or read ready-made from the sources by `items` (e.g. server totals over every record). */
+type Breakdown = { title: string; key?: (row: Row, data: Data) => string; amount?: (row: Row) => number; money?: boolean; items?: (data: Data) => Array<[string, number]> };
 type Pick = { label: string; options: (data: Data) => Array<{ value: string; label: string }>; render: (id: string, data: Data) => ReactNode };
 
 export type DataViewSpec = {
@@ -74,7 +75,7 @@ const moneyCol = (label: string, key: string): Col => c(label, (row) => row[key]
 
 // Sources
 const S = {
-  lots: "/parking-lots", partners: "/partners", sessions: "/parking-sessions", tx: "/transactions", devices: "/devices", cameras: "/cameras",
+  lots: "/parking-lots", partners: "/partners", sessions: "/parking-sessions", tx: "/transactions?limit=500", txSummary: "/transactions/summary", devices: "/devices", cameras: "/cameras",
   gateways: "/iot-gateways", installations: "/local-core/installations", alerts: "/system-logs/alerts", deviceLogs: "/system-logs/device-logs",
   logs: "/system-logs", lpr: "/vehicles/lpr-logs", vehicles: "/vehicles", dashboard: "/dashboard/super-admin", cards: "/cards/dashboard",
   anpr: "/cameras/anpr-events?pageSize=100", deployment: "/platform-admin/site-deployment/lots",
@@ -100,20 +101,85 @@ const sessions = (filter: (row: Row) => boolean, extra: Partial<DataViewSpec> = 
 
 const TX_COLS: Col[] = [at("Thời điểm", "createdAt"), text("Biển số", "plateNumber"), lotCol, c("Đối tác", partnerName, partnerName), moneyCol("Số tiền", "amount"),
   c("Phương thức", (row) => label(row.paymentMethod), (row) => label(row.paymentMethod)), status("Trạng thái", "status")];
-const payments = (filter: (row: Row) => boolean, extra: Partial<DataViewSpec> = {}): DataViewSpec => ({
-  sources: { tx: S.tx, lots: S.lots, partners: S.partners }, rows: (data) => arr(data.tx).filter(filter), columns: TX_COLS,
-  stats: (rows) => [
-    { label: "Giao dịch", value: rows.length },
-    { label: "Thành công", value: money(sum(rows.filter(okTx), (row) => num(row.amount))), tone: "good" },
-    { label: "Thất bại", value: rows.filter((row) => row.status === "failed").length, tone: "bad" },
-    { label: "Đã hoàn", value: rows.filter((row) => row.status === "refunded").length },
+/** One group of /transactions/summary (by lot, partner, method or day). */
+type TxGroup = { count: number; succeededCount: number; succeededAmount: number; pendingCount: number; failedCount: number; refundedCount: number; refundedAmount: number };
+const txSummary = (data: Data) => (data.txSummary ?? {}) as { totals?: TxGroup; byLot?: Array<TxGroup & { lotId: number; lotName: string }>;
+  byPartner?: Array<TxGroup & { partnerId: number; partnerName: string }>; byMethod?: Array<TxGroup & { paymentMethod: string }>; byDay?: Array<TxGroup & { day: string }> };
+/** Sums summary groups under a display name (e.g. lots under their province). */
+const regroup = <T extends TxGroup>(groups: T[] | undefined, name: (group: T) => string, measure: (group: TxGroup) => number = (group) => group.succeededAmount): Array<[string, number]> => {
+  const totals = new globalThis.Map<string, number>();
+  for (const group of groups ?? []) totals.set(name(group), (totals.get(name(group)) ?? 0) + measure(group));
+  return [...totals.entries()].filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]).slice(0, 20);
+};
+const txCount = (group: TxGroup) => group.count;
+const TX_NOTE = "Số tổng và biểu đồ tính trên toàn bộ giao dịch trong phạm vi; bảng bên dưới hiện tối đa 500 giao dịch gần nhất. Doanh thu chỉ cộng giao dịch thành công.";
+/**
+ * Payment views. Headline numbers and breakdowns come from /transactions/summary (every transaction, grouped on the
+ * server); the table lists the latest 500. `method` narrows both to one payment method.
+ */
+const payments = (method?: "cash" | "qr", extra: Partial<DataViewSpec> = {}): DataViewSpec => ({
+  sources: {
+    tx: method ? `${S.tx}&paymentMethod=${method}` : S.tx,
+    txSummary: method ? `${S.txSummary}?paymentMethod=${method}` : S.txSummary,
+    lots: S.lots, partners: S.partners,
+  },
+  rows: (data) => arr(data.tx), columns: TX_COLS,
+  stats: (_rows, data) => {
+    const totals = txSummary(data).totals;
+    return [
+      { label: "Giao dịch", value: num(totals?.count).toLocaleString("vi-VN") },
+      { label: "Doanh thu đã xác nhận", value: money(num(totals?.succeededAmount)), tone: "good", hint: `${num(totals?.succeededCount).toLocaleString("vi-VN")} giao dịch thành công` },
+      { label: "Đang chờ / thất bại", value: `${num(totals?.pendingCount)} / ${num(totals?.failedCount)}`, tone: num(totals?.pendingCount) + num(totals?.failedCount) ? "warn" : undefined },
+      { label: "Đã hoàn", value: money(num(totals?.refundedAmount)), hint: `${num(totals?.refundedCount)} giao dịch` },
+    ];
+  },
+  breakdowns: [{ title: "Doanh thu theo phương thức", money: true, items: (data) => regroup(txSummary(data).byMethod, (group) => label(group.paymentMethod)) }],
+  note: TX_NOTE, ...extra,
+});
+const byLotName = (data: Data) => regroup(txSummary(data).byLot, (group) => group.lotName);
+const byPartnerName = (data: Data) => regroup(txSummary(data).byPartner, (group) => group.partnerName);
+const revenueBy = (title: string, groups: (data: Data, measure?: (group: TxGroup) => number) => Array<[string, number]>, extra: Partial<DataViewSpec> = {}): DataViewSpec => payments(undefined, {
+  breakdowns: [{ title, money: true, items: (data) => groups(data) },
+    { title: `Số giao dịch ${title.toLowerCase().replace("doanh thu ", "")}`, items: (data) => groups(data, txCount) }], ...extra,
+});
+const groupsByLot = (data: Data, measure?: (group: TxGroup) => number) => regroup(txSummary(data).byLot, (group) => group.lotName, measure);
+const groupsByPartner = (data: Data, measure?: (group: TxGroup) => number) => regroup(txSummary(data).byPartner, (group) => group.partnerName, measure);
+const groupsByCity = (data: Data, measure?: (group: TxGroup) => number) => regroup(txSummary(data).byLot, (group) => lotOf(data, group.lotId)?.city ?? "—", measure);
+const groupsByDay = (data: Data, measure?: (group: TxGroup) => number) => (txSummary(data).byDay ?? []).slice(-31).reverse()
+  .map((group): [string, number] => [group.day, (measure ?? ((item: TxGroup) => item.succeededAmount))(group)]);
+const groupsByMonth = (data: Data, measure?: (group: TxGroup) => number) => {
+  const totals = new globalThis.Map<string, number>();
+  for (const group of txSummary(data).byDay ?? []) totals.set(group.day.slice(0, 7), (totals.get(group.day.slice(0, 7)) ?? 0) + (measure ?? ((item: TxGroup) => item.succeededAmount))(group));
+  return [...totals.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 24);
+};
+
+/** Which payment methods each lot accepts at the exit (lot.paymentMode), and whether QR can actually be collected. */
+const PAYMENT_MODE_LABELS: Record<string, string> = { cash_qr: "Tiền mặt + QR", cash: "Chỉ tiền mặt", qr: "Chỉ QR" };
+const momoReady = (data: Data) => arr(data.providers?.providers).some((provider) => provider.id === "momo" && provider.configurationStatus === "complete");
+const qrBlocked = (row: Row, data: Data) => (row.paymentMode === "qr" || row.paymentMode === "cash_qr") && !momoReady(data);
+const paymentMethods: DataViewSpec = {
+  sources: { lots: S.lots, providers: "/transactions/providers/configuration", txSummary: S.txSummary },
+  rows: (data) => arr(data.lots),
+  columns: [text("Bãi xe", "name"), text("Đối tác", "partnerName"), c("Thu phí khi ra", (row) => PAYMENT_MODE_LABELS[row.paymentMode] ?? row.paymentMode ?? "—", (row) => PAYMENT_MODE_LABELS[row.paymentMode] ?? row.paymentMode ?? ""),
+    c("QR", (row, data) => row.paymentMode === "cash" ? "Không dùng" : qrBlocked(row, data)
+      ? <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Cổng QR chưa sẵn sàng</span>
+      : <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Thu được</span>,
+      (row, data) => row.paymentMode === "cash" ? "Không dùng" : qrBlocked(row, data) ? "Cổng QR chưa sẵn sàng" : "Thu được"),
+    status("Trạng thái bãi", "status")],
+  stats: (rows, data) => [
+    { label: "Bãi nhận tiền mặt", value: rows.filter((row) => row.paymentMode === "cash" || row.paymentMode === "cash_qr").length },
+    { label: "Bãi nhận QR", value: rows.filter((row) => row.paymentMode === "qr" || row.paymentMode === "cash_qr").length },
+    { label: "Bãi bật QR nhưng chưa thu được", value: rows.filter((row) => qrBlocked(row, data)).length, tone: rows.some((row) => qrBlocked(row, data)) ? "bad" : "good",
+      hint: momoReady(data) ? "Cổng MoMo đã đủ cấu hình" : "Cổng MoMo chưa đủ cấu hình" },
+    { label: "Doanh thu đã xác nhận", value: money(num(txSummary(data).totals?.succeededAmount)), tone: "good" },
   ],
-  breakdowns: [{ title: "Doanh thu theo phương thức", key: (row) => label(row.paymentMethod), amount: (row) => okTx(row) ? num(row.amount) : 0, money: true }],
-  ...extra,
-});
-const revenueBy = (title: string, key: Breakdown["key"], extra: Partial<DataViewSpec> = {}): DataViewSpec => payments(() => true, {
-  breakdowns: [{ title, key, amount: (row) => okTx(row) ? num(row.amount) : 0, money: true }, { title: `Số giao dịch ${title.toLowerCase().replace("doanh thu ", "")}`, key }], ...extra,
-});
+  breakdowns: [
+    { title: "Số bãi theo hình thức thu phí", key: (row) => PAYMENT_MODE_LABELS[row.paymentMode] ?? "—" },
+    { title: "Doanh thu theo phương thức", money: true, items: (data) => regroup(txSummary(data).byMethod, (group) => label(group.paymentMethod)) },
+  ],
+  note: "Nhân viên chỉ thu được các phương thức bãi đang bật. QR chỉ thu được khi cổng MoMo đã đủ cấu hình; nếu chưa, nhân viên chọn QR sẽ bị từ chối.",
+  links: [{ href: "/super-admin/site-configuration", label: "Đổi hình thức thu phí của bãi" }, { href: "/super-admin/payment-providers", label: "Cấu hình cổng thanh toán" }],
+};
 
 const DEVICE_COLS: Col[] = [text("Mã", "deviceId"), text("Tên", "name"), c("Loại", (row) => label(row.type), (row) => label(row.type)), lotCol,
   c("Làn", (row) => row.laneCode ? `${row.laneCode} · ${label(row.laneDirection)}` : "—", (row) => row.laneCode ?? ""), text("Hãng", "vendor"), text("Model", "model"),
@@ -268,12 +334,12 @@ const lostCases: DataViewSpec = {
 
 export const DATA_VIEWS: Record<string, DataViewSpec> = {
   // 01 · Dashboard
-  "business-performance": revenueBy("Doanh thu theo tháng", (row) => monthKey(row.createdAt), {
-    breakdowns: [{ title: "Doanh thu theo tháng", key: (row) => monthKey(row.createdAt), amount: (row) => okTx(row) ? num(row.amount) : 0, money: true },
-      { title: "Doanh thu theo đối tác", key: partnerName, amount: (row) => okTx(row) ? num(row.amount) : 0, money: true }],
+  "business-performance": revenueBy("Doanh thu theo tháng", groupsByMonth, {
+    breakdowns: [{ title: "Doanh thu theo tháng", money: true, items: (data) => groupsByMonth(data) },
+      { title: "Doanh thu theo đối tác", money: true, items: byPartnerName }],
   }),
   "parking-operations-overview": sessions(() => true, { links: [{ href: "/super-admin/operations-center", label: "Giám sát trực tiếp" }] }),
-  "revenue-overview": revenueBy("Doanh thu theo ngày", (row) => dayKey(row.createdAt)),
+  "revenue-overview": revenueBy("Doanh thu theo ngày", groupsByDay),
   "partner-parking-lot-statistics": lotsView(),
   // 02 · Province & Territory
   "province-city-dashboard": provinceView((row) => row.lots > 0, { breakdowns: [{ title: "Bãi xe theo tỉnh/thành", key: (row) => row.province, amount: (row) => row.lots }] }),
@@ -330,7 +396,7 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
   },
   "partner-parking-lot-portfolio": lotsView({ breakdowns: [{ title: "Bãi xe theo đối tác", key: (row, data) => partnerOf(data, row.partnerId)?.companyName ?? "—" },
     { title: "Sức chứa theo đối tác", key: (row, data) => partnerOf(data, row.partnerId)?.companyName ?? "—", amount: (row) => num(row.capacity) }] }),
-  "partner-performance": revenueBy("Doanh thu theo đối tác", partnerName),
+  "partner-performance": revenueBy("Doanh thu theo đối tác", groupsByPartner),
   // 04 · Site & Parking Lot
   "parking-lot-detail-360": {
     sources: { lots: S.lots, partners: S.partners, sessions: S.sessions, tx: S.tx, devices: S.devices, deployment: S.deployment },
@@ -483,21 +549,23 @@ export const DATA_VIEWS: Record<string, DataViewSpec> = {
   "offline-queue-monitoring": installations({ rows: (data) => arr(data.installations).filter((row) => num(row.syncingCount) > 0 || hoursSince(row.lastSyncAt) > 1) }),
   "synchronization-error-management": installations({ rows: (data) => arr(data.installations).filter((row) => num(row.conflictCount) > 0) }),
   // 11 · Payment & Finance
-  "payment-history": payments(() => true),
-  "payment-method-management": payments(() => true, { links: [{ href: "/super-admin/payment-providers", label: "Cấu hình cổng thanh toán" }] }),
-  "cash-management": payments((row) => row.paymentMethod === "cash", { breakdowns: [{ title: "Tiền mặt theo bãi", key: lotName, amount: (row) => okTx(row) ? num(row.amount) : 0, money: true }] }),
-  "qr-payment-management": payments((row) => row.paymentMethod === "qr", { breakdowns: [{ title: "QR theo bãi", key: lotName, amount: (row) => okTx(row) ? num(row.amount) : 0, money: true }] }),
-  "partner-revenue": revenueBy("Doanh thu theo đối tác", partnerName),
-  "site-revenue": revenueBy("Doanh thu theo bãi", lotName),
+  "payment-history": payments(),
+  "payment-method-management": paymentMethods,
+  "cash-management": payments("cash", { breakdowns: [{ title: "Tiền mặt theo bãi", money: true, items: byLotName }],
+    links: [{ href: "/super-admin/financial/adjustments", label: "Duyệt xác nhận tiền mặt & hoàn phí" }] }),
+  "qr-payment-management": payments("qr", { breakdowns: [{ title: "QR theo bãi", money: true, items: byLotName }],
+    links: [{ href: "/super-admin/payment-providers", label: "Cấu hình cổng QR" }] }),
+  "partner-revenue": revenueBy("Doanh thu theo đối tác", groupsByPartner),
+  "site-revenue": revenueBy("Doanh thu theo bãi", groupsByLot),
   // 12 · Reports
-  "province-city-reports": revenueBy("Doanh thu theo tỉnh/thành", lotCity),
-  "partner-reports": revenueBy("Doanh thu theo đối tác", partnerName),
+  "province-city-reports": revenueBy("Doanh thu theo tỉnh/thành", groupsByCity),
+  "partner-reports": revenueBy("Doanh thu theo đối tác", groupsByPartner),
   "vehicle-statistics": sessions(() => true, { breakdowns: [{ title: "Lượt theo loại xe", key: (row) => label(row.vehicleType) }, { title: "Phí theo loại xe", key: (row) => label(row.vehicleType), amount: (row) => num(row.fee), money: true }] }),
   "parking-occupancy-reports": lotsView({ rows: (data) => arr(data.lots).map((lot) => ({ ...lot, __rate: lot.capacity ? Math.round((activeCount(data, lot.id) / lot.capacity) * 100) : 0 })),
     breakdowns: [{ title: "Tỷ lệ lấp đầy (%) theo bãi", key: (row) => row.name, amount: (row) => num(row.__rate) }] }),
-  "revenue-reports": revenueBy("Doanh thu theo ngày", (row) => dayKey(row.createdAt), {
-    breakdowns: [{ title: "Doanh thu theo ngày", key: (row) => dayKey(row.createdAt), amount: (row) => okTx(row) ? num(row.amount) : 0, money: true },
-      { title: "Doanh thu theo bãi", key: lotName, amount: (row) => okTx(row) ? num(row.amount) : 0, money: true }] }),
+  "revenue-reports": revenueBy("Doanh thu theo ngày", groupsByDay, {
+    breakdowns: [{ title: "Doanh thu theo ngày (31 ngày gần nhất)", money: true, items: (data) => groupsByDay(data) },
+      { title: "Doanh thu theo bãi", money: true, items: byLotName }] }),
   "device-performance-reports": devices(() => true, { breakdowns: [{ title: "Thiết bị lỗi theo bãi", key: (row, data) => row.status === "online" ? "" : lotName(row, data) }, { title: "Theo hãng", key: (row) => row.vendor ?? "—" }] }),
   "operational-reports": sessions(() => true, { breakdowns: [{ title: "Lượt theo ngày", key: (row) => dayKey(row.entryTime) }, { title: "Lượt theo bãi", key: lotName }] }),
   "card-issuance-reports": cardReport("Cấp thẻ"),
@@ -594,7 +662,7 @@ export function DataView({ spec }: { spec: DataViewSpec }) {
     {spec.pick && picked && !loading && spec.pick.render(picked, data)}
     {spec.stats && !loading && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{spec.stats(rows, data).map((stat) => <Stat key={stat.label} label={stat.label} value={stat.value} tone={stat.tone} hint={stat.hint} />)}</div>}
     {spec.breakdowns?.length ? <div className="grid gap-4 lg:grid-cols-2">{spec.breakdowns.map((breakdown) => <Panel key={breakdown.title} title={breakdown.title}>
-      <Bars items={group(rows, (row) => breakdown.key(row, data), breakdown.amount)} money={breakdown.money} />
+      <Bars items={breakdown.items ? breakdown.items(data) : breakdown.key ? group(rows, (row) => breakdown.key!(row, data), breakdown.amount) : []} money={breakdown.money} />
     </Panel>)}</div> : null}
     {spec.columns && <>
       <div className="flex flex-wrap items-center gap-2">

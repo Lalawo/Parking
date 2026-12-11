@@ -6,7 +6,7 @@ import {
   useListParkingSessions,
   useListTransactions,
 } from "@workspace/api-client-react";
-import type { GetSuperAdminDashboardParams, ParkingLot, ParkingSession, SuperAdminDashboard, Transaction } from "@workspace/api-client-react";
+import type { GetSuperAdminDashboardParams, ListTransactionsParams, ParkingLot, ParkingSession, SuperAdminDashboard, Transaction } from "@workspace/api-client-react";
 import { useAuthStore } from "@/store/auth-store";
 import { serializeCsv } from "@/lib/safe-csv";
 import { PortalDataError } from "@/components/portal-data-error";
@@ -68,6 +68,8 @@ type DashboardReportData = SuperAdminDashboard & {
 function localDateInput(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
+
+const TRANSACTION_LIMIT = 5000;
 
 function localStart(value: string) {
   const [year, month, day] = value.split("-").map(Number);
@@ -141,7 +143,11 @@ export default function Reports() {
   const [search, setSearch] = useState("");
   const lotsQuery = useListParkingLots();
   const sessionsQuery = useListParkingSessions();
-  const transactionsQuery = useListTransactions();
+  // The server filters by period and scope before its limit, so the report sees up to 5,000 transactions of the chosen period.
+  const periodValid = Boolean(from && to) && localStart(from) <= localStart(to);
+  const transactionsQuery = useListTransactions((periodValid ? {
+    from: new Date(localStart(from)).toISOString(), to: new Date(localEndExclusive(to) - 1).toISOString(), limit: TRANSACTION_LIMIT,
+  } : { limit: TRANSACTION_LIMIT }) as unknown as ListTransactionsParams);
   const lots = (lotsQuery.data ?? []) as ParkingLot[];
   const sessions = (sessionsQuery.data ?? []) as ParkingSession[];
   const transactions = (transactionsQuery.data ?? []) as Transaction[];
@@ -639,7 +645,7 @@ export default function Reports() {
         <span className="mt-0.5 shrink-0 text-[#a7772c]"><AlertTriangle className="h-4 w-4" /></span>
         <div className="min-w-0 space-y-1 text-xs leading-relaxed text-[#786849]">
           <p className="font-bold text-[#72592d]">Độ phủ dữ liệu — không phải toàn bộ lịch sử mạng lưới</p>
-          <p>Danh sách API bị giới hạn: tối đa 100 phiên xe và 200 giao dịch gần nhất; danh sách bãi cũng là tập kết quả API hiện có. Báo cáo chi tiết, thành phố, loại hình và năng lực bãi bên dưới chỉ phản ánh các bản ghi đã tải về, sau khi lọc ở giao diện.</p>
+          <p>Danh sách API bị giới hạn: tối đa 100 phiên xe gần nhất và 5.000 giao dịch gần nhất trong kỳ đã chọn; danh sách bãi cũng là tập kết quả API hiện có. Báo cáo chi tiết, thành phố, loại hình và năng lực bãi bên dưới chỉ phản ánh các bản ghi đã tải về, sau khi lọc ở giao diện.</p>
           <p>Doanh thu trong kỳ chỉ cộng giao dịch <strong>đã xác nhận</strong> (succeeded). Tên trường vị trí đang dùng là <strong>thành phố</strong> (parkingLot.city); API không cung cấp trường tỉnh/thành cấp tỉnh trong dữ liệu bãi tại đây. Bảng lot/partner dựa trên transaction.partnerId và lot.partnerName khi có bản ghi liên quan.</p>
         </div>
       </aside>
@@ -667,7 +673,7 @@ export default function Reports() {
             </div>
             <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               <MetricCard label="Doanh thu xác nhận" value={currency.format(totalRevenue)} note="Chỉ giao dịch succeeded trong danh sách tải" icon={Wallet} accent="teal" />
-              <MetricCard label="Giao dịch trong danh sách" value={number.format(filteredTransactions.length)} note={`${number.format(confirmedTransactions.length)} đã xác nhận · API trả tối đa 200`} icon={Activity} accent="gold" />
+              <MetricCard label="Giao dịch trong danh sách" value={number.format(filteredTransactions.length)} note={`${number.format(confirmedTransactions.length)} đã xác nhận · tối đa 5.000 trong kỳ`} icon={Activity} accent="gold" />
               <MetricCard label="Lượt vào đã ghi nhận" value={number.format(filteredSessions.length)} note="Đếm phiên theo thời điểm vào · tối đa 100 phiên API" icon={CarFront} accent="blue" />
               <MetricCard label="Xe trong bãi / sức chứa" value={`${number.format(occupancy)} / ${number.format(capacity)}`} note={`${number.format(filteredLotCount)} bãi trong danh sách đã tải · hiện tại`} icon={ParkingSquare} accent="green" />
             </div>
@@ -799,7 +805,7 @@ export default function Reports() {
           <section className="overflow-hidden rounded-xl border border-[#dfe6e2] bg-[#fffefa]" data-testid="section-report-transactions">
             <div className="flex flex-col gap-2 border-b border-[#e6ebe8] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
               <div><h2 className="text-sm font-bold text-[#304840]">Chi tiết giao dịch</h2>
-                <p className="mt-1 text-xs text-[#79857f]">Đang hiển thị {number.format(filteredTransactions.length)} / tối đa 200 giao dịch API · CSV sẽ tải đúng danh sách đã lọc.</p></div>
+                <p className="mt-1 text-xs text-[#79857f]">Đang hiển thị {number.format(filteredTransactions.length)} / tối đa 5.000 giao dịch trong kỳ · CSV sẽ tải đúng danh sách đã lọc.</p></div>
               <span className="rounded-md bg-[#f3f6f3] px-2.5 py-1 font-mono text-[11px] text-[#6f7c75]" data-testid="text-report-period">{rangeLabel}</span>
             </div>
             {filteredTransactions.length ? (
