@@ -1,4 +1,4 @@
-import { blacklistBlockReason, entryBlockReason } from "../lib/entry-guards";
+import { blacklistBlockReason, entryBlockReason, samePlate } from "../lib/entry-guards";
 import { Router, type Request, type Response } from "express";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, notLike, or, sql } from "drizzle-orm";
@@ -554,7 +554,7 @@ async function ingestLocalEvent(event: LocalEvent): Promise<{ eventId: string; s
     let reason: string | null = null;
     if (event.eventType === "vehicle_entry") {
       const plateNumber = event.plateNumber!;
-      const [active] = await tx.select().from(parkingSessionsTable).where(and(eq(parkingSessionsTable.lotId, event.lotId), eq(parkingSessionsTable.plateNumber, plateNumber), eq(parkingSessionsTable.status, "active"))).limit(1);
+      const [active] = await tx.select().from(parkingSessionsTable).where(and(eq(parkingSessionsTable.lotId, event.lotId), samePlate(parkingSessionsTable.plateNumber, plateNumber), eq(parkingSessionsTable.status, "active"))).limit(1);
       if (active) reason = "Xe đã có phiên gửi đang mở trên Cloud.";
       else if (!event.vehicleType) reason = "Thiếu loại xe.";
       else {
