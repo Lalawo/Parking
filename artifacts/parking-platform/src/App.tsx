@@ -404,6 +404,10 @@ function Guard({ path, children }: { path: PortalRoutePath; children: React.Reac
   const [featureFlagStatus, setFeatureFlagStatus] = useState<"checking" | "enabled" | "disabled" | "unavailable">("checking");
   const requiresCardPassModule = CARD_PASS_MODULE_PATHS.some((modulePath) => modulePath === path);
   const allowedRoles: readonly string[] = PORTAL_ROUTE_ACCESS[path];
+  // The signed-in profile is re-read every 15 s on lane pages and arrives as a new object each time. Access is
+  // re-checked only when the account itself changes, so a periodic profile refresh never unmounts the page
+  // (which used to wipe a vehicle half-way through payment at the exit lane).
+  const accountKey = user ? `${user.id}:${user.role}` : "";
 
   useEffect(() => {
     let active = true;
@@ -437,7 +441,7 @@ function Guard({ path, children }: { path: PortalRoutePath; children: React.Reac
       window.removeEventListener("focus", autoFocusrefresh);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [path, token, user]);
+  }, [path, token, accountKey]);
 
   useEffect(() => {
     if (!requiresCardPassModule || !user || user.role === "super_admin" || !allowedRoles.includes(user.role)) return;
@@ -457,7 +461,7 @@ function Guard({ path, children }: { path: PortalRoutePath; children: React.Reac
       if (active) setCardPassModuleStatus("unavailable");
     });
     return () => { active = false; };
-  }, [allowedRoles, path, requiresCardPassModule, token, user]);
+  }, [allowedRoles, path, requiresCardPassModule, token, accountKey]);
 
   if (!user) return <Redirect to="/" />;
   if (!allowedRoles.includes(user.role)) return <UnauthorizedPage requiredRole={allowedRoles[0]} />;

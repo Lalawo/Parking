@@ -5,6 +5,7 @@ import { db, ticketsTable, parkingLotsTable, partnersTable, vehicleCardPortalAcc
 import { CARD_STATUS_LABELS, CardError } from "../lib/cards/common";
 import { blockedPassCards, passCardProblem, syncPassCards } from "../lib/cards/pass-link";
 import { actorOf as cardActorOf } from "../lib/cards/scope";
+import { passHolderCustomerId } from "../lib/pass-holder";
 import { scheduleSiteSync } from "../lib/cards/sync";
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import {
@@ -1100,6 +1101,9 @@ router.post("/registration-requests/:id/issue", async (req, res): Promise<void> 
         lotId: request.lotId, cardNumber: request.cardNumber, rfid: request.rfid, plateNumber: request.plateNumber, actorRole: req.auth!.role,
       });
       if (cardProblem) return { status: 409 as const, error: cardProblem };
+      ticketValues.customerId = await passHolderCustomerId(tx, {
+        ownerName: request.ownerName, ownerPhone: request.ownerPhone, plateNumber: request.plateNumber, vehicleType: request.vehicleType, partnerId: ticketValues.partnerId,
+      });
       const [ticket] = await tx.insert(ticketsTable).values(ticketValues).returning();
       const [updated] = await tx.update(cardPassRegistrationRequestsTable).set({
         status: "issued",
@@ -2194,7 +2198,8 @@ router.post("/monthly/import", async (req, res): Promise<void> => {
       const evaluated = evaluateMonthlyImport(parsed.data.rows, existing, enabledPolicies, lot.id, selectedPolicy);
       const validRows = evaluated.filter(({ errors }) => errors.length === 0);
       const inserted = validRows.length
-        ? await tx.insert(ticketsTable).values(validRows.map(({ value }) => ({
+        ? await tx.insert(ticketsTable).values(await Promise.all(validRows.map(async ({ value }) => ({
+          customerId: await passHolderCustomerId(tx, { ownerName: value.ownerName, ownerPhone: value.ownerPhone, plateNumber: value.plateNumber, vehicleType: value.vehicleType, partnerId: lot.partnerId }),
           ticketNumber: generateTicketNumber(),
           lotId: lot.id,
           partnerId: lot.partnerId,
@@ -2215,7 +2220,7 @@ router.post("/monthly/import", async (req, res): Promise<void> => {
           cardPassPolicyId: value.policyCode
             ? enabledPolicies.find((policy) => policy.code === value.policyCode)?.id ?? null
             : selectedPolicy?.id ?? null,
-        }))).returning()
+        })))).returning()
         : [];
       // Imported passes that carry a registered card: issue/link it when the card can be used; otherwise the pass is
       // still imported and the gate refuses that card by its status.
@@ -2436,6 +2441,7 @@ router.post("/monthly", async (req, res): Promise<void> => {
         expiresAt,
         membershipStatus: "active",
         cardPassPolicyId: effectivePolicy?.id ?? null,
+        customerId: await passHolderCustomerId(tx, { ownerName: parsed.data.ownerName, ownerPhone: parsed.data.ownerPhone, plateNumber: plate, vehicleType: parsed.data.vehicleType, partnerId: lot.partnerId }),
       }).returning();
       const cardSyncLots = await syncPassCards(tx, cardActorOf(req), ticket);
       return { ticket, cardSyncLots };
@@ -3085,6 +3091,16 @@ router.post("/:id/exit", async (req, res): Promise<void> => {
     const [ticket] = await db.select().from(ticketsTable).where(eq(ticketsTable.id, parseInt(req.params.id)));
     if (!ticket) {
       res.status(404).json({ error: "Ticket not found" });
+      return;
+    }
+    // This legacy endpoint only closes a walk-in ticket. A monthly pass is a long-term
+    // entitlement: "exiting" it here would mark the pass completed and end it for the customer.
+    if (ticket.ticketType === "monthly") {
+      res.status(409).json({ error: "Vé tháng không kết thúc qua lượt ra. Xe vé tháng ra bằng màn hình làn ra (phiên gửi xe)." });
+      return;
+    }
+    if (ticket.status !== "active") {
+      res.status(409).json({ error: "Vé này không còn ở trạng thái đang gửi." });
       return;
     }
 

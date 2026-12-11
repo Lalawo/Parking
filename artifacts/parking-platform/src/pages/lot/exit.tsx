@@ -368,6 +368,11 @@ export default function LotExit() {
     setCashShiftSnapshot(null);
     setCashShiftRefreshError(null);
     setPaymentStatusSyncError(null);
+    // A finished or cancelled exit must not leave its authorization or gate on screen for the next vehicle.
+    setExitAuthorization(null);
+    setExitGates([]);
+    setSelectedGateId(null);
+    setFee(0);
   };
   const refreshCashPaymentState = async (orderId: number) => {
     if (!token) throw new Error("Phiên đăng nhập đã hết hạn.");
@@ -682,10 +687,11 @@ export default function LotExit() {
         setExitAuthorization(null); setExitGates([]); setSelectedGateId(null); setPaymentError(null); setActiveVehicles([]);
       }}>{configuredLaneLabel(lane)}</Button>)}
     </div>
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    {/* The lane screen has no side column any more, so the camera and processing panel use the full width. */}
+    <div className="grid grid-cols-1 gap-5">
 
       {/* ══ Camera + Xử lý ══ */}
-      <div className="lg:col-span-2 space-y-5">
+      <div className="space-y-5">
         <div>
           <h1 className="text-2xl font-display font-black text-foreground">Cổng ra · Xác minh phiên & thanh toán</h1>
           <p className="text-muted-foreground text-sm mt-0.5">Cổng ra · {activeLane ? configuredLaneLabel(activeLane) : ""} · {format(new Date(),"HH:mm dd/MM/yyyy")}</p>
@@ -732,12 +738,14 @@ export default function LotExit() {
         />
 
         {/* Camera */}
-        <div className="relative rounded-2xl overflow-hidden border border-border bg-black" style={{ aspectRatio: "16/9" }}>
+        {/* The payment step holds the fee, payment and exit-authorization steps; it can be taller than a
+            16:9 frame, so the frame grows with it instead of clipping the operator's buttons. */}
+        <div className={`relative rounded-2xl overflow-hidden border border-border bg-black ${phase === "payment" ? "min-h-[24rem]" : ""}`} style={phase === "payment" ? undefined : { aspectRatio: "16/9" }}>
           <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950" />
           {["tl","tr","bl","br"].map(c => (
             <div key={c} className={`absolute w-7 h-7 border-blue-400/60 ${c[0]==="t"?"top-3":"bottom-3"} ${c[1]==="l"?"left-3":"right-3"} ${c[0]==="t"?"border-t":"border-b"}-2 ${c[1]==="l"?"border-l":"border-r"}-2`} />
           ))}
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-black/60 px-4 py-1.5 rounded-full border border-white/10 text-[10px] font-mono text-white/50">
+          <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 flex max-w-[calc(100%-5rem)] flex-wrap items-center justify-center gap-x-4 gap-y-0.5 whitespace-nowrap bg-black/60 px-4 py-1.5 rounded-full border border-white/10 text-[10px] font-mono text-white/50">
             <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />VIDEO CHƯA KẾT NỐI</span>
             <span>{activeLane ? configuredLaneLabel(activeLane).toLocaleUpperCase("vi-VN") : ""} · XỬ LÝ</span>
             <span>SẴN SÀNG</span>
@@ -755,7 +763,7 @@ export default function LotExit() {
 
             {phase === "payment" && (
               <motion.div key="payment" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                className="absolute inset-0 flex items-center justify-center">
+                className="relative flex items-center justify-center pb-6 pt-20">
                 <div className="w-full max-w-sm mx-4 bg-black/85 border border-white/10 rounded-2xl p-5 shadow-2xl">
                   <div className="text-center mb-4">
                     <div className="text-2xl font-black font-mono text-white">{plate}</div>
@@ -843,6 +851,7 @@ export default function LotExit() {
                         </div>}
                         {exitAuthorization.status === "barrier_open_confirmed" && <Button size="sm" onClick={() => runManualExitStep("vehicle-passed")} disabled={exitBusy}>Xác nhận xe đã qua</Button>}
                         {exitAuthorization.status === "device_error" && ["lot_admin", "super_admin"].includes(user?.role ?? "") && <Button size="sm" onClick={() => runManualExitStep("review-device")} disabled={exitBusy}>Kiểm tra rồi đưa lại vào hàng chờ</Button>}
+                        {["vehicle_passed", "completed"].includes(exitAuthorization.status) && <Button size="sm" onClick={resetAll} className="bg-emerald-600 text-white" data-testid="button-exit-next-vehicle">Xong · Xe tiếp theo</Button>}
                         {exitAuthorization.events?.map((event, index) => <div key={`${event.eventType}-${index}`} className="text-white/50">{event.eventType} · {event.reason ?? "—"}</div>)}
                       </div>}
                     </section>
@@ -964,8 +973,8 @@ export default function LotExit() {
         </div>}
       </div>
 
-      {/* ══ Cột phải: Thống kê doanh thu ══ */}
-      <div className="space-y-4">
+      {/* ══ Cột phải: Thống kê doanh thu (đang ẩn) ══ */}
+      <div className="hidden">
         {/* Thống kê tổng */}
         {false && <div className="bg-card border border-border rounded-2xl p-5">
           <div className="flex items-center gap-2 mb-4">
