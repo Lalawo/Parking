@@ -20,7 +20,7 @@ import { issueCard, recordCardMoney, type PaymentMethod } from "../../lib/cards/
 import { repointPassCredentials } from "../../lib/cards/pass-link";
 import { FEE_TYPE_LABELS, effectiveFee, effectiveRules, type FeeType } from "../../lib/cards/policy";
 import {
-  actorOf, assertLotManageable, canManageWarehouse, isAdmin, loadCardInScope, loadLot, requireAdmin, requireSuper, type CardActor,
+  actorOf, assertLotManageable, canManageWarehouse, isAdmin, loadCardInScope, loadLot, requireAdmin, requireSuper, type CardActor, holderAssignmentCondition, holderAssignmentOrder,
 } from "../../lib/cards/scope";
 import { holderNames, resolveSubject, subjectInputSchema, type ResolvedSubject } from "../../lib/cards/subjects";
 import { scheduleSiteSync } from "../../lib/cards/sync";
@@ -61,9 +61,8 @@ type Ctx = { card: Card; assignment: CardAssignment | null; warehouse: typeof ca
 /** Locks the card and resolves who manages it: the lot of its active assignment, else the lot of its site warehouse. */
 async function lockCard(tx: Tx, actor: CardActor, cardId: number): Promise<Ctx> {
   const card = await loadCardInScope(tx, actor, cardId, true);
-  const [assignment] = await tx.select().from(cardAssignmentsTable).where(and(
-    eq(cardAssignmentsTable.cardId, card.id), eq(cardAssignmentsTable.assignmentType, "PRIMARY"), inArray(cardAssignmentsTable.status, ["ACTIVE", "PENDING"]),
-  )).limit(1);
+  const [assignment] = await tx.select().from(cardAssignmentsTable)
+    .where(and(eq(cardAssignmentsTable.cardId, card.id), holderAssignmentCondition())).orderBy(...holderAssignmentOrder).limit(1);
   const [warehouse] = await tx.select().from(cardWarehousesTable).where(eq(cardWarehousesTable.id, card.currentWarehouseId)).limit(1);
   if (!warehouse) fail(409, "Thẻ chưa thuộc kho nào.", "WAREHOUSE_MISSING");
   return { card, assignment: assignment ?? null, warehouse, lotId: assignment?.lotId ?? warehouse.lotId ?? null };
@@ -465,7 +464,7 @@ export async function reportCardIncident(actor: CardActor, cardId: number, input
       // Customer portal: ownership was verified by the caller.
       const [card] = await tx.select().from(cardsTable).where(eq(cardsTable.id, cardId)).for("update");
       if (!card) fail(404, "Không tìm thấy thẻ.", "CARD_NOT_FOUND");
-      const [assignment] = await tx.select().from(cardAssignmentsTable).where(and(eq(cardAssignmentsTable.cardId, card.id), eq(cardAssignmentsTable.assignmentType, "PRIMARY"), inArray(cardAssignmentsTable.status, ["ACTIVE", "PENDING"]))).limit(1);
+      const [assignment] = await tx.select().from(cardAssignmentsTable).where(and(eq(cardAssignmentsTable.cardId, card.id), holderAssignmentCondition())).orderBy(...holderAssignmentOrder).limit(1);
       const [warehouse] = await tx.select().from(cardWarehousesTable).where(eq(cardWarehousesTable.id, card.currentWarehouseId)).limit(1);
       if (!warehouse) fail(409, "Thẻ chưa thuộc kho nào.", "WAREHOUSE_MISSING");
       ctx = { card, assignment: assignment ?? null, warehouse, lotId: assignment?.lotId ?? warehouse.lotId ?? null };
@@ -546,7 +545,7 @@ router.get("/:id/replacement-quote", numericId, handle(async (req) => {
   const actor = actorOf(req);
   requireAdmin(actor);
   const card = await loadCardInScope(db, actor, Number(req.params.id));
-  const [assignment] = await db.select().from(cardAssignmentsTable).where(and(eq(cardAssignmentsTable.cardId, card.id), eq(cardAssignmentsTable.assignmentType, "PRIMARY"), inArray(cardAssignmentsTable.status, ["ACTIVE", "PENDING"]))).limit(1);
+  const [assignment] = await db.select().from(cardAssignmentsTable).where(and(eq(cardAssignmentsTable.cardId, card.id), holderAssignmentCondition())).orderBy(...holderAssignmentOrder).limit(1);
   if (!assignment) return { fees: {}, deposit: null };
   const lot = await loadLot(db, assignment.lotId);
   const [product] = await db.select({ cardTypeId: cardProductsTable.cardTypeId }).from(cardProductsTable).where(eq(cardProductsTable.id, card.productId)).limit(1);

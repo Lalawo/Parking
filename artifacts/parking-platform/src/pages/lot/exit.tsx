@@ -630,7 +630,10 @@ export default function LotExit() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Không cập nhật được trạng thái quyền ra.");
       if (step === "barrier-open") setExitBarrier((body.barrier as BarrierOpenResult | null | undefined) ?? null);
-      if (step === "vehicle-passed" && gateCard && lotId) {
+      if (step === "vehicle-passed" && gateCard?.verdict.recorded) {
+        setPaymentNotice(`Thẻ ${gateCard.verdict.card?.cardCode ?? gateCard.credential} được cho qua thủ công cùng lượt ra này.`);
+        setGateCard(null);
+      } else if (step === "vehicle-passed" && gateCard && lotId) {
         // The card read at the exit lane is recorded with this exit, so it shows in the card access history.
         const card = gateCard;
         setGateCard(null);

@@ -10,7 +10,7 @@ import {
   CARD_STATUS_LABELS, STOCK_TYPE_LABELS, TARGET_TYPE_LABELS, compactPlate, documentCode, fail, fingerprintOf, handle, isIsoDate, maskUid, normalizeUid,
   pageParams, positiveInt, reserveIds, text, vnDate,
 } from "../../lib/cards/common";
-import { actorOf, canManageWarehouse, cardScope, isAdmin, warehouseScope, type CardActor } from "../../lib/cards/scope";
+import { actorOf, canManageWarehouse, cardScope, holderAssignmentCondition, holderAssignmentOrder, isAdmin, warehouseScope, type CardActor } from "../../lib/cards/scope";
 import { holderNames } from "../../lib/cards/subjects";
 import { WAREHOUSE_TYPE_LABELS, ensurePartnerWarehouse, ensurePlatformWarehouse, loadWarehouse } from "../../lib/cards/warehouses";
 
@@ -35,7 +35,7 @@ export async function cardRows(actor: CardActor, where: SQL, options: { limit: n
     .where(where).orderBy(...(options.order ?? [desc(cardsTable.updatedAt), desc(cardsTable.id)])).limit(options.limit).offset(options.offset);
   const ids = rows.map((row) => row.card.id);
   const assignments = ids.length ? await db.select().from(cardAssignmentsTable)
-    .where(and(inArray(cardAssignmentsTable.cardId, ids), eq(cardAssignmentsTable.assignmentType, "PRIMARY"), inArray(cardAssignmentsTable.status, ["ACTIVE", "PENDING"]))) : [];
+    .where(and(inArray(cardAssignmentsTable.cardId, ids), holderAssignmentCondition())).orderBy(...holderAssignmentOrder) : [];
   const names = await holderNames(db, assignments);
   const showUid = uidVisible(actor);
   return rows.map((row) => {

@@ -139,7 +139,11 @@ export default function LotEntry() {
       const source = card ? `Thẻ ${card.verdict.card?.cardCode ?? card.credential}` : entrySource;
       setHistory(h => [{ id: gId++, plate, type: vtype, time: format(t, "HH:mm:ss"), source, ticket: `L-${String(body.localSessionId).slice(0, 8)}`, syncState: body.syncState }, ...h].slice(0,20));
       setCardNotice("");
-      if (card) {
+      if (card?.verdict.recorded) {
+        // Already logged at the lane (let through by hand with a reason): nothing more to record.
+        setCardNotice(`Thẻ ${card.verdict.card?.cardCode ?? card.credential} được cho qua thủ công cùng lượt vào này.`);
+        setGateCard(null);
+      } else if (card) {
         // The card read at the lane is recorded with this visit: it counts one use and shows in the card access history.
         try {
           const recorded = await verifyGateCard(token, {
