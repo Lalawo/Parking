@@ -56,7 +56,7 @@ export type ModuleView =
   | { kind: "detail"; spec: ModuleSpec }
   | { kind: "history"; spec: ModuleSpec }
   | { kind: "approval"; spec: ModuleSpec }
-  | { kind: "dashboard"; spec: ModuleSpec; modules: ModuleSpec[] };
+  | { kind: "dashboard"; spec: ModuleSpec; modules: ModuleSpec[]; national?: boolean };
 
 import { PROVINCES } from "@/lib/provinces";
 
@@ -665,7 +665,7 @@ export const BACKUP_POLICY: ModuleSpec = {
 
 export const MODULE_VIEWS: Record<string, ModuleView> = {
   // 04 · Site & Parking Lot
-  "site-dashboard": { kind: "dashboard", spec: SITE, modules: [SITE, SITE_LOT_ASSIGNMENT] },
+  "site-dashboard": { kind: "dashboard", spec: SITE, modules: [SITE, SITE_LOT_ASSIGNMENT], national: true },
   "site-list": list(SITE),
   "site-360": { kind: "detail", spec: SITE },
   "site-information": list(SITE, { intro: "Sửa thông tin địa điểm: đối tác, địa chỉ, người quản lý, tọa độ." }),
