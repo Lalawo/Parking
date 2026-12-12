@@ -370,7 +370,7 @@ export default function CustomerCardsPage() {
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <Feedback notice={notice} />
       {tab === "cards" && <>
-        {business && <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="business-card-summary">
+        {business && <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="business-card-summary">
           <Stat label="Thẻ của doanh nghiệp" value={cards.length} />
           <Stat label="Đang sử dụng" value={active} tone="good" />
           <Stat label="Tạm khóa, mất, hỏng" value={blocked} tone={blocked ? "bad" : undefined} />

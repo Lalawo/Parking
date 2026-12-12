@@ -626,7 +626,7 @@ export default function TicketsPage() {
 
       {/* Parking pass registry */}
       <div className="rounded-2xl border border-border bg-card overflow-hidden">
-        <div className="grid grid-cols-6 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+        <div className="hidden sm:grid grid-cols-6 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
           <div>Mã vé tháng</div>
           <div>Phương tiện</div>
           <div>Phạm vi bãi</div>
@@ -647,7 +647,7 @@ export default function TicketsPage() {
                   onClick={() => setSelectedTicket(selectedTicket?.id === t.id ? null : t)}
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedTicket(selectedTicket?.id === t.id ? null : t); } }}
                   role="button" tabIndex={0} aria-expanded={selectedTicket?.id === t.id}
-                  className={`grid grid-cols-6 gap-4 px-5 py-3.5 hover:bg-secondary/20 transition-all cursor-pointer ${selectedTicket?.id === t.id ? "bg-primary/5" : ""}`}>
+                  className={`grid grid-cols-2 gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-6 sm:gap-4 sm:px-5 hover:bg-secondary/20 transition-all cursor-pointer ${selectedTicket?.id === t.id ? "bg-primary/5" : ""}`}>
                   <div>
                     <div className="font-mono text-xs text-primary font-bold">{t.ticketNumber}</div>
                     <div className="mt-1 text-[10px] font-bold text-purple-700">VÉ THÁNG</div>

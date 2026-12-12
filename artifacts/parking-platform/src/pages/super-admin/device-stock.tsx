@@ -42,14 +42,14 @@ export default function DeviceStockPage() {
   const lotName = (id: number | null) => (lots.data ?? []).find((lot) => lot.id === id)?.name ?? (id ? `Bãi #${id}` : "");
   return <Page eyebrow="Super Admin · Thiết bị" title="Kho thiết bị" testId="page-device-stock"
     description="Khai báo thiết bị khi mua về: loại thiết bị, hãng, model, serial, IP. Chưa cần chọn bãi. Khi triển khai bãi (bước 5), thiết bị trong kho hiện ở đúng dòng cùng loại; chọn là lắp vào bãi và tự nối vào làn."
-    actions={<div className="flex gap-2">
+    actions={<div className="flex flex-wrap gap-2">
       <Link href="/super-admin/site-deployment?step=5"><Button type="button" variant="outline"><Rocket className="mr-1 h-4 w-4" />Gán vào bãi (bước 5)</Button></Link>
       <Button type="button" onClick={() => setEditing("new")} data-testid="button-stock-create"><PackagePlus className="mr-1 h-4 w-4" />Khai báo thiết bị</Button>
     </div>}>
     {counts.length > 0 && <div className="flex flex-wrap gap-2" data-testid="stock-counts">
       {counts.map(([name, count]) => <span key={name} className="rounded-full border px-3 py-1 text-xs"><b>{count}</b> {name}</span>)}
     </div>}
-    <Panel title="Danh sách" actions={<div className="flex gap-2">
+    <Panel title="Danh sách" actions={<div className="flex flex-wrap gap-2">
       <SelectInput value={status} onChange={setStatus} options={[{ value: "in_stock", label: "Trong kho" }, { value: "installed", label: "Đã lắp" }, { value: "all", label: "Tất cả" }]} />
       <SelectInput value={typeFilter} onChange={setTypeFilter} placeholder="Mọi loại" options={activeTypes.map((type) => ({ value: type.code, label: type.name }))} />
     </div>}>

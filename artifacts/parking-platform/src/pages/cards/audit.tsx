@@ -67,7 +67,7 @@ function ReportsTab({ sites }: { sites: CardSite[] }) {
     </div>
     <Feedback error={exporting.error} notice={exporting.notice} />
 
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Tổng số thẻ trong phạm vi" value={fmtNumber(dashboard.data?.cards.total ?? 0)} />
       <Stat label="Tổng thu thuần trong kỳ" value={fmtMoney(fees.data?.totalAmount ?? 0)} hint={`${fmtNumber(fees.data?.total ?? 0)} phiếu thu chi`} />
       <Stat label="Lượt ra vào trong kỳ" value={fmtNumber(events.data?.total ?? 0)} hint={`Từ chối ${fmtNumber(events.data?.byDecision.DENIED ?? 0)} · thủ công ${fmtNumber(events.data?.byDecision.MANUAL_OVERRIDE ?? 0)}`} />
@@ -180,7 +180,7 @@ function MigrationTab() {
   return <div className="space-y-4">
     <Hint>Chuyển dữ liệu thẻ của phiên bản trước sang sổ thẻ mới: thẻ trong kho thẻ cũ (Card & Pass) và số thẻ, RFID ghi trên vé tháng. Chạy lại nhiều lần an toàn: thẻ đã chuyển hoặc trùng UID được bỏ qua, không tạo bản sao khách hàng, xe hay vé tháng.</Hint>
     <LoadState loading={preview.loading && !data} error={preview.error} onRetry={preview.reload} />
-    {data && <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    {data && <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Thẻ trong kho cũ chưa chuyển" value={fmtNumber(data.legacyStockCards)} tone={data.legacyStockCards ? "warn" : "good"} />
       <Stat label="Trong số đó đã có UID ở kho mới" value={fmtNumber(data.legacyStockAlreadyInCards)} hint="Sẽ được bỏ qua" />
       <Stat label="Vé tháng có ghi số thẻ" value={fmtNumber(data.passesWithCardNumber)} />

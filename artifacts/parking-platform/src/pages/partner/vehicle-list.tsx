@@ -64,7 +64,7 @@ export default function PartnerVehicleList() {
       </div>
     </header>
 
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div className="rounded-xl border bg-card p-4"><p className="text-sm text-muted-foreground">Xe đang trong bãi</p><p className="mt-1 text-2xl font-bold">{inside.length}</p></div>
       {(["motorbike", "car", "truck"] as const).map((type) => { const Icon = VEHICLE[type].icon; return <div key={type} className="rounded-xl border bg-card p-4"><p className="flex items-center gap-2 text-sm text-muted-foreground"><Icon className="h-4 w-4"/>{VEHICLE[type].label} đang gửi</p><p className="mt-1 text-2xl font-bold">{inside.filter((s) => s.vehicleType === type).length}</p></div>; })}
     </section>

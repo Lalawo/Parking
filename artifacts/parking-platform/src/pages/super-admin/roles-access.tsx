@@ -562,7 +562,7 @@ export default function SuperAdminRoles() {
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Chọn vai trò">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-5" aria-label="Chọn vai trò">
         {ROLES.map((role) => {
           const count = PORTAL_NAV_GROUPS[role].reduce(
             (total, group) => total + group.items.filter((item) =>

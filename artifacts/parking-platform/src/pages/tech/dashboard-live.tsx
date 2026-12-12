@@ -75,7 +75,7 @@ export default function TechDashboard() {
       message={`Không tải đủ dữ liệu kỹ thuật. Không thay thế bằng số minh họa. ${installationsError}`}
       forbiddenMessage="Không có quyền xem thiết bị hoặc Local Core được phân công. Hãy kiểm tra phân công kỹ thuật với Super Admin."
       onRetry={() => { void devicesQuery.refetch(); setInstallationReload((value) => value + 1); }} />}
-     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+     <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
        {metrics.map((metric, index) => <article key={metric.title} className="rounded-xl border border-border bg-card p-4"><p className="flex items-center gap-2 text-sm text-muted-foreground">{index === 0 ? <MapPin className="h-4 w-4" /> : index === 1 ? <Cpu className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}{metric.title}</p><p className="mt-3 text-2xl font-bold text-foreground">{metric.value}</p></article>)}
        <Link href="/tech/devices?documentation=unresolved" data-testid="metric-unresolved-manual-count" aria-label={`${devicesQuery.isLoading ? "Đang tải" : devicesQuery.isError ? "Không tải được" : unresolvedManuals} thiết bị chưa xác định được tài liệu hãng`} className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 transition-colors hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
          <p className="flex items-center gap-2 text-sm text-amber-800"><BookOpen className="h-4 w-4" />Tài liệu hãng chưa xác định</p>

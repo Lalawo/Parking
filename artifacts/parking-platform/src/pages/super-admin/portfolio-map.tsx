@@ -106,7 +106,7 @@ export default function SuperAdminPortfolioMap() {
         </button>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng quan mạng lưới">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Tổng quan mạng lưới">
         {[
           { label: "Tổng số bãi", value: query.isLoading ? "…" : query.isError ? "—" : lots.length },
           { label: "Đang hoạt động", value: query.isLoading ? "…" : query.isError ? "—" : activeCount },

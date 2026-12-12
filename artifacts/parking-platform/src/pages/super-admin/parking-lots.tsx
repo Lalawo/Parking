@@ -554,7 +554,7 @@ export default function SuperAdminParkingLots() {
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng quan bãi xe">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Tổng quan bãi xe">
         <div className="rounded-2xl border border-[#dce1d8] bg-[#fffefa] p-4">
           <div className="flex items-center justify-between text-xs font-semibold text-[#748078]"><span>Tổng bãi xe</span><Building2 className="h-4 w-4 text-[#658371]" /></div>
           <div data-testid="metric-parking-lot-count" className="mt-3 font-display text-3xl font-bold text-[#20342a]">{isLoading ? "—" : filteredLots.length.toLocaleString("vi-VN")}</div>

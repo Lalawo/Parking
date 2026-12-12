@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { autoRefreshAllowed } from "@/lib/auto-refresh";
 import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
-import { Car, ChevronDown, ChevronRight, Folder, LogOut, Menu, Search, Shield } from "lucide-react";
+import { Car, ChevronDown, ChevronRight, Folder, LogOut, Menu, Search, Shield, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { getListParkingLotsQueryKey, useListParkingLots } from "@workspace/api-client-react";
 import type { ParkingLotDeploymentMode, UserRole } from "@workspace/api-client-react";
@@ -359,7 +359,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       data-testid={`link-nav-${item.path.replaceAll("/", "-").replace(/^-/, "")}-${item.query ?? ""}`}
       aria-current={active ? "page" : undefined}
       title={item.hint ? `${item.name} · ${item.hint}` : item.name}
-      className={`group relative flex ${nested ? "min-h-[34px]" : "min-h-[38px]"} items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[12px] leading-[1.3] transition-[background-color,border-color,color,transform] duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] active:translate-y-px ${active ? "border-[#3a625a] bg-[#213b39] font-bold text-[#d3f0e5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]" : "border-transparent font-medium text-[#a4b7b4] hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec]"}`}>
+      className={`group relative flex ${nested ? "min-h-[40px] lg:min-h-[34px]" : "min-h-[44px] lg:min-h-[38px]"} items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[12px] leading-[1.3] transition-[background-color,border-color,color,transform] duration-150 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] active:translate-y-px ${active ? "border-[#3a625a] bg-[#213b39] font-bold text-[#d3f0e5] shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]" : "border-transparent font-medium text-[#a4b7b4] hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec]"}`}>
       {treeBranch(nested, active)}
       {active && <span className="absolute bottom-1.5 left-0 top-1.5 w-[2px] rounded-r-full bg-[#a6ddc8]" />}
       <Icon className={`${nested ? "h-[14px] w-[14px]" : "h-[15px] w-[15px]"} shrink-0 transition-colors ${active ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={active ? 2.2 : 1.8} />
@@ -377,14 +377,18 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           onClick={() => setSidebarOpen(false)} />}
       </AnimatePresence>
 
-      <aside className={`fixed inset-y-0 left-0 z-50 flex min-h-0 w-[min(88vw,304px)] flex-col overflow-hidden border-r border-[#26414a] bg-[#101e25] text-[#e4eff0] shadow-[18px_0_44px_rgba(4,15,20,0.22)] transition-transform duration-300 ease-out lg:relative lg:w-[288px] lg:shrink-0 lg:translate-x-0 lg:shadow-none ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-50 flex min-h-0 w-[min(88vw,304px)] flex-col overflow-hidden border-r border-[#26414a] bg-[#101e25] pb-[env(safe-area-inset-bottom)] text-[#e4eff0] transition-transform duration-300 ease-out lg:relative lg:w-[264px] lg:shrink-0 lg:translate-x-0 lg:shadow-none xl:w-[288px] ${sidebarOpen ? "translate-x-0 shadow-[18px_0_44px_rgba(4,15,20,0.22)]" : "-translate-x-full shadow-none"}`}>
         <div className="flex h-[60px] shrink-0 items-center border-b border-[#26414a] px-4">
           <div className="mr-2.5 flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#b6e4d7] text-[#123b38] shadow-[0_2px_8px_rgba(182,228,215,0.16)]">
             <Car className="h-4 w-4" strokeWidth={2.4} />
           </div>
           <span className="font-display text-[18px] font-black tracking-[-0.045em] text-[#f0f6f4]">ParkOS</span>
           <span className="ml-2 rounded-md border border-[#36545b] bg-[#1a3037] px-1.5 py-0.5 text-[9px] font-bold tracking-[0.12em] text-[#9ab8b6]">OPS</span>
-          <span className="ml-auto hidden text-[9px] font-semibold tracking-[0.16em] text-[#769391] sm:inline">VIETNAM</span>
+          <span className="ml-auto hidden text-[9px] font-semibold tracking-[0.16em] text-[#769391] lg:inline">VIETNAM</span>
+          <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Đóng menu điều hướng" data-testid="button-sidebar-close"
+            className="ml-auto flex h-10 w-10 items-center justify-center rounded-lg text-[#9cb1ae] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] lg:hidden">
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         <div className="mx-3 mt-3 rounded-xl border border-[#2c4a4d] bg-[#172a30] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.025)]" data-testid="card-current-portal">
@@ -482,7 +486,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             return <section key={group.label} className="mb-1.5" data-testid={`nav-group-${role}-${group.label}`}>
               <button type="button" onClick={() => toggleGroup(group.label)} aria-expanded={!isCollapsed} aria-controls={groupId}
                 data-testid={`button-toggle-group-${group.label}`}
-                className={`group-heading mb-0.5 flex min-h-[31px] w-full items-center gap-2 rounded-md px-2.5 text-left text-[#86a09f] transition-colors duration-150 hover:bg-[#1b3137] hover:text-[#d4e5df] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${isActive ? "text-[#b6e4d7]" : ""}`}>
+                className={`group-heading mb-0.5 flex min-h-[40px] w-full lg:min-h-[31px] items-center gap-2 rounded-md px-2.5 text-left text-[#86a09f] transition-colors duration-150 hover:bg-[#1b3137] hover:text-[#d4e5df] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${isActive ? "text-[#b6e4d7]" : ""}`}>
                 <span className={`h-1 w-1 shrink-0 rounded-full transition-colors ${isActive ? "bg-[#b6e4d7]" : "bg-[#58716f] group-hover:bg-[#9ac8b8]"}`} />
                 <span className="flex-1 text-[10px] font-extrabold uppercase leading-tight tracking-[0.105em]">{group.label}</span>
                 <ChevronDown className={`h-3 w-3 shrink-0 transition-transform duration-200 ${isCollapsed ? "-rotate-90" : ""}`} />
@@ -501,7 +505,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                       return <div key={folderKey} data-testid={`nav-folder-${segment.name}`}>
                         <button type="button" onClick={() => toggleFolder(folderKey)} aria-expanded={open} aria-controls={folderId}
                           data-testid={`button-toggle-folder-${segment.name}`}
-                          className={`group relative flex min-h-[36px] w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[12px] leading-[1.3] transition-colors duration-150 hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${folderActive ? "font-bold text-[#d3f0e5]" : "font-medium text-[#a4b7b4]"}`}>
+                          className={`group relative flex min-h-[42px] w-full items-center gap-2.5 rounded-lg border lg:min-h-[36px] border-transparent px-2.5 py-1.5 text-left text-[12px] leading-[1.3] transition-colors duration-150 hover:border-[#2a4546] hover:bg-[#1b3035] hover:text-[#e5efec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8bc9b5] focus-visible:ring-offset-1 focus-visible:ring-offset-[#101e25] ${folderActive ? "font-bold text-[#d3f0e5]" : "font-medium text-[#a4b7b4]"}`}>
                           {treeBranch(false, folderActive)}
                           <FolderIcon className={`h-[15px] w-[15px] shrink-0 ${folderActive ? "text-[#a6ddc8]" : "text-[#7f9c99] group-hover:text-[#c1ddd2]"}`} strokeWidth={folderActive ? 2.2 : 1.8} />
                           <span className="min-w-0 flex-1 whitespace-normal break-words">{segment.name}</span>
@@ -534,35 +538,35 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         </div>}
         <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-border bg-card/90 px-3 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 rounded-lg lg:hidden" onClick={() => setSidebarOpen(true)} data-testid="button-open-sidebar" aria-label="Mở menu">
+            <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 rounded-lg lg:hidden" onClick={() => setSidebarOpen(true)} data-testid="button-open-sidebar" aria-label="Mở menu">
               <Menu className="h-4 w-4" />
             </Button>
-            <div className="hidden min-w-0 items-center gap-2 text-xs sm:flex">
+            <div className="hidden min-w-0 items-center gap-2 text-xs md:flex">
               <Shield className="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span className={`max-w-[180px] truncate font-bold ${meta?.color}`} data-testid="text-breadcrumb-portal">{portal?.title}</span>
+              <span className={`max-w-[120px] truncate font-bold xl:max-w-[180px] ${meta?.color}`} data-testid="text-breadcrumb-portal">{portal?.title}</span>
               {(role === "super_admin" || role === "lot_admin" || role === "partner_admin") && activeNavGroup && <>
-                <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
-                <span className="max-w-[150px] truncate font-medium text-muted-foreground" data-testid="text-breadcrumb-section">{activeNavGroup.label}</span>
+                <ChevronRight className="hidden h-3 w-3 shrink-0 text-muted-foreground lg:block" />
+                <span className="hidden max-w-[150px] truncate lg:inline font-medium text-muted-foreground" data-testid="text-breadcrumb-section">{activeNavGroup.label}</span>
               </>}
               {activeFolderName && <>
-                <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
-                <span className="max-w-[150px] truncate font-medium text-muted-foreground" data-testid="text-breadcrumb-folder">{activeFolderName}</span>
+                <ChevronRight className="hidden h-3 w-3 shrink-0 text-muted-foreground xl:block" />
+                <span className="hidden max-w-[150px] truncate xl:inline font-medium text-muted-foreground" data-testid="text-breadcrumb-folder">{activeFolderName}</span>
               </>}
               {!isLotAdmin && <>
                 <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                 <span className="truncate font-semibold text-foreground" data-testid="text-breadcrumb-page">{pageName}</span>
               </>}
             </div>
-            <div className="truncate text-xs font-bold sm:hidden" data-testid="text-mobile-page-title">{isLotAdmin ? portal?.title : pageName}</div>
+            <div className="truncate text-sm font-bold md:hidden" data-testid="text-mobile-page-title">{isLotAdmin ? portal?.title : pageName}</div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!location.startsWith("/staff/") && <RefreshButton />}
-            <div className={`hidden items-center gap-2 rounded-lg border px-2.5 py-1.5 sm:flex ${meta?.bg} ${meta?.border}`} data-testid="badge-header-role">
+            <div className={`hidden items-center gap-2 rounded-lg border px-2.5 py-1.5 xl:flex ${meta?.bg} ${meta?.border}`} data-testid="badge-header-role">
               <span className={`h-1.5 w-1.5 rounded-full ${meta?.color.replace("text-", "bg-")}`} />
-              <span className={`max-w-[290px] truncate text-[10px] font-bold ${meta?.color}`}>{currentMapping}</span>
+              <span className={`max-w-[260px] truncate text-[10px] font-bold ${meta?.color}`}>{currentMapping}</span>
             </div>
             <Link href="/login" onClick={logout} aria-label="Đăng xuất"
-              data-testid="link-header-logout" className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
+              data-testid="link-header-logout" className="flex h-10 w-10 items-center sm:h-8 sm:w-8 justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
               <LogOut className="h-4 w-4" />
             </Link>
           </div>

@@ -26,9 +26,9 @@ function siteLabel(name?: string | null, city?: string | null) {
 }
 
 function Metric({ label, value, icon: Icon, detail }: { label: string; value: string; icon: typeof Car; detail: string }) {
-  return <article className="rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5" data-testid={`staff-metric-${label}`}>
-    <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Icon className="h-4 w-4 text-primary" aria-hidden="true" />{label}</div>
-    <p className="mt-3 text-2xl font-extrabold tracking-tight tabular-nums text-foreground">{value}</p>
+  return <article className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-sm sm:p-5" data-testid={`staff-metric-${label}`}>
+    <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />{label}</div>
+    <p className="mt-2 break-words text-xl font-extrabold tracking-tight tabular-nums text-foreground sm:mt-3 sm:text-2xl">{value}</p>
     <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
   </article>;
 }
@@ -177,9 +177,9 @@ export default function StaffDashboard() {
       </article>
     </section>
 
-    <section aria-label="Tóm tắt giao dịch" className="grid gap-3 sm:grid-cols-3" data-testid="staff-transaction-summary">
+    <section aria-label="Tóm tắt giao dịch" className="grid grid-cols-2 gap-3 sm:grid-cols-3" data-testid="staff-transaction-summary">
       {transactionsQuery.isLoading ? [1, 2, 3].map((item) => <div key={item} className="h-28 animate-pulse rounded-xl bg-secondary/70" />) : transactionsQuery.isError ? (
-        <div className="sm:col-span-3 flex flex-col items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="alert" data-testid="staff-transactions-error">
+        <div className="col-span-2 sm:col-span-3 flex flex-col items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm" role="alert" data-testid="staff-transactions-error">
           <span className="font-semibold text-foreground">Không tải được số liệu giao dịch.</span>
           <button type="button" onClick={() => void transactionsQuery.refetch()} className="inline-flex items-center gap-1 font-semibold text-primary underline" data-testid="button-retry-staff-transactions"><RefreshCw className="h-3.5 w-3.5" />Thử lại</button>
         </div>

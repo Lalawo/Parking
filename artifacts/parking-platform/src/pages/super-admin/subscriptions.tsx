@@ -73,7 +73,7 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* MRR + Active subs */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {[
           { label: "MRR (Monthly Revenue)", value: formatVND(Math.round(totalMRR)), icon: DollarSign, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20" },
           { label: "Active Subscriptions", value: subs.filter(s => s.status === "active").length, icon: CheckCircle2, color: "text-primary", bg: "bg-primary/10 border-primary/20" },

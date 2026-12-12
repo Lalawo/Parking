@@ -50,7 +50,7 @@ function TransactionsTab({ sites }: { sites: CardSite[] }) {
       <Button type="submit" variant="outline">Tìm</Button>
       <Button type="button" variant="outline" data-testid="button-export-fees" disabled={exporting.busy} onClick={() => void exportCsv()}><Download className="mr-1.5 h-4 w-4" />Tải CSV</Button>
     </form>
-    {list.data && <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    {list.data && <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Tổng thu thuần trong bộ lọc" value={fmtMoney(list.data.totalAmount)} hint={`${fmtNumber(list.data.total)} phiếu`} />
       {list.data.byType.map((row) => <Stat key={row.feeType} label={row.label} value={fmtMoney(row.amount)} hint={`${fmtNumber(row.count)} phiếu`} tone={row.amount < 0 ? "bad" : undefined} />)}
     </section>}
@@ -83,7 +83,7 @@ function DepositsTab({ sites }: { sites: CardSite[] }) {
       <TextInput className="w-52" value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} placeholder="Mã thẻ, serial" />
       <Button type="submit" variant="outline">Tìm</Button>
     </form>
-    {list.data && <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    {list.data && <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {list.data.byStatus.map((row) => <Stat key={row.status} label={row.label} value={fmtMoney(row.amount)} hint={`${fmtNumber(row.count)} thẻ`} tone={row.status === "HELD" ? "warn" : undefined} />)}
     </section>}
     <Feedback error={list.error} />

@@ -68,7 +68,7 @@ export default function PartnerCardPassOverview() {
     {error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</p>}
     {loading && <p role="status" className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">Đang tải dữ liệu từ các bãi được phân quyền…</p>}
     {!loading && !error && data && <>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
           { label: "Tổng pass", value: summary?.total ?? 0, icon: CreditCard },
           { label: "Đang hiệu lực", value: summary?.active ?? 0, icon: CreditCard },

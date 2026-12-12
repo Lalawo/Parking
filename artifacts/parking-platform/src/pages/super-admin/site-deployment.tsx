@@ -353,7 +353,7 @@ function AssignmentStep({ deployment, onChanged }: { deployment: Deployment; onC
       : value.startsWith("s:") ? { stockId: Number(value.slice(2)) } : { deviceId: null },
   }), value.startsWith("s:") ? "Đã lắp thiết bị từ kho vào bãi và nối vào làn." : value ? "Đã gán thiết bị." : "Đã bỏ gán.");
   return <StepPanel number={5} description="Mỗi dòng hiện thiết bị trong Kho đúng loại (và thiết bị đã có ở bãi). Chọn là thiết bị được lắp vào bãi và tự nối vào làn: camera ANPR thành camera biển số của làn, barie thành barie của làn."
-    actions={<div className="flex gap-2">
+    actions={<div className="flex flex-wrap gap-2">
       <Link href="/super-admin/device-stock"><Button type="button" size="sm" variant="outline" data-testid="link-device-stock">Kho thiết bị ({stock.length})</Button></Link>
       <Link href="/super-admin/devices"><Button type="button" size="sm" variant="outline">Device Inventory</Button></Link>
       <Link href="/super-admin/iot-gateways"><Button type="button" size="sm" variant="outline">Gateway / Edge</Button></Link>
@@ -455,7 +455,7 @@ function AddDeviceModal({ line, lot, onClose, onAdded }: { line: Line | null; lo
 function ConfigurationStep({ deployment, onChanged }: { deployment: Deployment; onChanged: () => void }) {
   const assigned = deployment.requirements.filter((line) => line.assigned);
   return <StepPanel number={6} description="Thông số kết nối của từng thiết bị đã gán: IP, cổng, giao thức, firmware. Hồ sơ cấu hình mặc định của model gợi ý giao thức."
-    actions={<div className="flex gap-2">
+    actions={<div className="flex flex-wrap gap-2">
       <Link href="/super-admin/camera-config"><Button type="button" size="sm" variant="outline">Cấu hình camera & ANPR</Button></Link>
       <Link href="/super-admin/lane-equipment"><Button type="button" size="sm" variant="outline">Kết nối controller / barie theo làn</Button></Link>
     </div>}>

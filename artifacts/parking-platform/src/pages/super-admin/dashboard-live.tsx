@@ -49,12 +49,12 @@ function MetricCard({
   icon: typeof Building2;
 }) {
   return (
-    <article className="rounded-2xl border border-border bg-card p-4">
+    <article className="min-w-0 rounded-2xl border border-border bg-card p-3 sm:p-4">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium text-muted-foreground">{label}</span>
+        <span className="min-w-0 text-xs font-medium text-muted-foreground sm:text-sm">{label}</span>
         <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
       </div>
-      <p className="mt-3 text-xl font-bold text-foreground">{value}</p>
+      <p className="mt-2 break-words text-lg font-bold text-foreground sm:mt-3 sm:text-xl">{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
     </article>
   );
@@ -116,7 +116,7 @@ export default function SuperAdminDashboard() {
       )}
 
       {loading ? (
-        <section role="status" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <section role="status" className="grid grid-cols-2 gap-3 xl:grid-cols-3">
           {[0, 1, 2, 3, 4, 5].map((item) => (
             <div key={item} className="h-28 animate-pulse rounded-2xl border border-border bg-card" />
           ))}
@@ -124,7 +124,7 @@ export default function SuperAdminDashboard() {
         </section>
       ) : (
         <>
-          <section aria-label="Chỉ số nền tảng" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <section aria-label="Chỉ số nền tảng" className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <MetricCard label="Đối tác" value={partnersQuery.isError ? "Không tải được" : displayCount(partners.length)} detail={`${pendingPartners} hồ sơ chờ duyệt`} icon={Building2} />
             <MetricCard label="Bãi xe" value={lotsQuery.isError ? "Không tải được" : displayCount(lots.length)} detail={`${pendingLots} hồ sơ chờ duyệt`} icon={MapPin} />
             <MetricCard label="Nhân sự" value={displayCount(numericValue(values, "totalStaff"))} detail="API dashboard" icon={Users} />

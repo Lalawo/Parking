@@ -21,12 +21,12 @@ function MetricCard({ title, value, icon: Icon, detail }: {
   detail?: string;
 }) {
   return (
-    <article className="rounded-xl border border-border bg-card p-4 shadow-sm transition-transform duration-200 hover:-translate-y-0.5 sm:p-5">
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Icon className="h-4 w-4" aria-hidden="true" />
-        <span>{title}</span>
+    <article className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-sm transition-transform duration-200 hover:-translate-y-0.5 sm:p-5">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground sm:text-sm">
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0">{title}</span>
       </div>
-      <div className="mt-3 text-2xl font-black tracking-tight text-foreground">{value}</div>
+      <div className="mt-2 break-words text-xl font-black tracking-tight text-foreground sm:mt-3 sm:text-2xl">{value}</div>
       {detail && <div className="mt-1 text-xs text-muted-foreground">{detail}</div>}
     </article>
   );
@@ -71,7 +71,7 @@ export default function LotDashboard() {
     return (
       <div className="space-y-4" role="status" aria-label="Đang tải tổng quan bãi xe" data-testid="lot-dashboard-loading">
         <div className="h-36 animate-pulse rounded-2xl bg-secondary/70" />
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[1,2,3,4,5].map((item) => <div key={item} className="h-28 animate-pulse rounded-xl bg-secondary/70" />)}</div>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">{[1,2,3,4,5].map((item) => <div key={item} className="h-28 animate-pulse rounded-xl bg-secondary/70" />)}</div>
         <p className="text-sm text-muted-foreground">Đang tải số liệu vận hành của bãi xe…</p>
       </div>
     );
@@ -152,7 +152,7 @@ export default function LotDashboard() {
         </div>
       </header>
 
-      <section aria-label="Chỉ số vận hành hôm nay" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section aria-label="Chỉ số vận hành hôm nay" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         {metrics.map((metric) => <MetricCard key={metric.title} {...metric} />)}
       </section>
 

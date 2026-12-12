@@ -14648,6 +14648,7 @@ async function checkSiteAdminOperationalPagesResponsive() {
           documentWidth: document.documentElement.scrollWidth,
           regionWidth: region?.clientWidth ?? 0,
           regionScrollWidth: region?.scrollWidth ?? 0,
+          cards: Boolean(region?.querySelector("table.rt-cards td[data-label]")) && getComputedStyle(region?.querySelector("table.rt-cards > tbody > tr") ?? document.body).display === "block",
         };
       })()`,
       returnByValue: true,
@@ -14700,7 +14701,8 @@ async function checkSiteAdminOperationalPagesResponsive() {
     await waitForPage(page, (state) => state.path === "/lot/transactions" && state.text.includes("TX-99001"));
     const transactionMobile = await layoutMetrics('[data-testid="transaction-table-scroll"]');
     assert.ok(transactionMobile.documentWidth <= transactionMobile.viewport, "mobile transactions keep the page within the viewport");
-    assert.ok(transactionMobile.regionScrollWidth > transactionMobile.regionWidth, "wide transaction columns scroll inside their labelled region");
+    assert.ok(transactionMobile.regionScrollWidth <= transactionMobile.regionWidth + 1 && transactionMobile.cards,
+      "on a phone each transaction is a stacked card, so nothing scrolls sideways");
     assert.ok((await cdp("Runtime.evaluate", { expression: `Boolean(document.querySelector('[data-testid="button-page-next"]') && document.querySelector('[data-testid="button-apply-filters"]'))`, returnByValue: true }, page.sessionId)).result.value,
       "mobile filter and pagination actions remain available");
     await cdp("Runtime.evaluate", { expression: `(() => { const input = document.querySelector('[data-testid="input-transaction-id"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, '9999'); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[data-testid="button-apply-filters"]').click(); })()` }, page.sessionId);
@@ -14715,8 +14717,8 @@ async function checkSiteAdminOperationalPagesResponsive() {
     await navigate(page, "/lot/live-parking");
     const liveMobile = await waitForPage(page, (state) => state.path === "/lot/live-parking" && state.text.includes("59A-82001"));
     const liveMetrics = await layoutMetrics('[data-testid="live-parking-table-scroll"]');
-    assert.ok(liveMetrics.documentWidth <= 390 && liveMetrics.regionScrollWidth > liveMetrics.regionWidth,
-      "live parking table scrolls internally without widening the page");
+    assert.ok(liveMetrics.documentWidth <= 390 && liveMetrics.regionScrollWidth <= liveMetrics.regionWidth + 1 && liveMetrics.cards,
+      "on a phone each live parking session is a stacked card that fits the page");
     await cdp("Runtime.evaluate", { expression: `document.querySelector('[aria-label="Chi tiết lượt 59A-82001"]')?.click()`, returnByValue: true }, page.sessionId);
     await waitForPage(page, (state) => state.path === "/lot/live-parking" && state.text.includes("Thời điểm vào"));
     assert.ok((await layoutMetrics('[data-testid="live-parking-table-scroll"]')).documentWidth <= 390,

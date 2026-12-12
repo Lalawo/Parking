@@ -68,7 +68,7 @@ export default function SuperAdminCardPassCatalog() {
       </div>
     </header>
 
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <article className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Loại vé đã cấu hình</p><p className="mt-1 text-2xl font-bold">{loading ? "…" : policies.length}</p></article>
       <article className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Đang áp dụng</p><p className="mt-1 text-2xl font-bold">{loading ? "…" : policies.filter((item) => item.enabled).length}</p></article>
       <article className="rounded-xl border bg-card p-4"><p className="text-xs text-muted-foreground">Tạm ngưng</p><p className="mt-1 text-2xl font-bold">{loading ? "…" : policies.filter((item) => !item.enabled).length}</p></article>

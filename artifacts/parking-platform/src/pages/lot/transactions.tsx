@@ -322,32 +322,32 @@ export default function LotTransactions() {
         </div>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng quan giao dịch">
-        <div className="flex items-center justify-between rounded-xl border border-[#e1e7e1] bg-[#fbfcfa] px-5 py-4">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Tổng quan giao dịch">
+        <div className="flex items-center justify-between rounded-xl border border-[#e1e7e1] bg-[#fbfcfa] px-3 py-3 sm:px-5 sm:py-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#7b8980]">Tổng giao dịch phù hợp</p>
-            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#23372c]" data-testid="text-transaction-total">
+            <p className="mt-2 font-mono text-xl font-bold sm:text-2xl tabular-nums text-[#23372c]" data-testid="text-transaction-total">
               {data ? data.total.toLocaleString("vi-VN") : "—"}
             </p>
           </div>
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e8f0e9] text-[#456b53]"><ArrowDownUp className="h-5 w-5" /></span>
+          <span className="hidden h-10 w-10 shrink-0 items-center sm:flex justify-center rounded-xl bg-[#e8f0e9] text-[#456b53]"><ArrowDownUp className="h-5 w-5" /></span>
         </div>
-        <div className="flex items-center justify-between rounded-xl border border-[#eadfbe] bg-[#fffaf0] px-5 py-4">
+        <div className="flex items-center justify-between rounded-xl border border-[#eadfbe] bg-[#fffaf0] px-3 py-3 sm:px-5 sm:py-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#927442]">Cần rà soát</p>
-            <p className="mt-2 font-mono text-2xl font-bold tabular-nums text-[#73551f]" data-testid="text-review-total">
+            <p className="mt-2 font-mono text-xl font-bold sm:text-2xl tabular-nums text-[#73551f]" data-testid="text-review-total">
               {data ? data.needsReviewTotal.toLocaleString("vi-VN") : "—"}
             </p>
           </div>
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fff0ca] text-[#956617]"><ShieldAlert className="h-5 w-5" /></span>
+          <span className="hidden h-10 w-10 shrink-0 items-center sm:flex justify-center rounded-xl bg-[#fff0ca] text-[#956617]"><ShieldAlert className="h-5 w-5" /></span>
         </div>
-        <div className="flex items-center justify-between rounded-xl border border-[#dce7df] bg-[#f4f8f4] px-5 py-4">
+        <div className="flex items-center justify-between rounded-xl border border-[#dce7df] bg-[#f4f8f4] px-3 py-3 sm:px-5 sm:py-4">
           <div><p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#7b8980]">QR có mã tham chiếu</p>
             <p className="mt-2 font-mono text-lg font-bold tabular-nums text-[#23372c]">{reportTotals ? formatMoney(reportTotals.qrWithReferenceAmount) : "—"}</p>
             <p className="text-[10px] text-[#77847c]">Tổng QR thành công: {reportTotals ? formatMoney(reportTotals.qrSucceededAmount) : "—"}</p>
           </div><QrCode className="h-5 w-5 text-[#456b53]" />
         </div>
-        <div className="flex items-center justify-between rounded-xl border border-[#e7dff0] bg-[#faf7fd] px-5 py-4">
+        <div className="flex items-center justify-between rounded-xl border border-[#e7dff0] bg-[#faf7fd] px-3 py-3 sm:px-5 sm:py-4">
           <div><p className="text-xs font-semibold uppercase tracking-[0.08em] text-[#7b8980]">Đã hoàn tiền</p>
             <p className="mt-2 font-mono text-lg font-bold tabular-nums text-violet-800">{reportTotals ? formatMoney(reportTotals.refundedAmount) : "—"}</p>
           </div>

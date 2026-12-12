@@ -67,7 +67,7 @@ export default function CardDashboardPage() {
     <LoadState loading={dashboard.loading && !data} error={dashboard.error} onRetry={dashboard.reload} />
     {data && <>
       <p className="text-xs text-muted-foreground">Phạm vi: <strong>{siteId ? "Bãi đang chọn" : SCOPE_LABEL[data.scope]}</strong></p>
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Tổng số thẻ" value={fmtNumber(data.cards.total)} href={`${base}/inventory`} />
         <Stat label="Trong kho, sẵn sàng cấp" value={fmtNumber(status.IN_STOCK ?? 0)} href={`${base}/inventory`} />
         <Stat label="Đang sử dụng" value={fmtNumber(status.ACTIVE ?? 0)} tone="good" hint={`${fmtNumber(data.activeAssignments)} lần gán đang hiệu lực`} href={`${base}/assignments`} />
