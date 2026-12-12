@@ -73,7 +73,7 @@ export default function PartnerContracts() {
     {error && <PortalDataError error={errorStatus ? { status: errorStatus } : null} message={error}
       forbiddenMessage="Tài khoản không có quyền xem hợp đồng hoặc thuê bao của đối tác. Hãy xác nhận liên kết tổ chức với quản trị viên."
       onRetry={() => setReload((n) => n + 1)} />}
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       {[
         { label: "Hợp đồng", value: loading ? "…" : contracts.length, icon: FileText },
         { label: "Hợp đồng đang hiệu lực", value: loading ? "…" : contracts.filter((item) => item.status === "active").length, icon: Building2 },

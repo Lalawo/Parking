@@ -98,7 +98,7 @@ export default function VehiclesPage() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {[
           { label: "Tổng Xe Đăng Ký", value: vehicles.length, color: "text-primary", bg: "bg-primary/10 border-primary/20", icon: Car },
           { label: "Xe Bị Chặn", value: blacklist.length, color: "text-red-400", bg: "bg-red-500/10 border-red-500/20", icon: ShieldX },
@@ -124,7 +124,7 @@ export default function VehiclesPage() {
           {vehicles.length > 0 && vehicles.every(v => !("ownerName" in v)) && <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">Chủ xe và số điện thoại đang được ẩn vì tài khoản của bạn chưa bật quyền xem dữ liệu chủ xe (Vé và chứng từ gửi xe → Quyền dữ liệu nhạy cảm).</p>}
           <div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Tìm biển số, chủ xe..." className="w-full bg-secondary border border-border rounded-xl pl-9 pr-4 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50" /></div>
           <div className="rounded-2xl border border-border bg-card overflow-hidden">
-            <div className="grid grid-cols-6 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+            <div className="hidden sm:grid grid-cols-6 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
               <div>Biển Số</div><div>Loại Xe</div><div>Chủ Xe</div><div>SĐT</div><div>Màu / Hãng</div><div>Trạng Thái</div>
             </div>
             <div className="divide-y divide-border max-h-[50vh] overflow-y-auto">
@@ -132,7 +132,7 @@ export default function VehiclesPage() {
                 const vt = VEHICLE_TYPES[v.vehicleType] || { label: v.vehicleType, color: "text-muted-foreground" };
                 return (
                   <motion.div key={v.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: idx * 0.02 }}
-                    className="grid grid-cols-6 gap-4 px-5 py-3.5 hover:bg-secondary/20 transition-all">
+                    className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-6 sm:gap-4 sm:px-5 hover:bg-secondary/20 transition-all">
                     <Link href={vehicle360Href(v.plateNumber)} className="font-mono font-black text-foreground text-sm hover:underline" title="Hồ sơ xe 360°">{v.plateNumber}</Link>
                     <div className={`text-xs font-bold ${vt.color}`}>{vt.label}</div>
                     <div className="text-sm text-foreground truncate">{v.ownerName || "—"}</div>
@@ -177,13 +177,13 @@ export default function VehiclesPage() {
 
       {tab === "lpr" && (
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
-          <div className="grid grid-cols-5 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
+          <div className="hidden sm:grid grid-cols-5 gap-4 px-5 py-3 border-b border-border bg-secondary/30 text-xs font-bold text-muted-foreground uppercase tracking-wider">
             <div>Biển Số</div><div>Camera</div><div>Sự Kiện</div><div>Độ Chính Xác</div><div>Thời Gian</div>
           </div>
           <div className="divide-y divide-border max-h-[50vh] overflow-y-auto">
             {lprLogs.map((log, idx) => (
               <motion.div key={log.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: idx * 0.02 }}
-                className="grid grid-cols-5 gap-4 px-5 py-3.5 hover:bg-secondary/20 transition-all">
+                className="grid grid-cols-2 gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-5 sm:gap-4 sm:px-5 hover:bg-secondary/20 transition-all">
                 <div className="font-mono font-black text-foreground text-sm">{log.plateNumber}</div>
                 <div className="text-xs text-muted-foreground">Camera #{log.cameraId}</div>
                 <div>

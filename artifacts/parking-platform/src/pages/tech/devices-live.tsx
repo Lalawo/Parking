@@ -147,7 +147,7 @@ export default function TechDevices() {
       <div><p className="text-xs font-semibold uppercase tracking-wider text-primary">Technical Admin · Thiết bị</p><h1 className="mt-1 text-2xl font-bold">Danh mục thiết bị theo bãi</h1><p className="mt-1 text-sm text-muted-foreground">Dữ liệu lấy từ hồ sơ thiết bị được phân quyền; trang này không gửi lệnh điều khiển đến phần cứng.</p></div>
       <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching} className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${query.isFetching ? "animate-spin" : ""}`} />Làm mới</button>
     </header>
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       {[["Tổng thiết bị", counts.total], ["Đang kết nối", counts.online], ["Cần kiểm tra", counts.attention], ["Bảo trì", counts.maintenance]].map(([label, value]) => <article key={label} className="rounded-xl border border-border bg-card p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-bold">{query.isLoading ? "…" : query.isError ? "—" : value}</p></article>)}
     </section>
     <section className="overflow-hidden rounded-2xl border border-border bg-card">

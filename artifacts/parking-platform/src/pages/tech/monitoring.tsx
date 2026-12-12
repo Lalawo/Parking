@@ -87,7 +87,7 @@ export default function TechMonitoring() {
       <button type="button" onClick={refresh} className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-semibold"><RefreshCw className={`h-4 w-4 ${devicesQuery.isFetching ? "animate-spin" : ""}`}/>Làm mới</button>
     </header>
 
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {[
         { label: "Tổng thiết bị", value: counts.total, icon: Cpu, tone: "text-primary" },
         { label: "Online", value: counts.online, icon: CheckCircle2, tone: "text-emerald-500" },

@@ -42,11 +42,11 @@ export function RefreshButton() {
       title={`Làm mới dữ liệu màn hình này (cập nhật lúc ${time})`}
       aria-label="Làm mới dữ liệu"
       data-testid="button-header-refresh"
-      className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-70"
+      className="flex h-10 min-w-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border px-2.5 text-xs sm:h-8 sm:min-w-0 font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-70"
     >
       <RefreshCw className={`h-3.5 w-3.5 ${spinning ? "animate-spin" : ""}`} />
       <span className="hidden sm:inline">Làm mới</span>
-      <span className="hidden text-[10px] font-normal md:inline">{time}</span>
+      <span className="hidden text-[10px] font-normal xl:inline">{time}</span>
     </button>
   );
 }

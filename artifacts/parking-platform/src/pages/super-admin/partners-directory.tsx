@@ -167,7 +167,7 @@ export default function SuperAdminPartnersDirectory() {
       </div>
     </header>
     {notice && <div role="status" className="flex items-center justify-between rounded-lg border border-border bg-card p-3 text-sm">{notice}<button onClick={()=>setNotice("")} aria-label="Đóng">×</button></div>}
-    {!showDetails && <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng quan đối tác và bãi xe">
+    {!showDetails && <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Tổng quan đối tác và bãi xe">
       {summary.map(({label,value,detail,icon:Icon})=><article key={label} className="rounded-2xl border border-border bg-card p-4">
         <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground"><span>{label}</span><Icon className="h-4 w-4 text-primary"/></div>
         <div className="mt-3 font-display text-3xl font-black text-foreground">{isLoading?"—":fmt(value)}</div>

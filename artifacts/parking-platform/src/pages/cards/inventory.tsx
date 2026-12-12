@@ -126,7 +126,7 @@ function BalancesTab({ warehouses }: { warehouses: Warehouse[] }) {
       {inLevel.length > 1 && <div className="w-64"><SelectInput testId="select-balance-warehouse" ariaLabel="Kho" value={warehouseId} onChange={setWarehouseId} placeholder="Mọi kho"
         options={inLevel.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.name} (${warehouse.typeLabel})` }))} /></div>}
     </div>
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Sẵn sàng cấp" value={fmtNumber(sum("available"))} tone="good" />
       <Stat label="Đã giữ chỗ cho phiếu" value={fmtNumber(sum("reserved"))} />
       <Stat label="Đã cấp, đang dùng hoặc tạm khóa" value={fmtNumber(sum("issued"))} />

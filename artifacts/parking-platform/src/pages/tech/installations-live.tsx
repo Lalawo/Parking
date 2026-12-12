@@ -159,7 +159,7 @@ export default function TechInstallationsLive() {
         </button>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng quan cài đặt">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Tổng quan cài đặt">
         {counts.map(({ label, value, icon: Icon }) => <article key={label} className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-sm text-muted-foreground"><span>{label}</span><Icon className="h-4 w-4 text-primary" /></div>
           <p className="mt-2 text-2xl font-bold tabular-nums">{value}</p>

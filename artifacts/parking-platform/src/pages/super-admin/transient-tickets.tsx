@@ -95,7 +95,7 @@ export default function SuperAdminTransientTickets() {
       </button>
     </header>
 
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <section className="grid grid-cols-2 gap-3 xl:grid-cols-5">
       {[
         ["Vé lượt trong bộ lọc", visible.length],
         ["Đang trong bãi", count("active")],

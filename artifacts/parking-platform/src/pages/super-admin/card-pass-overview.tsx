@@ -89,7 +89,7 @@ export default function SuperAdminCardPassOverview() {
     {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
     {loading && <p role="status" className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">Đang tải hồ sơ Card & Pass…</p>}
     {!loading && !error && data && mode === "dashboard" && <>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
           ["Tổng vé tháng", summary?.total ?? 0, "Tất cả hồ sơ được cấu hình"],
           ["Đang hiệu lực", summary?.active ?? 0, "Theo ngày hiệu lực Việt Nam"],

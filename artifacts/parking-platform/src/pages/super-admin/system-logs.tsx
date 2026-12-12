@@ -576,7 +576,7 @@ export default function SystemLogsPage() {
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {[
           { label: "Cảnh Báo Mở", value: alertSummaryLoaded ? openAlerts : "—", color: "text-red-400", bg: "bg-red-500/10 border-red-500/20" },
           { label: "Nghiêm Trọng", value: alertSummaryLoaded ? criticalAlerts : "—", color: "text-orange-400", bg: "bg-orange-500/10 border-orange-500/20" },

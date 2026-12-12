@@ -740,14 +740,14 @@ export default function LotExit() {
         {/* Camera */}
         {/* The payment step holds the fee, payment and exit-authorization steps; it can be taller than a
             16:9 frame, so the frame grows with it instead of clipping the operator's buttons. */}
-        <div className={`relative rounded-2xl overflow-hidden border border-border bg-black ${phase === "payment" ? "min-h-[24rem]" : ""}`} style={phase === "payment" ? undefined : { aspectRatio: "16/9" }}>
+        <div className={`relative rounded-2xl overflow-hidden border border-border bg-black ${phase === "payment" ? "min-h-[24rem]" : "min-h-[15rem] sm:min-h-0 sm:aspect-video"}`}>
           <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950" />
           {["tl","tr","bl","br"].map(c => (
             <div key={c} className={`absolute w-7 h-7 border-blue-400/60 ${c[0]==="t"?"top-3":"bottom-3"} ${c[1]==="l"?"left-3":"right-3"} ${c[0]==="t"?"border-t":"border-b"}-2 ${c[1]==="l"?"border-l":"border-r"}-2`} />
           ))}
           <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 flex max-w-[calc(100%-5rem)] flex-wrap items-center justify-center gap-x-4 gap-y-0.5 whitespace-nowrap bg-black/60 px-4 py-1.5 rounded-full border border-white/10 text-[10px] font-mono text-white/50">
             <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />VIDEO CHƯA KẾT NỐI</span>
-            <span>{activeLane ? configuredLaneLabel(activeLane).toLocaleUpperCase("vi-VN") : ""} · XỬ LÝ</span>
+            <span className="hidden sm:inline">{activeLane ? configuredLaneLabel(activeLane).toLocaleUpperCase("vi-VN") : ""} · XỬ LÝ</span>
             <span>SẴN SÀNG</span>
           </div>
 

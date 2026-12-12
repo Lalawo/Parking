@@ -227,9 +227,10 @@ export function LaneOperationPanel({
         </div>
       )}
 
-      <section className="rounded-xl border border-border bg-card p-4" aria-label={`Các bước ${isEntry ? "xe vào" : "xe ra"}`} data-testid={`lane-process-steps-${direction}`}>
+      <section className="rounded-xl border border-border bg-card p-3 sm:p-4" aria-label={`Các bước ${isEntry ? "xe vào" : "xe ra"}`} data-testid={`lane-process-steps-${direction}`}>
         <h3 className="text-sm font-bold text-foreground">{isEntry ? "Quy trình xe vào" : "Quy trình xe ra"}</h3>
-        <ol className={`mt-3 grid gap-2 ${isEntry ? "sm:grid-cols-3" : "sm:grid-cols-2 xl:grid-cols-4"}`}>
+        {/* Phones show the steps as a compact strip (number and name); the explanations appear from tablet width up. */}
+        <ol className={`mt-3 grid gap-2 ${isEntry ? "grid-cols-3" : "grid-cols-4 sm:grid-cols-2 xl:grid-cols-4"}`}>
           {(isEntry
             ? [
                 ["01", "Nhận diện", "Chờ sự kiện thật từ ANPR; nếu chưa kết nối, nhập biển số thủ công."],
@@ -243,10 +244,10 @@ export function LaneOperationPanel({
                 ["04", "Xác nhận ra", "Quyền ra, mở barie và xác nhận xe qua là các bước riêng."],
               ]
           ).map(([number, title, detail]) => (
-            <li key={number} className="rounded-lg border border-border bg-muted/30 p-3">
+            <li key={number} className="min-w-0 rounded-lg border border-border bg-muted/30 p-2 sm:p-3">
               <p className="text-[10px] font-extrabold tracking-widest text-primary">{number}</p>
-              <p className="mt-1 text-xs font-bold text-foreground">{title}</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{detail}</p>
+              <p className="mt-1 text-[11px] font-bold leading-tight text-foreground sm:text-xs">{title}</p>
+              <p className="mt-1 hidden text-xs leading-relaxed text-muted-foreground sm:block">{detail}</p>
             </li>
           ))}
         </ol>

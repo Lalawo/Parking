@@ -323,7 +323,7 @@ export default function SuperAdminLocalInstallations() {
         </Link>
       </header>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Tổng quan trạng thái Local Core">
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-5" aria-label="Tổng quan trạng thái Local Core">
         {summary.map(({ label, value, icon: Icon, color }) => (
           <div key={label} className="rounded-xl border border-border bg-card p-4" data-testid={`card-local-summary-${label.replaceAll(" ", "-").toLowerCase()}`}>
             <div className="flex items-center justify-between gap-3">

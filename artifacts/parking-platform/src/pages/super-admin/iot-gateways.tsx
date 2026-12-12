@@ -165,7 +165,7 @@ export default function IotGatewaysPage() {
       </div>}
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {[
           { label: "Tổng Gateway", value: stats.total, color: "text-primary", bg: "bg-primary/10 border-primary/20", icon: Server },
           { label: "Trực Tuyến", value: stats.online, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20", icon: Wifi },

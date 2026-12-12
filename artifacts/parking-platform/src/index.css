@@ -150,6 +150,16 @@
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }
+  /* Grid children may shrink below their content width, so one long word or wide row never pushes a whole
+     page wider than a phone screen (zero specificity: any min-w-* class still wins). */
+  :where(.grid) > * {
+    min-width: 0;
+  }
+  /* A select with a long option (a full site name) must never push its form wider than a phone screen. */
+  select {
+    max-width: 100%;
+    min-width: 0;
+  }
 }
 
 .portal-menu-scroll,
@@ -259,4 +269,103 @@
   .border.active-elevate-2:not(.no-active-interaction-elevate)::after {
     inset: -1px;
   }
+}
+
+/* ── Phones: tables become stacked cards (labels come from src/lib/responsive-tables.ts) ── */
+@media (max-width: 639px) {
+  /* Small key/value tables without a header row stay tables, but long codes may wrap. */
+  table:not(.rt-cards) td {
+    overflow-wrap: anywhere;
+  }
+  table.rt-cards {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: separate;
+  }
+  table.rt-cards > thead {
+    display: block;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  table.rt-cards > tbody,
+  table.rt-cards > tfoot {
+    display: block;
+  }
+  table.rt-cards > tbody > tr,
+  table.rt-cards > tfoot > tr {
+    display: block;
+    margin: 0.625rem 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.75rem;
+    background: hsl(var(--card));
+  }
+  table.rt-cards > tbody > tr > td,
+  table.rt-cards > tbody > tr > th,
+  table.rt-cards > tfoot > tr > td,
+  table.rt-cards > tfoot > tr > th {
+    position: relative;
+    display: block;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    padding: 0.375rem 0 0.375rem 36% !important;
+    border: 0 !important;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  table.rt-cards > tbody > tr > * + *,
+  table.rt-cards > tfoot > tr > * + * {
+    border-top: 1px dashed hsl(var(--border)) !important;
+  }
+  table.rt-cards td::before,
+  table.rt-cards tbody th::before {
+    content: attr(data-label);
+    position: absolute;
+    top: 0.375rem;
+    left: 0;
+    width: calc(36% - 0.75rem);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.35rem;
+    color: hsl(var(--muted-foreground));
+    overflow-wrap: anywhere;
+  }
+  /* Cells without a column name (action buttons) and full-width rows (empty state, detail rows) use the whole card. */
+  table.rt-cards td[data-label=""],
+  table.rt-cards td:not([data-label]),
+  table.rt-cards tr[data-rt-full] > td {
+    padding-left: 0 !important;
+  }
+  table.rt-cards td[data-label=""]::before,
+  table.rt-cards td:not([data-label])::before,
+  table.rt-cards tr[data-rt-full] > td::before {
+    content: none;
+  }
+  table.rt-cards tr[data-rt-full] {
+    border-style: dashed;
+  }
+  table.rt-cards td > *:not(:first-child) {
+    margin-top: 0.125rem;
+  }
+}
+
+/* Page-made pop-up windows (a full-screen dark layer that centres a panel): when the panel is taller than the
+   screen (phones, iPad in landscape) the layer scrolls and the panel starts at the top instead of being cut off. */
+.fixed.inset-0.z-50.flex.items-center.justify-center {
+  align-items: flex-start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fixed.inset-0.z-50.flex.items-center.justify-center > * {
+  margin-top: auto;
+  margin-bottom: auto;
+  max-width: 100%;
+  flex-shrink: 0;
 }

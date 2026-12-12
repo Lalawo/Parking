@@ -689,7 +689,7 @@ function DetailView({ spec }: { spec: ModuleSpec }) {
       <div className="grid gap-4 lg:grid-cols-2">
         {groups.filter((group) => group.fields.length).map((group) => <Panel key={group.title} title={group.title}>
           <dl className="space-y-1.5 text-sm">
-            {group.fields.map((field) => <div key={field.key} className="grid grid-cols-[150px_1fr] gap-2">
+            {group.fields.map((field) => <div key={field.key} className="grid grid-cols-[110px_1fr] gap-2 sm:grid-cols-[150px_1fr]">
               <dt className="text-muted-foreground">{field.label}</dt>
               <dd className="whitespace-pre-wrap">{field.type === "rows"
                 ? <RowsTable field={field} rows={record.attributes[field.key]} lookups={lookups} />

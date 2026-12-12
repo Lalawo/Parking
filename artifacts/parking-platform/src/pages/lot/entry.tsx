@@ -247,14 +247,15 @@ export default function LotEntry() {
         />
 
         {/* Camera */}
-        <div className="relative rounded-2xl overflow-hidden border border-border bg-black" style={{ aspectRatio: "16/9" }}>
+        {/* The saved-entry result can be taller than a 16:9 frame on a phone, so the frame grows with it. */}
+        <div className={`relative rounded-2xl overflow-hidden border border-border bg-black ${phase === "confirmed" ? "" : "min-h-[15rem] sm:min-h-0 sm:aspect-video"}`}>
           <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950" />
           {["tl","tr","bl","br"].map(c => (
             <div key={c} className={`absolute w-7 h-7 border-primary/70 ${c[0]==="t"?"top-3":"bottom-3"} ${c[1]==="l"?"left-3":"right-3"} ${c[0]==="t"?"border-t":"border-b"}-2 ${c[1]==="l"?"border-l":"border-r"}-2`} />
           ))}
           <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 flex max-w-[calc(100%-5rem)] flex-wrap items-center justify-center gap-x-4 gap-y-0.5 whitespace-nowrap bg-black/60 px-4 py-1.5 rounded-full border border-white/10 text-[10px] font-mono text-white/50">
             <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-slate-400" />CAMERA FEED</span>
-            <span>{activeLane ? configuredLaneLabel(activeLane).toLocaleUpperCase("vi-VN") : ""} · XỬ LÝ</span>
+            <span className="hidden sm:inline">{activeLane ? configuredLaneLabel(activeLane).toLocaleUpperCase("vi-VN") : ""} · XỬ LÝ</span>
             <span>{phase === "scanning" ? "ĐANG XỬ LÝ" : "SẴN SÀNG"}</span>
           </div>
 
@@ -305,11 +306,11 @@ export default function LotEntry() {
             )}
 
             {phase === "confirmed" && (
-              <motion.div key="confirmed" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 flex flex-col items-center justify-center">
+              <motion.div key="confirmed" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="relative flex min-h-[20rem] flex-col items-center justify-center px-4 pb-10 pt-16 text-center">
                 <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 200, damping: 15 }}>
                   <CheckCircle className="w-20 h-20 text-emerald-400 mb-4 mx-auto drop-shadow-[0_0_25px_rgba(16,185,129,0.8)]" />
                 </motion.div>
-                <div className="text-4xl font-black font-mono tracking-widest text-white mb-2">{plate}</div>
+                <div className="text-3xl font-black font-mono tracking-widest text-white mb-2 sm:text-4xl">{plate}</div>
                 <div className="text-emerald-400 font-bold text-lg mb-1">ĐÃ LƯU XE VÀO TẠI BÃI</div>
                 <div className="text-white/70 text-xs mb-1">{syncState === "cloud_confirmed" ? "Cloud đã xác nhận" : syncState === "sync_error" ? "Lỗi đồng bộ — dữ liệu vẫn lưu tại bãi" : "Đang chờ Cloud xác nhận"}</div>
                 {cardNotice && <div className="mb-1 text-xs text-sky-300" data-testid="entry-card-notice">{cardNotice}</div>}

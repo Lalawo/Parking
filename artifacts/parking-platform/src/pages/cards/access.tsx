@@ -249,7 +249,7 @@ export default function CardAccessPage() {
   ];
   return <Page testId="page-cards-access" title="Giám sát ra vào bằng thẻ"
     description="Mọi lượt quẹt thẻ và đọc biển số tại làn, kèm quyết định của Parking Access Engine và lý do. Hệ thống không bao giờ cho qua chỉ vì UID tồn tại: thẻ, lần gán, quyền, bãi, làn, khung giờ và biển số đều được kiểm tra.">
-    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
       <Stat label="Cho phép hôm nay" value={fmtNumber(today.GRANTED ?? 0)} tone="good" />
       <Stat label="Từ chối hôm nay" value={fmtNumber(today.DENIED ?? 0)} tone={today.DENIED ? "bad" : undefined} />
       <Stat label="Chờ xác nhận (24 giờ)" value={fmtNumber(summary.data?.pendingReview ?? 0)} tone={summary.data?.pendingReview ? "warn" : undefined} />
