@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#17242c"/><stop offset="1" stop-color="#080d12"/></linearGradient>
+    <linearGradient id="lane" x2="0" y2="1"><stop stop-color="#34454c"/><stop offset="1" stop-color="#171f23"/></linearGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="10"/></filter>
+  </defs>
+  <rect width="960" height="540" fill="url(#bg)"/>
+  <path d="M0 80h960M0 120h960M0 160h960" stroke="#91a8a8" stroke-opacity=".08" stroke-width="2"/>
+  <rect x="55" y="145" width="850" height="330" rx="18" fill="url(#lane)" stroke="#71858a" stroke-opacity=".38"/>
+  <path d="M110 310h740" stroke="#e1c764" stroke-opacity=".8" stroke-width="5" stroke-dasharray="30 25"/>
+  <path d="M480 175v270" stroke="#d9e1dc" stroke-opacity=".35" stroke-width="3" stroke-dasharray="18 20"/>
+  <rect x="70" y="28" width="230" height="40" rx="8" fill="#07110e" stroke="#72a7ff" stroke-opacity=".55"/>
+  <circle cx="94" cy="48" r="7" fill="#72a7ff"/><text x="112" y="54" fill="#d8e8e2" font-family="monospace" font-size="17">ANPR SIMULATION</text>
+  <text x="890" y="55" text-anchor="end" fill="#d4dfdf" font-family="monospace" font-size="16">CAM 27 · VEHICLE EXIT</text>
+  <ellipse cx="485" cy="322" rx="225" ry="94" fill="#72a7ff" opacity=".18" filter="url(#glow)"/>
+  <path d="M280 324l41-69q17-28 50-31l190-2q35 2 58 31l51 71v87q-2 23-26 24H307q-25-2-27-25z" fill="#263a44" stroke="#a7bec0" stroke-width="4"/>
+  <path d="M342 270q11-24 39-26l178-1q25 2 43 28l25 39H319z" fill="#769099" stroke="#b5c6c6" stroke-width="3"/>
+  <path d="M376 267v42m113-43v43" stroke="#c2d3d2" stroke-opacity=".62" stroke-width="3"/>
+  <circle cx="354" cy="414" r="35" fill="#11181d" stroke="#a1abad" stroke-width="7"/><circle cx="354" cy="414" r="14" fill="#627178"/>
+  <circle cx="609" cy="414" r="35" fill="#11181d" stroke="#a1abad" stroke-width="7"/><circle cx="609" cy="414" r="14" fill="#627178"/>
+  <rect x="394" y="344" width="180" height="54" rx="5" fill="#eff2dc" stroke="#72a7ff" stroke-width="4"/>
+  <text x="484" y="381" text-anchor="middle" fill="#152019" font-family="monospace" font-weight="700" font-size="32">30F-72026</text>
+  <rect x="62" y="490" width="836" height="32" rx="6" fill="#05090d" fill-opacity=".85"/>
+  <text x="78" y="512" fill="#b8c9c7" font-family="monospace" font-size="15">Bãi Xe Vincom Đống Đa · VEHICLE EXIT · MÔ PHỎNG</text>
+  <text x="883" y="512" text-anchor="end" fill="#72a7ff" font-family="monospace" font-size="15">PLATE MATCH · 94%</text>
+</svg>

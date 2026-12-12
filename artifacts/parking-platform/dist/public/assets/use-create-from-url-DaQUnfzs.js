@@ -1,0 +1,1 @@
+import{G as c,r as a}from"./index-BXy6VJoH.js";function n(r,t=!0){const e=c(),s=a.useRef(null);a.useEffect(()=>{!t||s.current===e||(s.current=e,new URLSearchParams(e).get("create")==="1"&&r())},[e,t,r])}export{n as u};
